@@ -154,7 +154,6 @@ async def start_new_game(chat_id, external_id):
         #     return
         # await bot.send_message(chat_id, template_engine.get("play_the_game", user.name))
         # await make_game_level(chat_id, user)
-        game.new_game(user)
         await bot.send_message(chat_id, templator.get("play_the_game", user.username, templator.get("balance_view", user.coins)), reply_markup=bot_main.buttons.shop())
         bot_main.simple_analytics.set_player(user.external_id)
     else:

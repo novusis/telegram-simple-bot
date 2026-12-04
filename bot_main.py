@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 import signal
 import traceback
+import sys
+from html import escape
 import asyncio
 from secrets import token_hex
 
@@ -64,7 +66,7 @@ async def draw_top(chat_id):
             num_dots = 26 - len(line) - len(level)
             line = line.ljust(num_dots + len(line), '.')  # добавляем точки справа
             line += f"{level}\n"  # добавляем номер уровня в конце строки 
-            r += line
+            r += escape(line)
     else:
         r = "no players..."
 
@@ -279,7 +281,7 @@ async def main():
 
     bot_task = asyncio.create_task(bot_1(), name="bot_1")
     online_task = asyncio.create_task(online_check(), name="online_check")
-    web_task = asyncio.create_task(run_web_server(game, stop_event), name="web_server")
+    web_task = asyncio.create_task(run_web_server(game, bot, stop_event), name="web_server")
     stop_task = asyncio.create_task(stop_event.wait(), name="shutdown_signal")
     tasks = [bot_task, online_task, web_task]
 
@@ -301,4 +303,6 @@ async def main():
 
 
 if __name__ == '__main__':
+    # Routers import bot_main to access the running bot and shared user cache.
+    sys.modules["bot_main"] = sys.modules[__name__]
     asyncio.run(main())

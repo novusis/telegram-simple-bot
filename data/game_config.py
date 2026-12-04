@@ -1,5 +1,6 @@
 import json
 import os
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import utils
 
@@ -34,7 +35,10 @@ class GameConfig:
 
     @staticmethod
     def app_url(version):
-        return GameConfig.app('app_url') + "?r=" + version
+        parts = urlsplit(GameConfig.app("app_url"))
+        query = dict(parse_qsl(parts.query, keep_blank_values=True))
+        query["r"] = version
+        return urlunsplit(parts._replace(query=urlencode(query)))
 
     @staticmethod
     def app(field):

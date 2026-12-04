@@ -5,6 +5,7 @@ from aiogram import types
 
 import utils
 from data.game_config import GameConfig
+from web.game_launch import game_launch_url
 
 router = Router()
 
@@ -16,7 +17,27 @@ async def callback_message(callback: types.CallbackQuery):
     bot = bot_main.bot
     templator = bot_main.templator
     if callback.game_short_name:
-        await callback.answer(callback.game_short_name, url=GameConfig.app_url(game.get_app_url_version()))
+        if callback.game_short_name != GameConfig.app("short_game_name"):
+            await callback.answer()
+            return
+
+        if callback.inline_message_id:
+            message = {"inline_message_id": callback.inline_message_id}
+        elif callback.message:
+            message = {"chat_id": callback.message.chat.id, "message_id": callback.message.message_id}
+        else:
+            await callback.answer()
+            return
+
+        player = callback.from_user
+        if not game.get_user(player.id, False):
+            # A game shared into a group can be played before the player starts the bot.
+            private_chat_id = message.get("chat_id") if message.get("chat_id") == player.id else 0
+            game.register_user(player.id, player.username or "", player.first_name, private_chat_id)
+
+        url = game_launch_url(GameConfig.app_url(game.get_app_url_version()), bot.token, player.id, message)
+        await callback.answer(url=url, cache_time=0)
+        return
     if not callback.data:
         return
     action = callback.data.split('|')[0]

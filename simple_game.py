@@ -2,7 +2,7 @@ import utils
 from data.game_config import GameConfig
 from models.db_invoices import Invoice
 from models.db_user import User, UserFollower
-from models.database import BufferedInfoManager, ModelManager, Database, QueryOptions, DBInfo, DBVar
+from models.database import BufferedInfoManager, ModelManager, Database, DBInfo, DBVar
 
 
 class ShopSlotItem:
@@ -131,18 +131,28 @@ class GameController:
         return None
 
     def get_top_players(self, limit=10):
-        top_players_list = self.users.filter_by_field('bot', False, QueryOptions("scores", QueryOptions.SORT_DESC, limit))
-        return top_players_list
+        rows = self.db.query(
+            "SELECT * FROM users WHERE bot = 0 AND scores > 0 ORDER BY scores DESC, id LIMIT ?",
+            (limit,),
+        )
+        return [User(*row) for row in rows]
 
-    def set_user_score(self, external_id, scores):
-        user = self.get_user(external_id)
+    def set_user_score(self, external_id, score):
+        user = self.get_user(external_id, False)
         if not user:
             return None
 
-        scores = int(scores)
-        if scores > user.scores:
-            user.scores = scores
-            self.users_set(user)
+        with self.db.get_connection() as conn:
+            updated = conn.execute(
+                "UPDATE users SET scores = ? WHERE id = ? AND COALESCE(scores, 0) < ?",
+                (score, user.id, score),
+            ).rowcount
+            row = conn.execute("SELECT scores FROM users WHERE id = ?", (user.id,)).fetchone()
+        if row is None:
+            return None
+        user.scores = row[0]
+        if updated:
+            self.info.record_set("users", user.id)
         return user
 
     def get_stars_shop_item_by_invoice(self, invoice_id):
@@ -168,9 +178,6 @@ class GameController:
         result = list(filter(lambda item: item.item_id == shop_item_id, self.SHOP_STARS_DATA))[0]
         self.set_invoice_status(invoice_id, Invoice.SUCCESS, telegram_payment_charge_id)
         return result
-
-    def new_game(self, user):
-        user.scores = 0
 
     def collect_bonus(self, user):
         bonus_followers = self.get_bonus_followers(user)
