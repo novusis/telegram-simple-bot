@@ -120,15 +120,6 @@
 <script>
     const buildUrl = "Build";
     const loaderUrl = buildUrl + "/rubber.loader.js";
-    const url = new URL(window.location.href);
-    const params = new URLSearchParams(url.search);
-
-    console_log("r:" + params.get("r"));
-    console_log("u:" + params.get("u"));
-    console_log("g:" + params.get("g"));
-    console_log("s:" + params.get("s"));
-
-    let globalUnityInstance;
     let fullscreenRequested = false;
 
     const telegramScript = document.createElement("script");
@@ -205,14 +196,13 @@
                 streamingAssetsUrl: "StreamingAssets",
                 companyName: "DefaultCompany",
                 productName: "Rubber",
-                productVersion: "0.1.5",
+                productVersion: "0.2.0",
                 matchWebGLToCanvasSize: true,
             }, (progress) => {
                 const progressPercent = Math.floor(progress * 100);
                 document.getElementById("loading-text").textContent = progressPercent + "%";
                 document.getElementById("loading-bar-fill").style.width = progressPercent + "%";
-            }).then((unityInstance) => {
-                globalUnityInstance = unityInstance;
+            }).then(() => {
                 console_log("load unity player complete!");
                 document.getElementById("loading-screen").remove();
                 resizeCanvasToViewport(canvas);
@@ -224,58 +214,6 @@
 
         document.body.appendChild(script);
     });
-
-    function shareScore() {
-        if (typeof TelegramGameProxy !== "undefined" && typeof TelegramGameProxy.shareScore === "function") {
-            console_log("start shareScore");
-            TelegramGameProxy.shareScore();
-            console_log("end shareScore");
-        } else {
-            console_log("shareScore method is not available");
-        }
-    }
-
-    function sendScore(score) {
-        if (typeof TelegramGameProxy !== "undefined" && typeof TelegramGameProxy.shareScore === "function") {
-            TelegramGameProxy.shareScore();
-            console_log("start sendScore score: " + score);
-
-            const userId = parseInt(params.get("u"));
-            const game = params.get("g");
-            fetch("https://novusis.ddns.net/api/share-score", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    userId: userId,
-                    game: game,
-                    scores: score
-                })
-            })
-                .then(response => response.json())
-                .then(data => {
-                    console_log("Score shared successfully:" + data);
-                    shareScore();
-                })
-                .catch((error) => {
-                    console_log("Error:" + error);
-                });
-        } else {
-            console_log("shareScore method is not available");
-        }
-    }
-
-    window.GetScores = function () {
-        console_log("GetScore");
-        const scoreParams = new URLSearchParams(url.search);
-        globalUnityInstance.SendMessage("GameController", "SetScore", scoreParams.get("s"));
-        console_log("SetScore complete!");
-    };
-
-    window.SendScores = function (scores) {
-        sendScore(scores);
-    };
 </script>
 </body>
 </html>

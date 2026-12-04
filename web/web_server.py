@@ -1,14 +1,14 @@
 import asyncio
+import json
 import mimetypes
-import logging
 from pathlib import Path
 
 from aiohttp import web
-from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
-
 from data.game_config import GameConfig
 from web.certificates import CertificateManager
-from web.game_launch import verify_game_launch
+from web.game_api import VERSION, GameApi
+
+MAX_API_REQUEST_SIZE = 16 * 1024
 
 
 mimetypes.add_type("application/wasm", ".wasm")
@@ -32,17 +32,17 @@ class WebServer:
             "close_http_after_ssl_start",
             self.certificate_manager.enabled
         )
+        self.api = GameApi(game, bot)
         self.runner = None
         self.http_site = None
         self.https_site = None
 
     def create_app(self):
-        app = web.Application()
+        app = web.Application(client_max_size=MAX_API_REQUEST_SIZE)
         app["web_server"] = self
         app.router.add_get("/api/health", self.handle_health)
         app.router.add_get("/api/me", self.handle_me)
-        app.router.add_get("/api/leaderboard", self.handle_leaderboard)
-        app.router.add_post("/api/share-score", self.handle_share_score)
+        app.router.add_post("/api/v1/rpc", self.handle_rpc)
         app.router.add_get("/{path:.*}", self.handle_file)
         return app
 
@@ -103,61 +103,22 @@ class WebServer:
             "user": self._user_view(user),
         })
 
-    def _game_context(self, request):
-        if self.bot is None or self.game is None:
-            raise web.HTTPServiceUnavailable()
-
-        scheme, _, token = request.headers.get("Authorization", "").partition(" ")
-        claims = verify_game_launch(token, self.bot.token) if scheme.lower() == "bearer" else None
-        if claims is None:
-            raise web.HTTPUnauthorized()
-        return claims
-
-    async def handle_leaderboard(self, request):
-        context = self._game_context(request)
+    async def handle_rpc(self, request):
+        headers = {"Cache-Control": "no-store"}
         try:
-            scores = await self.bot.get_game_high_scores(**context)
-        except TelegramAPIError as error:
-            logging.warning("Telegram leaderboard request failed (%s)", type(error).__name__)
-            return web.json_response({"error": "telegram_unavailable"}, status=502)
-
-        return web.json_response({
-            "scores": [
-                {
-                    "position": row.position,
-                    "name": row.user.full_name or row.user.username or str(row.user.id),
-                    "score": row.score,
-                    "is_self": row.user.id == context["user_id"],
-                }
-                for row in scores
-            ],
-        }, headers={"Cache-Control": "no-store"})
-
-    async def handle_share_score(self, request):
-        context = self._game_context(request)
-        try:
-            body = await request.json()
+            message = await request.json()
         except (ValueError, TypeError):
-            return web.json_response({"error": "invalid_json"}, status=400)
+            message = None
+        if not isinstance(message, dict):
+            return web.json_response({"v": VERSION, "id": 0, "ok": False, "e": "bad_json"},
+                                     status=400, headers=headers)
 
-        score = body.get("score") if isinstance(body, dict) else None
-        if type(score) is not int or not 1 <= score <= 2_147_483_647:
-            return web.json_response({"error": "invalid_score"}, status=400)
+        response = await self.api.handle_message(message)
+        return web.json_response(response, headers=headers, dumps=self._dumps)
 
-        # SQLite retains the personal best used by the bot-wide top. Telegram
-        # retains a separate best for each game message.
-        if self.game.set_user_score(context["user_id"], score) is None:
-            return web.json_response({"error": "player_not_found"}, status=404)
-
-        try:
-            await self.bot.set_game_score(score=score, **context)
-        except TelegramAPIError as error:
-            # Telegram rejects a score that is equal to or below the saved best.
-            if not isinstance(error, TelegramBadRequest) or "BOT_SCORE_NOT_MODIFIED" not in error.message.upper():
-                logging.warning("Telegram score update failed (%s)", type(error).__name__)
-                return web.json_response({"error": "telegram_unavailable"}, status=502)
-
-        return web.json_response({"ok": True}, headers={"Cache-Control": "no-store"})
+    @staticmethod
+    def _dumps(data):
+        return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
     async def handle_file(self, request):
         rel_path = request.match_info.get("path", "")
