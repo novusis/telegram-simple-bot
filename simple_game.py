@@ -85,8 +85,10 @@ class GameController:
             scores=0,
             coins=0,
         )
-        self.users_set(new_user)
-        # self.db.set_user(new_user, True)
+        self.users.set(new_user)
+        if self.login_callback:
+            self.login_callback(new_user)
+        self.cache_users.set_to_cache(new_user.external_id, new_user)
         print(f"User {name} registered successfully!")
         return new_user
 

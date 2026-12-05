@@ -166,6 +166,7 @@ async def registration(message):
     game = bot_main.game
     templator = bot_main.templator
     user = game.register_user(message.from_user.id, message.from_user.username, message.from_user.first_name, message.chat.id)
+    bot_main.simple_analytics.set_player(user.external_id)
     user_to_follower_id = bot_main.wait_followers.pop(user.id, None)
     if user_to_follower_id:
         await add_follower(message.chat.id, user, user_to_follower_id)

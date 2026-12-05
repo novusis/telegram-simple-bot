@@ -227,8 +227,6 @@ async def success_payment(message: Message):
 
 @dp.inline_query(lambda callback: True)
 async def inline_query(query: types.InlineQuery):
-    if not game.get_user(query.from_user.id, False):
-        game.register_user(query.from_user.id, query.from_user.username, query.from_user.first_name, 0)
     game_short_name = GameConfig.app('short_game_name')
     await bot.answer_inline_query(inline_query_id=query.id, results=[InlineQueryResultGame(type=InlineQueryResultType.GAME, id=token_hex(2), game_short_name=game_short_name)])
 
