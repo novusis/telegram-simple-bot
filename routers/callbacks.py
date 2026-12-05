@@ -73,9 +73,14 @@ async def callback_message(callback: types.CallbackQuery):
         await bot_main.start_new_game(chat_id, external_id)
         return
 
+    if action == "daily_claim":
+        await bot_main.claim_daily(callback)
+        return
+
     if action == "collect_bonus":
-        game.collect_bonus(user)
-        await bot.edit_message_text(callback.message.html_text + "\n" + templator.get('balance_view', user.coins), chat_id, message_id)
+        # Coin bonuses were replaced by the daily throws reward; old buttons open it.
+        await callback.answer()
+        await bot_main.show_daily(chat_id, external_id)
         return
 
     print("NO ACTION")

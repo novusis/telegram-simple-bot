@@ -64,6 +64,12 @@ class GameConfig:
         return GameConfig.app_config['application'].get(field, default)
 
     @staticmethod
+    def throws():
+        """Raw top-level "throws" section; missing keys fall back to throws.DEFAULTS."""
+        section = GameConfig.app_config.get('throws') if isinstance(GameConfig.app_config, dict) else None
+        return section if isinstance(section, dict) else {}
+
+    @staticmethod
     def bonus_for_followers(field):
         config_url = GameConfig.SHOP_CONFIG_PATH
         if not GameConfig.app_config:

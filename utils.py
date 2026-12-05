@@ -134,3 +134,21 @@ def get_string_by_utc(utc):
 
 def get_utc_by_string(date):
     return datetime.strptime(date, '%Y-%m-%d %H:%M:%S')
+
+
+_bot_usernames = {}
+
+
+async def bot_username(bot):
+    """Bot username from getMe, cached per bot id (raises Telegram errors on failure)."""
+    key = getattr(bot, "id", None) or id(bot)
+    username = _bot_usernames.get(key)
+    if not username:
+        me = await bot.get_me()
+        username = me.username
+        _bot_usernames[key] = username
+    return username
+
+
+def invite_url(bot_username_value, code):
+    return f"https://t.me/{bot_username_value}?start=ref_{code}"

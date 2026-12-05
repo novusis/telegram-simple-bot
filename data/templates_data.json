@@ -8,8 +8,8 @@
     "ru": "https://t.me/[[bot_name]]?start="
   },
   "bot_invite_url": {
-    "en": "[[bot_link_param]]f={0}",
-    "ru": "[[bot_link_param]]f={0}"
+    "en": "https://t.me/{0}?start=ref_{1}",
+    "ru": "https://t.me/{0}?start=ref_{1}"
   },
   "button_start_game": {
     "en": "⚔\uFE0F\nSTART GAME",
@@ -128,8 +128,8 @@
     "ru": "СОБЕРИТЕ БОНУС [[slot_icon_coins]] {0}"
   },
   "your_followers": {
-    "en": "Your followers \uD83E\uDD3A:",
-    "ru": "Ваши подписчики \uD83E\uDD3A:"
+    "en": "Your friends \uD83E\uDD3A (✅ active in the bot yesterday):",
+    "ru": "Ваши друзья \uD83E\uDD3A (✅ были активны в боте вчера):"
   },
   "follower_no_played": {
     "en": "<a href=\"tg://resolve?domain={0}\">NO PLAYED TODAY</a>",
@@ -144,20 +144,20 @@
     "ru": "ждите бонус \uD83D\uDD70 {0}"
   },
   "invite_followers_text": {
-    "en": "Spread <b>your link</b> and receive a <b>bonus [[slot_icon_coins]]</b> at the start of the game for each follower!\nCopy this link to your clipboard:\n\n<b>[[bot_invite_url]]</b>\n\n<i>The bonus is credited once every {1} hours if the subscriber play into the game once every {2} hours. Maximum of {3} subscribers are taken into account per start</i>",
-    "ru": "Распространите <b>вашу ссылку</b> и получите <b>бонус [[slot_icon_coins]]</b> в начале игры за каждого подписчика!\nСкопируйте эту ссылку в буфер обмена:\n\n<b>[[bot_invite_url]]</b>\n\n<i>Бонус начисляется раз в {1} часов, если подписчик заходит в игру раз в {2} часов. За один запуск учитывается максимум {3} подписчиков</i>"
+    "en": "Share <b>your link</b>: <b>+{0} throws</b> for each new friend who joins by it.\nEvery friend active in the bot yesterday adds <b>+{1}</b> to your daily reward (up to {2} friends).\n\n<b>{3}</b>",
+    "ru": "Поделитесь <b>своей ссылкой</b>: <b>+{0} броска</b> за каждого нового друга, который придёт по ней.\nКаждый друг, который был активен в боте вчера, добавляет <b>+{1}</b> к ежедневной награде (до {2} друзей).\n\n<b>{3}</b>"
   },
   "bonus_for_followers_invite": {
     "en": "Add more friends to the game \uD83C\uDF44\n[[invite_followers_text]]",
     "ru": "Добавляйте больше друзей в игру \uD83C\uDF44\n[[invite_followers_text]]"
   },
   "no_followers": {
-    "en": "No followers \uD83D\uDE30\nInvite your friends, it will be interesting!",
-    "ru": "Нет подписчиков \uD83D\uDE30\nПриглашайте друзей, будет интересно!"
+    "en": "No friends yet \uD83D\uDE30\nInvite your friends, it will be interesting!",
+    "ru": "Пока нет друзей \uD83D\uDE30\nПриглашайте друзей, будет интересно!"
   },
   "follower_himself_error": {
-    "en": "You can't subscribe to yourself...\nSpread <b>link</b> for friends:\n<b>[[bot_invite_url]]</b>\nAnd receive a <b>bonus [[slot_icon_coins]]</b> at the start of the game.",
-    "ru": "Вы не можете подписаться на себя...\nРаспространите <b>ссылку</b> среди друзей:\n<b>[[bot_invite_url]]</b>\nИ получите <b>бонус [[slot_icon_coins]]</b> в начале игры."
+    "en": "You can't invite yourself...\nShare your <b>link</b> with friends:\n<b>{0}</b>",
+    "ru": "Нельзя пригласить самого себя...\nПоделитесь <b>ссылкой</b> с друзьями:\n<b>{0}</b>"
   },
   "added_follower": {
     "en": "added new friend <b>{0}</b>",
@@ -168,8 +168,8 @@
     "ru": "Игрок <b>{0}</b> есть в списке подписчиков."
   },
   "open_your_invite_url": {
-    "en": "Open invite link",
-    "ru": "Открыть приглашение"
+    "en": "Share invite link",
+    "ru": "Поделиться приглашением"
   },
   "new_registration": {
     "en": "New registration!",
@@ -198,5 +198,53 @@
   "error_no_user": {
     "en": "User {0} not found!",
     "ru": "Пользователь {0} не найден!"
+  },
+  "throws_icon": {
+    "en": "\uD83C\uDFAF",
+    "ru": "\uD83C\uDFAF"
+  },
+  "throws_balance_view": {
+    "en": "Your throws: [[throws_icon]] {0}",
+    "ru": "Ваши броски: [[throws_icon]] {0}"
+  },
+  "throws_invoice_title": {
+    "en": "{0} throws",
+    "ru": "{0} бросков"
+  },
+  "throws_invoice_description": {
+    "en": "{0} extra throws for Rubber. Throws are credited right after payment.",
+    "ru": "{0} дополнительных бросков для Rubber. Броски начисляются сразу после оплаты."
+  },
+  "throws_purchase_done": {
+    "en": "Payment received: +{0} [[throws_icon]]\nYour throws: [[throws_icon]] {1}",
+    "ru": "Оплата получена: +{0} [[throws_icon]]\nВаши броски: [[throws_icon]] {1}"
+  },
+  "throws_payment_invalid": {
+    "en": "This invoice is no longer valid. Open the game and start a new purchase.",
+    "ru": "Этот счёт больше не действует. Откройте игру и начните покупку заново."
+  },
+  "daily_reward_text": {
+    "en": "\uD83C\uDF81 <b>Daily reward</b>\nBase: +{0} [[throws_icon]]\nFriends active in the bot yesterday: {1} (+{2} [[throws_icon]], max {3})\n{4}\nToday's reward: <b>{5}</b> [[throws_icon]]\nYour throws: [[throws_icon]] {6}",
+    "ru": "\uD83C\uDF81 <b>Ежедневная награда</b>\nБаза: +{0} [[throws_icon]]\nДрузья, активные в боте вчера: {1} (+{2} [[throws_icon]], максимум {3})\n{4}\nНаграда сегодня: <b>{5}</b> [[throws_icon]]\nВаши броски: [[throws_icon]] {6}"
+  },
+  "daily_no_active_friends": {
+    "en": "<i>nobody yet: invite friends and play together</i>",
+    "ru": "<i>пока никого: приглашайте друзей и играйте вместе</i>"
+  },
+  "daily_claim_button": {
+    "en": "Claim {0} throws",
+    "ru": "Забрать {0} бросков"
+  },
+  "daily_claimed": {
+    "en": "✅ Reward claimed: +{0} [[throws_icon]]\nYour throws: [[throws_icon]] {1}\nNext reward in {2} (00:00 UTC).",
+    "ru": "✅ Награда получена: +{0} [[throws_icon]]\nВаши броски: [[throws_icon]] {1}\nСледующая награда через {2} (в 00:00 UTC)."
+  },
+  "daily_already_claimed": {
+    "en": "Today's reward is already claimed.\nNext reward in {0} (00:00 UTC).",
+    "ru": "Сегодняшняя награда уже получена.\nСледующая награда через {0} (в 00:00 UTC)."
+  },
+  "invite_bonus_received": {
+    "en": "\uD83C\uDF89 <b>{0}</b> joined by your invite: +{1} [[throws_icon]]\nYour throws: [[throws_icon]] {2}",
+    "ru": "\uD83C\uDF89 <b>{0}</b> пришёл по вашему приглашению: +{1} [[throws_icon]]\nВаши броски: [[throws_icon]] {2}"
   }
 }

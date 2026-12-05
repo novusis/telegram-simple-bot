@@ -1,0 +1,592 @@
+"""Throw balance, attempts, ledger, weekly scores, friends, referrals and daily rewards.
+
+The contract is described in docs/API.md (sections 3.1, 3.2 and 8). The module uses
+only the standard library so it can be tested without aiogram.
+
+All user ids here are internal ``users.id`` values, not Telegram ids.
+Every write runs in one ``BEGIN IMMEDIATE`` transaction, so concurrent sessions of
+one account change the balance atomically.
+"""
+
+import re
+import secrets
+import sqlite3
+import string
+import time
+from contextlib import contextmanager
+from datetime import datetime, timezone
+
+DAY_SECONDS = 24 * 60 * 60
+WEEK_SECONDS = 7 * DAY_SECONDS
+# 1970-01-01 was a Thursday; the first Monday 00:00 UTC is 1970-01-05.
+FIRST_MONDAY = 4 * DAY_SECONDS
+ATTEMPT_TTL_SECONDS = 7 * DAY_SECONDS
+
+ATTEMPT_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+REFERRAL_CODE_RE = re.compile(r"^[0-9a-z]{4,32}$")
+REFERRAL_CODE_LENGTH = 8
+REFERRAL_ALPHABET = string.ascii_lowercase + string.digits
+
+REASON_START = "start"
+REASON_ATTEMPT = "attempt"
+REASON_BOOSTER = "booster"
+REASON_INVITE = "invite"
+REASON_DAILY = "daily"
+REASON_PURCHASE = "purchase"
+
+STATUS_OPEN = "open"
+STATUS_FINISHED = "finished"
+
+DEFAULTS = {
+    "start_balance": 20,
+    "regen_cap": 10,
+    "regen_interval_seconds": 300,
+    "booster_bonus": 1,
+    "booster_limit_per_attempt": 3,
+    "invite_bonus": 3,
+    "daily_base": 3,
+    "daily_per_friend": 1,
+    "daily_max_friends": 5,
+    "require_attempts": False,
+    "invite_text": "Сыграем в Rubber?",
+    "products": {"throws_10": {"count": 10, "stars": 5, "enabled": True}},
+}
+
+
+class ThrowsError(Exception):
+    """Business error; ``code`` is the API error code from docs/API.md section 4."""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def week_start(now):
+    now = int(now)
+    return now - (now - FIRST_MONDAY) % WEEK_SECONDS
+
+
+def day_start(now):
+    now = int(now)
+    return now - now % DAY_SECONDS
+
+
+def day_key(now):
+    return datetime.fromtimestamp(day_start(now), tz=timezone.utc).strftime("%Y-%m-%d")
+
+
+class ThrowsConfig:
+    def __init__(self, data=None):
+        data = data if isinstance(data, dict) else {}
+
+        def number(key, minimum):
+            try:
+                value = int(data.get(key, DEFAULTS[key]))
+            except (TypeError, ValueError):
+                value = DEFAULTS[key]
+            return max(minimum, value)
+
+        self.start_balance = number("start_balance", 0)
+        self.regen_cap = number("regen_cap", 0)
+        self.regen_interval = number("regen_interval_seconds", 1)
+        self.booster_bonus = number("booster_bonus", 0)
+        self.booster_limit = number("booster_limit_per_attempt", 0)
+        self.invite_bonus = number("invite_bonus", 0)
+        self.daily_base = number("daily_base", 0)
+        self.daily_per_friend = number("daily_per_friend", 0)
+        self.daily_max_friends = number("daily_max_friends", 0)
+        self.require_attempts = bool(data.get("require_attempts", DEFAULTS["require_attempts"]))
+        self.invite_text = str(data.get("invite_text", DEFAULTS["invite_text"]))
+
+        products = data.get("products", DEFAULTS["products"])
+        self.products = {}
+        if isinstance(products, dict):
+            for product_id, product in products.items():
+                if not isinstance(product, dict):
+                    continue
+                try:
+                    count = int(product.get("count", 0))
+                    stars = int(product.get("stars", 0))
+                except (TypeError, ValueError):
+                    continue
+                if count > 0 and stars > 0:
+                    self.products[str(product_id)] = {
+                        "count": count,
+                        "stars": stars,
+                        "enabled": bool(product.get("enabled", True)),
+                    }
+
+    def product(self, product_id):
+        """Returns an enabled product or None."""
+        product = self.products.get(product_id)
+        if product and product["enabled"]:
+            return product
+        return None
+
+
+SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS throw_wallets (
+        user_id INTEGER PRIMARY KEY,
+        balance INTEGER NOT NULL,
+        regen_at INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS throw_ledger (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        delta INTEGER NOT NULL,
+        reason TEXT NOT NULL,
+        ref TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL,
+        UNIQUE (user_id, reason, ref)
+    )""",
+    # A Telegram charge is credited once, whichever account it reaches.
+    """CREATE UNIQUE INDEX IF NOT EXISTS throw_ledger_purchase_ref
+        ON throw_ledger (ref) WHERE reason = 'purchase'""",
+    """CREATE TABLE IF NOT EXISTS attempts (
+        attempt_id TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        score INTEGER NOT NULL DEFAULT 0,
+        boosters INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        finished_at INTEGER NOT NULL DEFAULT 0
+    )""",
+    "CREATE INDEX IF NOT EXISTS attempts_user ON attempts (user_id, created_at)",
+    """CREATE TABLE IF NOT EXISTS weekly_scores (
+        user_id INTEGER NOT NULL,
+        week_start INTEGER NOT NULL,
+        best INTEGER NOT NULL,
+        PRIMARY KEY (user_id, week_start)
+    )""",
+    """CREATE TABLE IF NOT EXISTS referral_codes (
+        user_id INTEGER PRIMARY KEY,
+        code TEXT NOT NULL UNIQUE
+    )""",
+    """CREATE TABLE IF NOT EXISTS referrals (
+        invitee_id INTEGER PRIMARY KEY,
+        inviter_id INTEGER NOT NULL,
+        invitee_external_id TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS referrals_inviter ON referrals (inviter_id)",
+    "CREATE INDEX IF NOT EXISTS referrals_external ON referrals (invitee_external_id)",
+    """CREATE TABLE IF NOT EXISTS bot_activity (
+        user_id INTEGER NOT NULL,
+        day TEXT NOT NULL,
+        PRIMARY KEY (user_id, day)
+    )""",
+    "CREATE INDEX IF NOT EXISTS bot_activity_day ON bot_activity (day)",
+)
+
+
+class ThrowsService:
+    def __init__(self, db_name, config=None, clock=None):
+        self.db_name = db_name
+        self.config = config if isinstance(config, ThrowsConfig) else ThrowsConfig(config)
+        self.clock = clock or time.time
+        self.init_tables()
+
+    # ------------------------------------------------------------------ storage
+
+    def now(self):
+        return int(self.clock())
+
+    def _connect(self):
+        conn = sqlite3.connect(self.db_name, timeout=15, isolation_level=None)
+        conn.execute("PRAGMA busy_timeout = 15000")
+        return conn
+
+    @contextmanager
+    def _transaction(self):
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield conn
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+            conn.execute("COMMIT")
+        finally:
+            conn.close()
+
+    @contextmanager
+    def _read(self):
+        conn = self._connect()
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    def init_tables(self):
+        with self._transaction() as conn:
+            for statement in SCHEMA:
+                conn.execute(statement)
+
+    # ------------------------------------------------------------------ wallet
+
+    def _regen(self, balance, regen_at, now):
+        cap = self.config.regen_cap
+        interval = self.config.regen_interval
+        if balance >= cap:
+            return balance, 0
+        if regen_at <= 0:
+            return balance, now + interval
+        if regen_at <= now:
+            steps = min(cap - balance, (now - regen_at) // interval + 1)
+            balance += steps
+            regen_at += steps * interval
+            if balance >= cap:
+                regen_at = 0
+        return balance, regen_at
+
+    def _wallet(self, conn, user_id, now):
+        """Loads the wallet inside a transaction, creating it and applying regen."""
+        row = conn.execute("SELECT balance, regen_at FROM throw_wallets WHERE user_id = ?", (user_id,)).fetchone()
+        if row is None:
+            balance, regen_at = self._regen(self.config.start_balance, 0, now)
+            conn.execute(
+                "INSERT INTO throw_wallets (user_id, balance, regen_at, created_at) VALUES (?, ?, ?, ?)",
+                (user_id, balance, regen_at, now),
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO throw_ledger (user_id, delta, reason, ref, created_at) VALUES (?, ?, ?, '', ?)",
+                (user_id, self.config.start_balance, REASON_START, now),
+            )
+            return balance, regen_at
+
+        balance, regen_at = self._regen(row[0], row[1], now)
+        if (balance, regen_at) != (row[0], row[1]):
+            conn.execute("UPDATE throw_wallets SET balance = ?, regen_at = ? WHERE user_id = ?", (balance, regen_at, user_id))
+        return balance, regen_at
+
+    def _change(self, conn, user_id, delta, reason, ref, now):
+        """Applies one idempotent ledger entry. Returns (applied, balance, regen_at).
+
+        Raises ThrowsError("no_throws") for a debit the balance cannot cover.
+        """
+        balance, regen_at = self._wallet(conn, user_id, now)
+        exists = conn.execute(
+            "SELECT 1 FROM throw_ledger WHERE user_id = ? AND reason = ? AND ref = ?",
+            (user_id, reason, ref),
+        ).fetchone()
+        if exists:
+            return False, balance, regen_at
+        if reason == REASON_PURCHASE and conn.execute(
+                "SELECT 1 FROM throw_ledger WHERE reason = ? AND ref = ?", (reason, ref)).fetchone():
+            return False, balance, regen_at
+        if balance + delta < 0:
+            raise ThrowsError("no_throws")
+
+        conn.execute(
+            "INSERT INTO throw_ledger (user_id, delta, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)",
+            (user_id, delta, reason, ref, now),
+        )
+        balance += delta
+        if balance >= self.config.regen_cap:
+            regen_at = 0
+        elif regen_at <= 0:
+            # Dropped below the cap now (for example 10 -> 9): start a full interval.
+            regen_at = now + self.config.regen_interval
+        conn.execute("UPDATE throw_wallets SET balance = ?, regen_at = ? WHERE user_id = ?", (balance, regen_at, user_id))
+        return True, balance, regen_at
+
+    def _view(self, balance, regen_at, now):
+        next_in = max(0, regen_at - now) if balance < self.config.regen_cap and regen_at > 0 else 0
+        return {
+            "balance": balance,
+            "regen_cap": self.config.regen_cap,
+            "regen_interval": self.config.regen_interval,
+            "next_in": next_in,
+        }
+
+    def get_throws(self, user_id):
+        now = self.now()
+        with self._transaction() as conn:
+            balance, regen_at = self._wallet(conn, user_id, now)
+        return self._view(balance, regen_at, now)
+
+    def credit(self, user_id, amount, reason, ref):
+        """Generic idempotent credit. Returns (applied, throws view)."""
+        now = self.now()
+        with self._transaction() as conn:
+            applied, balance, regen_at = self._change(conn, user_id, amount, reason, str(ref), now)
+        return applied, self._view(balance, regen_at, now)
+
+    def credit_purchase(self, user_id, charge_id, count):
+        """Credits a paid product once per Telegram charge id."""
+        if not charge_id:
+            raise ValueError("charge_id is required")
+        return self.credit(user_id, count, REASON_PURCHASE, charge_id)
+
+    # ------------------------------------------------------------------ attempts
+
+    @staticmethod
+    def valid_attempt_id(attempt_id):
+        return type(attempt_id) is str and ATTEMPT_ID_RE.fullmatch(attempt_id) is not None
+
+    def _attempt(self, conn, user_id, attempt_id, now):
+        row = conn.execute(
+            "SELECT user_id, status, score, boosters, created_at FROM attempts WHERE attempt_id = ?",
+            (attempt_id,),
+        ).fetchone()
+        if row is None or row[0] != user_id or row[4] < now - ATTEMPT_TTL_SECONDS:
+            raise ThrowsError("attempt_not_found")
+        return {"status": row[1], "score": row[2], "boosters": row[3]}
+
+    def start_attempt(self, user_id, attempt_id):
+        if not self.valid_attempt_id(attempt_id):
+            raise ThrowsError("bad_attempt")
+        now = self.now()
+        with self._transaction() as conn:
+            row = conn.execute("SELECT user_id FROM attempts WHERE attempt_id = ?", (attempt_id,)).fetchone()
+            if row is not None:
+                if row[0] != user_id:
+                    raise ThrowsError("bad_attempt")
+                balance, regen_at = self._wallet(conn, user_id, now)
+            else:
+                _applied, balance, regen_at = self._change(conn, user_id, -1, REASON_ATTEMPT, attempt_id, now)
+                conn.execute(
+                    "INSERT INTO attempts (attempt_id, user_id, status, created_at) VALUES (?, ?, ?, ?)",
+                    (attempt_id, user_id, STATUS_OPEN, now),
+                )
+        return self._view(balance, regen_at, now)
+
+    def booster(self, user_id, attempt_id, index):
+        """Returns (credited, throws view)."""
+        if not self.valid_attempt_id(attempt_id):
+            raise ThrowsError("bad_attempt")
+        now = self.now()
+        with self._transaction() as conn:
+            attempt = self._attempt(conn, user_id, attempt_id, now)
+            if attempt["status"] == STATUS_FINISHED:
+                raise ThrowsError("attempt_finished")
+            if index >= self.config.booster_limit:
+                raise ThrowsError("booster_limit")
+            applied, balance, regen_at = self._change(
+                conn, user_id, self.config.booster_bonus, REASON_BOOSTER, f"{attempt_id}:{index}", now)
+            if applied:
+                conn.execute("UPDATE attempts SET boosters = boosters + 1 WHERE attempt_id = ?", (attempt_id,))
+        return applied, self._view(balance, regen_at, now)
+
+    def finish_attempt(self, user_id, attempt_id, score):
+        """Stores the attempt result once.
+
+        Returns dict(score=stored score, best=all-time best, week_best=current week best,
+        best_updated=bool, finished_now=bool).
+        """
+        if not self.valid_attempt_id(attempt_id):
+            raise ThrowsError("bad_attempt")
+        now = self.now()
+        current_week = week_start(now)
+        best_updated = False
+        with self._transaction() as conn:
+            attempt = self._attempt(conn, user_id, attempt_id, now)
+            finished_now = attempt["status"] != STATUS_FINISHED
+            if finished_now:
+                conn.execute(
+                    "UPDATE attempts SET status = ?, score = ?, finished_at = ? WHERE attempt_id = ?",
+                    (STATUS_FINISHED, score, now, attempt_id),
+                )
+                if score > 0:
+                    best_updated = conn.execute(
+                        "UPDATE users SET scores = ? WHERE id = ? AND COALESCE(scores, 0) < ?",
+                        (score, user_id, score),
+                    ).rowcount > 0
+                    conn.execute(
+                        """INSERT INTO weekly_scores (user_id, week_start, best) VALUES (?, ?, ?)
+                           ON CONFLICT (user_id, week_start) DO UPDATE SET best = MAX(best, excluded.best)""",
+                        (user_id, current_week, score),
+                    )
+            else:
+                score = attempt["score"]
+            row = conn.execute("SELECT COALESCE(scores, 0) FROM users WHERE id = ?", (user_id,)).fetchone()
+            best = row[0] if row else 0
+            week_best = self._week_best(conn, user_id, current_week)
+        return {
+            "score": score,
+            "best": best,
+            "week_best": week_best,
+            "best_updated": best_updated,
+            "finished_now": finished_now,
+        }
+
+    @staticmethod
+    def _week_best(conn, user_id, week):
+        row = conn.execute(
+            "SELECT best FROM weekly_scores WHERE user_id = ? AND week_start = ?", (user_id, week)).fetchone()
+        return row[0] if row else 0
+
+    def week_best(self, user_id):
+        with self._read() as conn:
+            return self._week_best(conn, user_id, week_start(self.now()))
+
+    # ------------------------------------------------------------------ friends
+
+    @staticmethod
+    def _friend_ids(conn, user_id):
+        rows = conn.execute(
+            """SELECT user_to_follow_id FROM user_followers WHERE user_id = ?
+               UNION SELECT user_id FROM user_followers WHERE user_to_follow_id = ?
+               UNION SELECT inviter_id FROM referrals WHERE invitee_id = ?
+               UNION SELECT invitee_id FROM referrals WHERE inviter_id = ?""",
+            (user_id, user_id, user_id, user_id),
+        ).fetchall()
+        return sorted({row[0] for row in rows if row[0] is not None and row[0] != user_id})
+
+    def friend_ids(self, user_id):
+        with self._read() as conn:
+            if not self._table_exists(conn, "user_followers"):
+                return []
+            return self._friend_ids(conn, user_id)
+
+    @staticmethod
+    def _table_exists(conn, name):
+        return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone() is not None
+
+    def friends_week(self, user_id):
+        """Weekly rating for the player and friends.
+
+        Returns (week_start, week_ends_in, rows); each row is
+        dict(user_id, name, username, external_id, score), sorted by score desc, then user id.
+        The player is always present; friends without a positive weekly score are skipped.
+        """
+        now = self.now()
+        week = week_start(now)
+        with self._read() as conn:
+            ids = self._friend_ids(conn, user_id) if self._table_exists(conn, "user_followers") else []
+            ids = [user_id, *ids]
+            placeholders = ",".join("?" * len(ids))
+            rows = conn.execute(
+                f"""SELECT u.id, u.name, u.username, u.external_id, COALESCE(w.best, 0)
+                    FROM users u LEFT JOIN weekly_scores w ON w.user_id = u.id AND w.week_start = ?
+                    WHERE u.id IN ({placeholders})""",
+                (week, *ids),
+            ).fetchall()
+        result = [
+            {"user_id": row[0], "name": row[1], "username": row[2], "external_id": row[3], "score": row[4]}
+            for row in rows
+            if row[0] == user_id or row[4] > 0
+        ]
+        result.sort(key=lambda item: (-item["score"], item["user_id"]))
+        return week, week + WEEK_SECONDS - now, result
+
+    # ------------------------------------------------------------------ referrals
+
+    def referral_code(self, user_id):
+        with self._transaction() as conn:
+            row = conn.execute("SELECT code FROM referral_codes WHERE user_id = ?", (user_id,)).fetchone()
+            if row:
+                return row[0]
+            while True:
+                code = "".join(secrets.choice(REFERRAL_ALPHABET) for _ in range(REFERRAL_CODE_LENGTH))
+                try:
+                    conn.execute("INSERT INTO referral_codes (user_id, code) VALUES (?, ?)", (user_id, code))
+                    return code
+                except sqlite3.IntegrityError:
+                    continue
+
+    def resolve_referral_code(self, code):
+        if type(code) is not str or not REFERRAL_CODE_RE.fullmatch(code):
+            return None
+        with self._read() as conn:
+            row = conn.execute("SELECT user_id FROM referral_codes WHERE code = ?", (code,)).fetchone()
+        return row[0] if row else None
+
+    def apply_referral(self, inviter_id, invitee_id, invitee_external_id, invitee_is_new):
+        """Stores the invite direction for a new player and credits the inviter once.
+
+        Returns (bonus, inviter throws view or None). bonus is 0 when nothing was credited.
+        """
+        if not invitee_is_new or inviter_id == invitee_id:
+            return 0, None
+        now = self.now()
+        external = str(invitee_external_id or "")
+        with self._transaction() as conn:
+            if conn.execute("SELECT 1 FROM referrals WHERE invitee_id = ?", (invitee_id,)).fetchone():
+                return 0, None
+            # A deleted and re-registered Telegram account gets a new users.id; it is not new again.
+            if external and conn.execute(
+                    "SELECT 1 FROM referrals WHERE invitee_external_id = ?", (external,)).fetchone():
+                return 0, None
+            conn.execute(
+                "INSERT INTO referrals (invitee_id, inviter_id, invitee_external_id, created_at) VALUES (?, ?, ?, ?)",
+                (invitee_id, inviter_id, external, now),
+            )
+            applied, balance, regen_at = self._change(
+                conn, inviter_id, self.config.invite_bonus, REASON_INVITE, str(invitee_id), now)
+        if not applied:
+            return 0, None
+        return self.config.invite_bonus, self._view(balance, regen_at, now)
+
+    # ------------------------------------------------------------------ daily reward
+
+    def record_activity(self, user_id, now=None):
+        now = self.now() if now is None else int(now)
+        with self._read() as conn:
+            conn.execute("INSERT OR IGNORE INTO bot_activity (user_id, day) VALUES (?, ?)", (user_id, day_key(now)))
+
+    def record_activity_external(self, external_id, now=None):
+        """Records activity for a Telegram user id; does nothing for unregistered users."""
+        now = self.now() if now is None else int(now)
+        with self._read() as conn:
+            conn.execute(
+                """INSERT OR IGNORE INTO bot_activity (user_id, day)
+                   SELECT id, ? FROM users WHERE external_id = ?""",
+                (day_key(now), str(external_id)),
+            )
+
+    def _daily(self, conn, user_id, now):
+        yesterday = day_key(now - DAY_SECONDS)
+        ids = self._friend_ids(conn, user_id) if self._table_exists(conn, "user_followers") else []
+        active = []
+        if ids:
+            placeholders = ",".join("?" * len(ids))
+            active = [row[0] for row in conn.execute(
+                f"SELECT user_id FROM bot_activity WHERE day = ? AND user_id IN ({placeholders}) ORDER BY user_id",
+                (yesterday, *ids),
+            ).fetchall()]
+        counted = active[:self.config.daily_max_friends]
+        amount = self.config.daily_base + self.config.daily_per_friend * len(counted)
+        claimed = conn.execute(
+            "SELECT 1 FROM throw_ledger WHERE user_id = ? AND reason = ? AND ref = ?",
+            (user_id, REASON_DAILY, day_key(now)),
+        ).fetchone() is not None
+        return {
+            "day": day_key(now),
+            "base": self.config.daily_base,
+            "per_friend": self.config.daily_per_friend,
+            "max_friends": self.config.daily_max_friends,
+            "friends": ids,
+            "active_friends": active,
+            "counted_friends": counted,
+            "amount": amount,
+            "claimed": claimed,
+            "next_in": day_start(now) + DAY_SECONDS - now,
+        }
+
+    def daily_preview(self, user_id):
+        now = self.now()
+        with self._transaction() as conn:
+            info = self._daily(conn, user_id, now)
+            balance, regen_at = self._wallet(conn, user_id, now)
+        info["throws"] = self._view(balance, regen_at, now)
+        return info
+
+    def daily_claim(self, user_id):
+        """Claims today's reward. Returns the preview dict with ``credited`` (bool)."""
+        now = self.now()
+        with self._transaction() as conn:
+            info = self._daily(conn, user_id, now)
+            applied, balance, regen_at = self._change(conn, user_id, info["amount"], REASON_DAILY, info["day"], now)
+        info["credited"] = applied
+        info["claimed"] = True
+        info["throws"] = self._view(balance, regen_at, now)
+        return info
+
+
+__all__ = [
+    "ThrowsService", "ThrowsConfig", "ThrowsError", "DEFAULTS",
+    "week_start", "day_start", "day_key", "ATTEMPT_ID_RE",
+]

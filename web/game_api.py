@@ -10,7 +10,10 @@ Methods are described in docs/API.md.
 import logging
 
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
+from aiogram.types import LabeledPrice
 
+import utils
+from throws import ThrowsError, ThrowsService
 from web.game_launch import verify_game_launch
 
 VERSION = 1
@@ -34,6 +37,13 @@ class GameApi:
             "score.submit": self.score_submit,
             "leaderboard.get": self.leaderboard_get,
             "top.get": self.top_get,
+            "throws.get": self.throws_get,
+            "attempt.start": self.attempt_start,
+            "attempt.booster": self.attempt_booster,
+            "attempt.finish": self.attempt_finish,
+            "friends.get": self.friends_get,
+            "invite.get": self.invite_get,
+            "purchase.create": self.purchase_create,
         }
 
     async def handle_message(self, message):
@@ -58,6 +68,8 @@ class GameApi:
                 raise ApiError("unauthorized")
 
             result = await handler(context, params)
+        except ThrowsError as error:
+            return {"v": VERSION, "id": request_id, "ok": False, "e": error.code}
         except ApiError as error:
             return {"v": VERSION, "id": request_id, "ok": False, "e": error.code}
         except Exception:
@@ -66,17 +78,30 @@ class GameApi:
 
         return {"v": VERSION, "id": request_id, "ok": True, "r": result}
 
-    async def session_get(self, context, _params):
+    def _user(self, context):
         user = self.game.get_user(context["user_id"], False)
         if user is None:
             raise ApiError("player_not_found")
+        return user
+
+    @property
+    def throws(self):
+        return self.game.throws
+
+    async def session_get(self, context, _params):
+        user = self._user(context)
         return {
             "user_id": context["user_id"],
             "name": self._display_name(user),
             "best": user.scores or 0,
+            "week_best": self.throws.week_best(user.id),
+            "throws": self.throws.get_throws(user.id),
+            "attempts_required": self.throws.config.require_attempts,
         }
 
     async def score_submit(self, context, params):
+        if self.throws.config.require_attempts:
+            raise ApiError("attempt_required")
         score = params.get("score")
         if type(score) is not int or not 1 <= score <= MAX_SCORE:
             raise ApiError("invalid_score")
@@ -87,7 +112,10 @@ class GameApi:
         if user is None:
             raise ApiError("player_not_found")
 
-        telegram_updated = True
+        telegram_updated = await self._set_telegram_score(context, score)
+        return {"best": user.scores or 0, "telegram_updated": telegram_updated}
+
+    async def _set_telegram_score(self, context, score):
         try:
             await self.bot.set_game_score(score=score, **context)
         except TelegramAPIError as error:
@@ -95,9 +123,110 @@ class GameApi:
             if not isinstance(error, TelegramBadRequest) or "BOT_SCORE_NOT_MODIFIED" not in error.message.upper():
                 logging.warning("Telegram score update failed (%s)", type(error).__name__)
                 raise ApiError("telegram_unavailable")
-            telegram_updated = False
+            return False
+        return True
 
-        return {"best": user.scores or 0, "telegram_updated": telegram_updated}
+    async def throws_get(self, context, _params):
+        user = self._user(context)
+        return {"throws": self.throws.get_throws(user.id)}
+
+    @staticmethod
+    def _attempt_id(params):
+        attempt_id = params.get("attempt_id")
+        if not ThrowsService.valid_attempt_id(attempt_id):
+            raise ApiError("bad_attempt")
+        return attempt_id
+
+    async def attempt_start(self, context, params):
+        attempt_id = self._attempt_id(params)
+        user = self._user(context)
+        throws = self.throws.start_attempt(user.id, attempt_id)
+        return {"attempt_id": attempt_id, "throws": throws}
+
+    async def attempt_booster(self, context, params):
+        attempt_id = self._attempt_id(params)
+        index = params.get("index")
+        if type(index) is not int or index < 0:
+            raise ApiError("bad_params")
+        user = self._user(context)
+        credited, throws = self.throws.booster(user.id, attempt_id, index)
+        return {"credited": credited, "throws": throws}
+
+    async def attempt_finish(self, context, params):
+        attempt_id = self._attempt_id(params)
+        score = params.get("score")
+        if type(score) is not int or not 0 <= score <= MAX_SCORE:
+            raise ApiError("invalid_score")
+        user = self._user(context)
+        result = self.game.finish_attempt(user, attempt_id, score)
+
+        # The stored score (not the repeated one) goes to Telegram, so a retry after
+        # telegram_unavailable is safe.
+        telegram_updated = False
+        if result["score"] > 0:
+            telegram_updated = await self._set_telegram_score(context, result["score"])
+        return {"best": result["best"], "week_best": result["week_best"], "telegram_updated": telegram_updated}
+
+    async def friends_get(self, context, _params):
+        user = self._user(context)
+        week, ends_in, rows = self.throws.friends_week(user.id)
+        return {
+            "week_start": week,
+            "week_ends_in": ends_in,
+            "scores": [
+                {
+                    "position": position,
+                    "name": row["name"] or row["username"] or str(row["external_id"]),
+                    "score": row["score"],
+                    "is_self": row["user_id"] == user.id,
+                }
+                for position, row in enumerate(rows, start=1)
+            ],
+        }
+
+    async def invite_get(self, context, _params):
+        user = self._user(context)
+        try:
+            username = await utils.bot_username(self.bot)
+        except TelegramAPIError as error:
+            logging.warning("Telegram getMe failed (%s)", type(error).__name__)
+            raise ApiError("telegram_unavailable")
+        code = self.throws.referral_code(user.id)
+        return {
+            "url": utils.invite_url(username, code),
+            "text": self.throws.config.invite_text,
+            "bonus": self.throws.config.invite_bonus,
+        }
+
+    async def purchase_create(self, context, params):
+        product_id = params.get("product")
+        if type(product_id) is not str:
+            raise ApiError("bad_params")
+        product = self.throws.config.product(product_id)
+        if product is None:
+            raise ApiError("unknown_product")
+        user = self._user(context)
+
+        invoice_id = self.game.create_throws_invoice(user, product_id)
+        templator = getattr(self.game, "templator", None)
+        if templator is not None:
+            title = templator.get("throws_invoice_title", product["count"])
+            description = templator.get("throws_invoice_description", product["count"])
+        else:
+            title = description = f"{product['count']} throws"
+        try:
+            url = await self.bot.create_invoice_link(
+                title=title,
+                description=description,
+                payload=f"{self.game.THROWS_PAYLOAD_PREFIX}{invoice_id}",
+                currency="XTR",
+                prices=[LabeledPrice(label=title, amount=product["stars"])],
+                provider_token="",
+            )
+        except TelegramAPIError as error:
+            logging.warning("Telegram invoice link failed (%s)", type(error).__name__)
+            raise ApiError("telegram_unavailable")
+        return {"product": product_id, "count": product["count"], "stars": product["stars"], "url": url}
 
     async def leaderboard_get(self, context, _params):
         try:

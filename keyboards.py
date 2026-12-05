@@ -1,3 +1,5 @@
+from urllib.parse import urlencode
+
 from aiogram import types
 from aiogram.types import InlineKeyboardButton, KeyboardButton
 from aiogram.utils.keyboard import InlineKeyboardBuilder, ReplyKeyboardBuilder
@@ -34,8 +36,14 @@ class Keyboards:
             builder.button(text=self.templator.get('collect_followers_bonus', coins), callback_data=f'collect_bonus')
         return builder.as_markup()
 
-    def bonus_invite(self, user_external_id):
-        return types.InlineKeyboardMarkup(inline_keyboard=[[types.InlineKeyboardButton(text=self.templator.get("open_your_invite_url"), url=self.templator.get("bot_invite_url", user_external_id))]])
+    def daily_claim(self, amount):
+        builder = InlineKeyboardBuilder()
+        builder.button(text=self.templator.get('daily_claim_button', amount), callback_data='daily_claim')
+        return builder.as_markup()
+
+    def bonus_invite(self, invite_url, text=""):
+        share_url = "https://t.me/share/url?" + urlencode({"url": invite_url, "text": text})
+        return types.InlineKeyboardMarkup(inline_keyboard=[[types.InlineKeyboardButton(text=self.templator.get("open_your_invite_url"), url=share_url)]])
 
     def sponsor(self, label, url):
         return types.InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=label, url=url)]])

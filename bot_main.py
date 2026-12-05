@@ -7,7 +7,7 @@ import asyncio
 from secrets import token_hex
 
 from aiogram import F
-from aiogram import Bot, Dispatcher, types
+from aiogram import Bot, Dispatcher, types, BaseMiddleware
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode, InlineQueryResultType
 from aiogram.types import Message, LabeledPrice, PreCheckoutQuery, InlineQueryResultGame
@@ -46,7 +46,6 @@ game = GameController(templator, lambda user: simple_analytics.set_login(user.ex
 buttons = Keyboards(game, templator)
 
 top_count = 15
-wait_followers = {}
 
 START_GAME = templator.get('button_start_game')
 BONUSES = templator.get('button_bonuses')
@@ -84,44 +83,94 @@ async def set_edit_view_message(chat_id, level, text):
             level.message_id = ""
 
 
+def throws_balance_text(user):
+    return templator.get("throws_balance_view", game.throws.get_throws(user.id)["balance"])
+
+
+async def invite_url_for(user):
+    return utils.invite_url(await utils.bot_username(bot), game.throws.referral_code(user.id))
+
+
+def users_names(ids):
+    return [escape(f_user.name or f_user.username or str(f_user.external_id)) for f_user in game.get_users_by_ids(ids)]
+
+
 async def show_followers(chat_id, external_id):
+    """Friends list with activity in the bot yesterday (UTC)."""
     user = game.get_self_user(external_id, chat_id)
+    if not user:
+        await bot.send_message(chat_id, templator.get("error_no_user", external_id))
+        return
     try:
-        followers = game.followers.filter_by_field('user_to_follow_id', user.id)
-        r = f"{templator.get('your_followers')}\n"
-        bonus_timeout_h = GameConfig.bonus_for_followers("bonus_timeout_h")
-        bonus_login_timeout_h = GameConfig.bonus_for_followers("bonus_last_login_timeout_h")
-        bonus_coins = GameConfig.bonus_for_followers("bonus_coins")
-        bonus_max_followers = GameConfig.bonus_for_followers("bonus_max_followers")
-        coins = 0
-        for follower in followers:
-            f_user = game.users.get(follower.user_id)
-            if f_user:
-                timer = bonus_timeout_h * 60 * 60 - (int(time.time()) - follower.took_bonus_time)
-                play_today = ""
-
-                if game.user_has_game_today(f_user):
-                    if timer < 0 and coins < bonus_coins * bonus_max_followers:
-                        coins += bonus_coins
-                else:
-                    play_today = f" {templator.get('follower_no_played', f_user.username)} "
-
-                if timer > 0:
-                    r += f"<b>{f_user.name}</b> - {play_today}{templator.get('next_bonus_in', convert_seconds_to_hm(timer))}\n"
-                else:
-                    if play_today == "":
-                        r += f"<b>{f_user.name}</b> - {templator.get('bonus_is_ready', bonus_coins)}\n"
-                    else:
-                        r += f"<b>{f_user.name}</b> - {play_today}\n"
-            else:
-                game.followers.delete(follower.id)
-
-        if len(followers) == 0:
-            r = templator.get('no_followers', user.name, bonus_timeout_h, bonus_login_timeout_h, bonus_max_followers)
-        await bot.send_message(chat_id, r, reply_markup=buttons.collect_bonus(coins))
+        daily = game.throws.daily_preview(user.id)
+        if not daily["friends"]:
+            await bot.send_message(chat_id, templator.get('no_followers'))
+            return
+        active = set(daily["active_friends"])
+        lines = [templator.get('your_followers')]
+        for f_user in game.get_users_by_ids(daily["friends"]):
+            mark = "✅" if f_user.id in active else "▫️"
+            lines.append(f"{mark} <b>{escape(f_user.name or f_user.username or str(f_user.external_id))}</b>")
+        await bot.send_message(chat_id, "\n".join(lines))
     except Exception as e:
         traceback.print_exc()
         utils.log_error(f".show_followers error: <{e}>")
+
+
+def daily_text(daily):
+    names = users_names(daily["counted_friends"])
+    friends_text = "\n".join(f"✅ {name}" for name in names) if names else templator.get("daily_no_active_friends")
+    return templator.get(
+        "daily_reward_text",
+        daily["base"],
+        len(daily["counted_friends"]),
+        daily["per_friend"] * len(daily["counted_friends"]),
+        daily["max_friends"],
+        friends_text,
+        daily["amount"],
+        daily["throws"]["balance"],
+    )
+
+
+async def show_daily(chat_id, external_id):
+    """Daily reward preview with the claim button (docs/API.md, section 3.2)."""
+    user = game.get_self_user(external_id, chat_id)
+    if not user:
+        await bot.send_message(chat_id, templator.get("error_no_user", external_id))
+        return
+    daily = game.throws.daily_preview(user.id)
+    text = daily_text(daily)
+    if daily["claimed"]:
+        text += "\n\n" + templator.get("daily_already_claimed", convert_seconds_to_hm(daily["next_in"]))
+        await bot.send_message(chat_id, text)
+    else:
+        await bot.send_message(chat_id, text, reply_markup=buttons.daily_claim(daily["amount"]))
+
+
+async def claim_daily(callback):
+    user = game.get_user(callback.from_user.id, False)
+    if not user:
+        await callback.answer()
+        return
+    daily = game.throws.daily_claim(user.id)
+    next_in = convert_seconds_to_hm(daily["next_in"])
+    if daily["credited"]:
+        result = templator.get("daily_claimed", daily["amount"], daily["throws"]["balance"], next_in)
+    else:
+        result = templator.get("daily_already_claimed", next_in)
+    await callback.answer()
+    try:
+        await bot.edit_message_text(daily_text(daily) + "\n\n" + result, callback.message.chat.id, callback.message.message_id)
+    except Exception as e:
+        print(f".claim_daily edit error <{e}>")
+        await bot.send_message(callback.message.chat.id, result)
+
+
+async def show_invite(chat_id, user):
+    config = game.throws.config
+    url = await invite_url_for(user)
+    await bot.send_message(chat_id, templator.get('bonus_for_followers_invite', config.invite_bonus, config.daily_per_friend, config.daily_max_friends, url),
+                           reply_markup=buttons.bonus_invite(url, config.invite_text))
 
 
 async def make_channel_post(chat_id, channel_message_id):
@@ -156,15 +205,12 @@ async def buttons_keyboard_action(message: types.Message):
             await commands.start_game(message)
             await bot.send_game(message.chat.id, GameConfig.app('short_game_name'))
         elif message.text == BONUSES:
-            await show_followers(message.chat.id, message.from_user.id)
-            bonus_timeout_h = GameConfig.bonus_for_followers("bonus_timeout_h")
-            bonus_login_timeout_h = GameConfig.bonus_for_followers("bonus_last_login_timeout_h")
-            bonus_coins = GameConfig.bonus_for_followers("bonus_coins")
-            bonus_max_followers = GameConfig.bonus_for_followers("bonus_max_followers")
-            await bot.send_message(message.chat.id, templator.get('bonus_for_followers_invite', message.from_user.id, bonus_timeout_h, bonus_login_timeout_h, bonus_max_followers),
-                                   parse_mode='html', reply_markup=buttons.bonus_invite(message.from_user.id))
+            await show_daily(message.chat.id, message.from_user.id)
+            user = game.get_user(message.from_user.id, False)
+            if user:
+                await show_invite(message.chat.id, user)
         elif message.text == TOP:
-            await draw_top(message.chat.id, message.from_user.id)
+            await draw_top(message.chat.id)
         else:
             result = False
         return result
@@ -192,6 +238,20 @@ async def send_invoice(callback, invoice_id, user):
 
 
 async def process_pre_checkout(pre_checkout_query: PreCheckoutQuery):
+    if pre_checkout_query.invoice_payload.startswith(GameController.THROWS_PAYLOAD_PREFIX):
+        _invoice, _product, error = game.check_throws_payment(
+            pre_checkout_query.invoice_payload,
+            pre_checkout_query.from_user.id,
+            pre_checkout_query.currency,
+            pre_checkout_query.total_amount,
+        )
+        if error:
+            utils.log_error(f".process_pre_checkout throws payment rejected <{pre_checkout_query.invoice_payload}> <{error}>")
+            await bot.answer_pre_checkout_query(pre_checkout_query.id, ok=False, error_message=templator.get("throws_payment_invalid"))
+        else:
+            await bot.answer_pre_checkout_query(pre_checkout_query.id, ok=True)
+        return
+
     await bot.answer_pre_checkout_query(pre_checkout_query.id, ok=True)
     invoice_id = int(pre_checkout_query.invoice_payload.replace('buy_', '', 1))
     game.set_invoice_status(invoice_id, Invoice.PRE_CHECKOUT)
@@ -202,8 +262,28 @@ async def answer_all(message: Message):
     print(f".answer_all > message <{message}>")
 
 
+async def success_throws_payment(message: Message):
+    payment = message.successful_payment
+    invoice, product, error = game.check_throws_payment(
+        payment.invoice_payload, message.from_user.id, payment.currency, payment.total_amount, allow_paid=True)
+    if error:
+        # Telegram has already taken the payment: keep the charge id for a manual check or refund.
+        utils.log_error(f".success_throws_payment error <{error}> payload <{payment.invoice_payload}> "
+                        f"charge <{payment.telegram_payment_charge_id}> user <{message.from_user.id}>")
+        return
+    credited, throws = game.complete_throws_payment(invoice, product, payment.telegram_payment_charge_id)
+    if not credited:
+        print(f".success_throws_payment > repeated charge <{payment.telegram_payment_charge_id}>")
+        return
+    simple_analytics.set_payments(message.from_user.id, payment.total_amount)
+    await bot.send_message(message.chat.id, templator.get("throws_purchase_done", product["count"], throws["balance"]))
+
+
 async def success_payment(message: Message):
     print(f".success_payment > pre_checkout_query <{message.text}>")
+    if message.successful_payment and message.successful_payment.invoice_payload.startswith(GameController.THROWS_PAYLOAD_PREFIX):
+        await success_throws_payment(message)
+        return
     if message.successful_payment:
         print(f".success_payment > message <{message.successful_payment.total_amount}>")
         invoice_id = int(message.successful_payment.invoice_payload.replace('buy_', '', 1))
@@ -231,6 +311,19 @@ async def inline_query(query: types.InlineQuery):
     await bot.answer_inline_query(inline_query_id=query.id, results=[InlineQueryResultGame(type=InlineQueryResultType.GAME, id=token_hex(2), game_short_name=game_short_name)])
 
 
+class ActivityMiddleware(BaseMiddleware):
+    """Marks a registered user active in the bot for the current UTC day (daily reward friends)."""
+
+    async def __call__(self, handler, event, data):
+        from_user = getattr(event, "from_user", None)
+        if from_user and not from_user.is_bot:
+            try:
+                game.throws.record_activity_external(from_user.id)
+            except Exception as e:
+                utils.log_error(f".ActivityMiddleware error <{e}>")
+        return await handler(event, data)
+
+
 #
 #   START BOT
 #
@@ -251,6 +344,8 @@ async def online_check():
 
 async def bot_1():
     await bot.delete_webhook(drop_pending_updates=True)
+    dp.message.outer_middleware(ActivityMiddleware())
+    dp.callback_query.outer_middleware(ActivityMiddleware())
     dp.include_routers(commands.router, admins.router, callbacks.router, messages.router)
     dp.pre_checkout_query.register(process_pre_checkout)
     dp.message.register(success_payment, F.successful_payment)

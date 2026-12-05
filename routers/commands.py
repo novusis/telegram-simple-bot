@@ -19,37 +19,62 @@ async def start(message: types.Message, command: CommandObject):
     BONUSES = bot_main.BONUSES
     TOP = bot_main.TOP
 
-    referral_code = None
-    if command.args:
-        if command.args[:2] == "f=":
-            referral_code = command.args[2:]
-
-    if referral_code:
-        user = game.get_self_user(message.from_user.id, message.chat.id)
-        if user:
-            if await add_follower(message.chat.id, user, referral_code):
-                return
-        else:
-            bot_main.wait_followers[message.from_user.id] = referral_code
-
-    # print(f'# > start chat.id <{message.chat.id}> user <{message.from_user.id}|{message.from_user.username}> referral_code: <{referral_code}>')
+    args = command.args or ""
     sys.stdout.flush()
 
     try:
-
         await bot.send_message(chat_id=message.chat.id, text=f'<code><b>beta v{bot_main.VERSION}</b></code>')
         user = game.get_self_user(message.from_user.id, message.chat.id)
-        if user:
-            await message.answer(templator.get(f'start_welcome_back', user.name, templator.get("balance_view", user.coins)),
+        is_new = user is None
+        if is_new:
+            user = await registration(message)
+            game.throws.record_activity(user.id)
+
+        # Referral links are applied after registration, when it is known whether the player is new.
+        if args.startswith("ref_"):
+            if await apply_invite(message.chat.id, user, args[4:], is_new):
+                return
+        elif args.startswith("f="):
+            if await add_follower(message.chat.id, user, args[2:]):
+                return
+
+        if is_new:
+            await message.answer(templator.get('start_first', message.from_user.username), reply_markup=bot_main.buttons.main_menu(START_GAME, BONUSES, TOP))
+        else:
+            await message.answer(templator.get('start_welcome_back', user.name, bot_main.throws_balance_text(user)),
                                  reply_markup=bot_main.buttons.main_menu(START_GAME, BONUSES, TOP))
             bot_main.simple_analytics.set_player(message.from_user.id)
-        else:
-            await registration(message)
-            await message.answer(templator.get('start_first', message.from_user.username), reply_markup=bot_main.buttons.main_menu(START_GAME, BONUSES, TOP))
         await bot.send_game(message.chat.id, bot_main.GameConfig.app('short_game_name'))
     except Exception as e:
         bot_main.traceback.print_exc()
         print(f"\033[91m.start > ERROR <{e}>\033[0m")
+
+
+async def apply_invite(chat_id, user, code, is_new):
+    """Handles /start ref_<code>. Returns True when the start flow should stop (self-invite)."""
+    import bot_main
+    game = bot_main.game
+    bot = bot_main.bot
+    templator = bot_main.templator
+    inviter_id = game.throws.resolve_referral_code(code)
+    if inviter_id is None:
+        utils.log_error(f"apply_invite: unknown referral code <{code}>")
+        return False
+    if inviter_id == user.id:
+        await bot.send_message(chat_id, templator.get("follower_himself_error", await bot_main.invite_url_for(user)))
+        return True
+
+    await add_follower(chat_id, user, inviter_id)
+    bonus, inviter_throws = game.throws.apply_referral(inviter_id, user.id, user.external_id, is_new)
+    if bonus:
+        inviter = game.users.get(inviter_id)
+        if inviter and inviter.chat_id:
+            try:
+                await bot.send_message(inviter.chat_id, templator.get(
+                    "invite_bonus_received", bot_main.escape(user.name or user.username or ""), bonus, inviter_throws["balance"]))
+            except Exception as e:
+                print(f".apply_invite notify error <{e}>")
+    return False
 
 
 @router.message(Command('add_follower'))
@@ -154,7 +179,7 @@ async def start_new_game(chat_id, external_id):
         #     return
         # await bot.send_message(chat_id, template_engine.get("play_the_game", user.name))
         # await make_game_level(chat_id, user)
-        await bot.send_message(chat_id, templator.get("play_the_game", user.username, templator.get("balance_view", user.coins)), reply_markup=bot_main.buttons.shop())
+        await bot.send_message(chat_id, templator.get("play_the_game", user.username, bot_main.throws_balance_text(user)), reply_markup=bot_main.buttons.shop())
         bot_main.simple_analytics.set_player(user.external_id)
     else:
         await bot.send_message(chat_id, templator.get("error_no_user", external_id))
@@ -167,10 +192,8 @@ async def registration(message):
     templator = bot_main.templator
     user = game.register_user(message.from_user.id, message.from_user.username, message.from_user.first_name, message.chat.id)
     bot_main.simple_analytics.set_player(user.external_id)
-    user_to_follower_id = bot_main.wait_followers.pop(user.id, None)
-    if user_to_follower_id:
-        await add_follower(message.chat.id, user, user_to_follower_id)
     await message.answer(templator.get("new_registration", user.external_id), reply_markup=bot_main.buttons.shop())
+    return user
     # analytics.new_registration(message.from_user.id)
 
 
@@ -183,15 +206,18 @@ async def add_follower(chat_id, user, user_to_follower_id, double=True):
     user_to_follow = game.users.get(user_to_follower_id)
     if user_to_follow:
         if user.id == user_to_follow.id:
-            await bot.send_message(chat_id, templator.get("follower_himself_error", user_to_follow.username))
+            await bot.send_message(chat_id, templator.get("follower_himself_error", await bot_main.invite_url_for(user)))
             return True
         if game.add_user_to_followers(user, user_to_follow):
             await bot.send_message(chat_id, templator.get("added_follower", user_to_follow.name))
         else:
             await bot.send_message(chat_id, templator.get("user_exists_followers", user_to_follow.name))
         if double:
-            if game.add_user_to_followers(user_to_follow, user):
-                await bot.send_message(user_to_follow.chat_id, templator.get("added_follower", user.name))
+            if game.add_user_to_followers(user_to_follow, user) and user_to_follow.chat_id:
+                try:
+                    await bot.send_message(user_to_follow.chat_id, templator.get("added_follower", user.name))
+                except Exception as e:
+                    print(f".add_follower notify error <{e}>")
     else:
         print(f".add_follower > {templator.get('error_no_user', user_to_follower_id)}")
         # await bot.send_message(chat_id, template_engine.get("error_no_user", follower_username))

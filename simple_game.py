@@ -1,5 +1,6 @@
 import utils
 from data.game_config import GameConfig
+from throws import ThrowsConfig, ThrowsService
 from models.db_invoices import Invoice
 from models.db_user import User, UserFollower
 from models.database import BufferedInfoManager, ModelManager, Database, DBInfo, DBVar
@@ -53,6 +54,7 @@ class GameController:
         self.users = ModelManager('users', User, self.db, self.info)
         self.followers = ModelManager('user_followers', UserFollower, self.db)
         self.invoices = ModelManager('invoices', Invoice, self.db, self.info)
+        self.throws = ThrowsService(GameConfig.app('db_uri'), ThrowsConfig(GameConfig.throws()))
 
         # drop all bonuses
         # all = self.followers.all()
@@ -157,6 +159,62 @@ class GameController:
             self.info.record_set("users", user.id)
         return user
 
+    def finish_attempt(self, user, attempt_id, score):
+        """Stores an attempt result (throws.ThrowsService.finish_attempt) and keeps the cached user in sync."""
+        result = self.throws.finish_attempt(user.id, attempt_id, score)
+        user.scores = result["best"]
+        if result["best_updated"]:
+            self.info.record_set("users", user.id)
+        return result
+
+    def get_users_by_ids(self, ids):
+        if not ids:
+            return []
+        placeholders = ",".join("?" * len(ids))
+        rows = self.db.query(f"SELECT * FROM users WHERE id IN ({placeholders}) ORDER BY id", tuple(ids))
+        return [User(*row) for row in rows]
+
+    # Throws purchases for Telegram Stars (docs/API.md, purchase.create).
+    THROWS_PAYLOAD_PREFIX = "throws_"
+    THROWS_SHOP_TYPE = "game_api"
+
+    def create_throws_invoice(self, user, product_id):
+        return self.invoices.set(Invoice(None, user.id, product_id, Invoice.STARTED, "", self.THROWS_SHOP_TYPE))
+
+    @classmethod
+    def parse_throws_payload(cls, payload):
+        if not payload or not payload.startswith(cls.THROWS_PAYLOAD_PREFIX):
+            return None
+        invoice_id = payload[len(cls.THROWS_PAYLOAD_PREFIX):]
+        return int(invoice_id) if invoice_id.isdigit() else None
+
+    def check_throws_payment(self, payload, external_id, currency, total_amount, allow_paid=False):
+        """Validates a throws_ payment. Returns (invoice, product, error); error is None when valid."""
+        invoice_id = self.parse_throws_payload(payload)
+        invoice = self.invoices.get(invoice_id) if invoice_id is not None else None
+        if invoice is None or invoice.shop_type != self.THROWS_SHOP_TYPE:
+            return None, None, "invoice_not_found"
+        user = self.get_user(external_id, False)
+        if user is None or user.id != invoice.user_id:
+            return invoice, None, "wrong_user"
+        if invoice.invoice_status == Invoice.SUCCESS and not allow_paid:
+            return invoice, None, "already_paid"
+        product = self.throws.config.products.get(invoice.shop_item_id)
+        if product is None:
+            return invoice, None, "unknown_product"
+        if currency != "XTR" or total_amount != product["stars"]:
+            return invoice, product, "wrong_amount"
+        return invoice, product, None
+
+    def complete_throws_payment(self, invoice, product, charge_id):
+        """Credits a paid invoice once per charge id. Returns (credited, throws view)."""
+        credited, view = self.throws.credit_purchase(invoice.user_id, charge_id, product["count"])
+        if invoice.invoice_status != Invoice.SUCCESS:
+            invoice.invoice_status = Invoice.SUCCESS
+            invoice.charge_id = charge_id
+            self.invoices.set(invoice)
+        return credited, view
+
     def get_stars_shop_item_by_invoice(self, invoice_id):
         invoice = self.invoices.get(invoice_id)
         if not invoice:
@@ -171,7 +229,7 @@ class GameController:
 
     def set_invoice_status(self, invoice_id, status, charge_id=""):
         invoice = self.invoices.get(invoice_id)
-        invoice.status = status
+        invoice.invoice_status = status
         invoice.charge_id = charge_id
         self.invoices.set(invoice)
 
