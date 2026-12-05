@@ -9,7 +9,7 @@ Methods are described in docs/API.md.
 
 import logging
 
-from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramForbiddenError
 from aiogram.types import LabeledPrice
 
 import utils
@@ -44,6 +44,7 @@ class GameApi:
             "friends.get": self.friends_get,
             "invite.get": self.invite_get,
             "purchase.create": self.purchase_create,
+            "purchase.send": self.purchase_send,
         }
 
     async def handle_message(self, message):
@@ -90,6 +91,11 @@ class GameApi:
 
     async def session_get(self, context, _params):
         user = self._user(context)
+        try:
+            username = await utils.bot_username(self.bot)
+        except TelegramAPIError as error:
+            logging.warning("Telegram getMe failed (%s)", type(error).__name__)
+            username = ""
         return {
             "user_id": context["user_id"],
             "name": self._display_name(user),
@@ -97,6 +103,8 @@ class GameApi:
             "week_best": self.throws.week_best(user.id),
             "throws": self.throws.get_throws(user.id),
             "attempts_required": self.throws.config.require_attempts,
+            "bot_chat": user.has_bot_chat(),
+            "bot_url": f"https://t.me/{username}" if username else "",
         }
 
     async def score_submit(self, context, params):
@@ -198,7 +206,8 @@ class GameApi:
             "bonus": self.throws.config.invite_bonus,
         }
 
-    async def purchase_create(self, context, params):
+    def _throws_invoice(self, context, params):
+        """Validates the product and stores a throws_ invoice. Returns (product id, product, invoice fields)."""
         product_id = params.get("product")
         if type(product_id) is not str:
             raise ApiError("bad_params")
@@ -214,19 +223,48 @@ class GameApi:
             description = templator.get("throws_invoice_description", product["count"])
         else:
             title = description = f"{product['count']} throws"
+        fields = {
+            "title": title,
+            "description": description,
+            "payload": f"{self.game.THROWS_PAYLOAD_PREFIX}{invoice_id}",
+            "currency": "XTR",
+            "prices": [LabeledPrice(label=title, amount=product["stars"])],
+            "provider_token": "",
+        }
+        return product_id, product, fields
+
+    async def purchase_create(self, context, params):
+        product_id, product, fields = self._throws_invoice(context, params)
         try:
-            url = await self.bot.create_invoice_link(
-                title=title,
-                description=description,
-                payload=f"{self.game.THROWS_PAYLOAD_PREFIX}{invoice_id}",
-                currency="XTR",
-                prices=[LabeledPrice(label=title, amount=product["stars"])],
-                provider_token="",
-            )
+            url = await self.bot.create_invoice_link(**fields)
         except TelegramAPIError as error:
             logging.warning("Telegram invoice link failed (%s)", type(error).__name__)
             raise ApiError("telegram_unavailable")
         return {"product": product_id, "count": product["count"], "stars": product["stars"], "url": url}
+
+    async def purchase_send(self, context, params):
+        """Sends the invoice to the player's private chat with the bot: the Telegram Games page has no
+        Telegram.WebApp.openInvoice, and its webview does not open invoice links (docs/API.md)."""
+        product_id, product, fields = self._throws_invoice(context, params)
+        try:
+            await self.bot.send_invoice(chat_id=context["user_id"], **fields)
+        except (TelegramForbiddenError, TelegramBadRequest) as error:
+            # The player has not started the bot, blocked it, or the private chat does not exist.
+            logging.info("Telegram invoice not sent to the player (%s)", type(error).__name__)
+            raise ApiError("chat_unavailable")
+        except TelegramAPIError as error:
+            logging.warning("Telegram invoice sending failed (%s)", type(error).__name__)
+            raise ApiError("telegram_unavailable")
+        try:
+            username = await utils.bot_username(self.bot)
+        except TelegramAPIError:
+            username = ""
+        return {
+            "product": product_id,
+            "count": product["count"],
+            "stars": product["stars"],
+            "bot_url": f"https://t.me/{username}" if username else "",
+        }
 
     async def leaderboard_get(self, context, _params):
         try:

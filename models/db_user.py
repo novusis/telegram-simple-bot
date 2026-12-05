@@ -26,6 +26,11 @@ class User(DBModel):
     def get_username_or_name(self):
         return self.username if self.username else self.name
 
+    def has_bot_chat(self):
+        """True once the player started the private chat with the bot: its chat id equals the Telegram id.
+        Players who only pressed Play on a shared game message have chat_id 0, and the bot cannot write to them."""
+        return bool(self.chat_id) and str(self.chat_id) == str(self.external_id)
+
 
 class UserFollower(DBModel):
     Fields = {

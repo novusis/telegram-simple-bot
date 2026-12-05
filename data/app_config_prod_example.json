@@ -58,6 +58,7 @@
     "booster_bonus": 1,
     "booster_limit_per_attempt": 3,
     "invite_bonus": 3,
+    "share_friends_limit": 20,
     "daily_base": 3,
     "daily_per_friend": 1,
     "daily_max_friends": 5,

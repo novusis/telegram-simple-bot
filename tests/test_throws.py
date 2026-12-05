@@ -310,6 +310,48 @@ class InviteTest(ServiceCase):
         self.assertEqual(self.service.get_throws(1)["balance"], 23)
 
 
+class ShareTest(ServiceCase):
+    def test_play_on_shared_message_makes_friends_once(self):
+        self.service.record_share("msg1", 1)
+        self.service.record_share("msg1", 3)  # the first sender stays
+        self.assertEqual(self.service.join_share("msg1", 2, True), (1, True))
+        self.assertEqual(self.service.friend_ids(1), [2])
+        self.assertEqual(self.service.friend_ids(2), [1])
+        self.assertEqual(self.service.join_share("msg1", 2, True), (None, False))  # repeated press
+        self.assertEqual(self.service.join_share("msg1", 1, True), (None, False))  # own message
+        self.assertEqual(self.service.join_share("unknown", 4, True), (None, False))
+        self.service.record_share("msg2", 1)
+        self.assertEqual(self.service.join_share("msg2", 2, True), (1, False))  # already friends
+        # Players with a bot chat do not get a pending inviter.
+        self.assertIsNone(self.service.take_pending_referral(2))
+
+    def test_limit_per_message(self):
+        service = ThrowsService(self.db, ThrowsConfig({"share_friends_limit": 2}), self.clock)
+        service.record_share("group", 1)
+        self.assertEqual([service.join_share("group", user, True)[0] for user in (2, 3, 4)], [1, 1, None])
+        disabled = ThrowsService(self.db, ThrowsConfig({"share_friends_limit": 0}), self.clock)
+        self.assertEqual(disabled.join_share("group", 5, True), (None, False))
+
+    def test_pending_inviter_credited_on_first_bot_start(self):
+        self.service.record_share("a", 1)
+        self.service.record_share("b", 3)
+        self.service.join_share("a", 2, False)
+        self.service.join_share("b", 2, False)  # the first sharer stays the inviter
+        self.assertEqual(self.service.get_throws(1)["balance"], 20)  # nothing before the bot start
+        inviter = self.service.take_pending_referral(2)
+        self.assertEqual(inviter, 1)
+        self.assertIsNone(self.service.take_pending_referral(2))
+        self.assertEqual(self.service.apply_referral(inviter, 2, "1002", True)[0], 3)
+        self.assertEqual(self.service.get_throws(1)["balance"], 23)
+        self.assertEqual(self.service.apply_referral(None, 4, "1004", True)[0], 0)
+
+    def test_no_pending_inviter_after_referral(self):
+        self.service.apply_referral(3, 2, "1002", True)
+        self.service.record_share("a", 1)
+        self.service.join_share("a", 2, False)
+        self.assertIsNone(self.service.take_pending_referral(2))
+
+
 class DailyTest(ServiceCase):
     def test_amount_with_active_friends_and_cap(self):
         for friend in range(2, 8):
@@ -515,6 +557,7 @@ class FakeBot:
         self.scores = []
         self.invoices = []
         self.score_error = None
+        self.send_invoice_error = None
 
     async def set_game_score(self, **kwargs):
         self.scores.append(kwargs)
@@ -524,6 +567,11 @@ class FakeBot:
     async def create_invoice_link(self, **kwargs):
         self.invoices.append(kwargs)
         return "https://t.me/$EXAMPLE"
+
+    async def send_invoice(self, **kwargs):
+        self.invoices.append(kwargs)
+        if self.send_invoice_error:
+            raise self.send_invoice_error
 
     async def get_me(self):
         return FakeMe()
@@ -535,8 +583,10 @@ class GameApiMethodsTest(GameApiTest):
         self.assertEqual(response, {"v": 1, "id": 3, "ok": True, "r": {
             "user_id": 111, "name": "Anna", "best": 0, "week_best": 0,
             "throws": {"balance": 20, "regen_cap": 10, "regen_interval": 300, "next_in": 0},
-            "attempts_required": False,
+            "attempts_required": False, "bot_chat": True, "bot_url": "https://t.me/rubber_bot",
         }})
+        self.game.register_user(333, "", "Shared", 0)  # played a shared game, never started the bot
+        self.assertFalse(self.call("session.get", token="333")["r"]["bot_chat"])
         self.assertEqual(self.call("session.get", token="bad")["e"], "unauthorized")
         self.assertEqual(self.call("session.get", token="999")["e"], "player_not_found")
 
@@ -623,6 +673,28 @@ class GameApiMethodsTest(GameApiTest):
         self.assertEqual((stored.user_id, stored.shop_item_id, stored.shop_type), (self.anna.id, "throws_10", "game_api"))
         self.assertEqual(self.call("purchase.create", {"product": "gold"})["e"], "unknown_product")
         self.assertEqual(self.call("purchase.create", {"product": 10})["e"], "bad_params")
+
+    def test_purchase_send(self):
+        response = self.call("purchase.send", {"product": "throws_10"})
+        self.assertEqual(response["r"], {"product": "throws_10", "count": 10, "stars": 5, "bot_url": "https://t.me/rubber_bot"})
+        invoice = self.bot.invoices[-1]
+        self.assertEqual(invoice["chat_id"], 111)
+        self.assertEqual((invoice["currency"], invoice["provider_token"], invoice["prices"][0].amount), ("XTR", "", 5))
+        invoice_id = int(invoice["payload"].removeprefix("throws_"))
+        stored = self.game.invoices.get(invoice_id)
+        self.assertEqual((stored.user_id, stored.shop_item_id, stored.shop_type), (self.anna.id, "throws_10", "game_api"))
+        self.assertEqual(self.call("purchase.send", {"product": "gold"})["e"], "unknown_product")
+        self.assertEqual(self.call("purchase.send", {})["e"], "bad_params")
+
+    def test_purchase_send_errors(self):
+        from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramNetworkError
+
+        self.bot.send_invoice_error = TelegramForbiddenError(method=None, message="Forbidden: bot was blocked by the user")
+        self.assertEqual(self.call("purchase.send", {"product": "throws_10"})["e"], "chat_unavailable")
+        self.bot.send_invoice_error = TelegramBadRequest(method=None, message="Bad Request: chat not found")
+        self.assertEqual(self.call("purchase.send", {"product": "throws_10"})["e"], "chat_unavailable")
+        self.bot.send_invoice_error = TelegramNetworkError(method=None, message="timeout")
+        self.assertEqual(self.call("purchase.send", {"product": "throws_10"})["e"], "telegram_unavailable")
 
     def test_score_submit_allowed(self):
         self.assertEqual(self.call("score.submit", {"score": 10})["r"], {"best": 10, "telegram_updated": True})

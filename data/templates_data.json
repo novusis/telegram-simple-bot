@@ -243,6 +243,10 @@
     "en": "Today's reward is already claimed.\nNext reward in {0} (00:00 UTC).",
     "ru": "Сегодняшняя награда уже получена.\nСледующая награда через {0} (в 00:00 UTC)."
   },
+  "share_friend_added": {
+    "en": "\uD83E\uDD1D <b>{0}</b> opened the game you shared and is now your friend",
+    "ru": "\uD83E\uDD1D <b>{0}</b> открыл игру, которой вы поделились, и теперь у вас в друзьях"
+  },
   "invite_bonus_received": {
     "en": "\uD83C\uDF89 <b>{0}</b> joined by your invite: +{1} [[throws_icon]]\nYour throws: [[throws_icon]] {2}",
     "ru": "\uD83C\uDF89 <b>{0}</b> пришёл по вашему приглашению: +{1} [[throws_icon]]\nВаши броски: [[throws_icon]] {2}"

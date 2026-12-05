@@ -30,11 +30,14 @@ async def callback_message(callback: types.CallbackQuery):
             return
 
         player = callback.from_user
-        if not game.get_user(player.id, False):
+        user = game.get_user(player.id, False)
+        if not user:
             # Only save a chat ID when the game was sent in the player's chat with the bot.
             chat_id = message.get("chat_id", 0)
             private_chat_id = chat_id if chat_id == player.id else 0
-            game.register_user(player.id, player.username or "", player.first_name, private_chat_id)
+            user = game.register_user(player.id, player.username or "", player.first_name, private_chat_id)
+        if callback.inline_message_id:
+            await bot_main.join_shared_game(user, callback.inline_message_id)
 
         bot_main.simple_analytics.set_player(player.id)
         url = game_launch_url(GameConfig.app_url(game.get_app_url_version()), bot.token, player.id, message)

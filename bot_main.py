@@ -397,7 +397,39 @@ async def success_payment(message: Message):
 @dp.inline_query(lambda callback: True)
 async def inline_query(query: types.InlineQuery):
     game_short_name = GameConfig.app('short_game_name')
-    await bot.answer_inline_query(inline_query_id=query.id, results=[InlineQueryResultGame(type=InlineQueryResultType.GAME, id=token_hex(2), game_short_name=game_short_name)])
+    # cache_time=0 and is_personal: Telegram sends chosen_inline_result for each share of this player.
+    await bot.answer_inline_query(inline_query_id=query.id, cache_time=0, is_personal=True,
+                                  results=[InlineQueryResultGame(type=InlineQueryResultType.GAME, id=token_hex(2), game_short_name=game_short_name)])
+
+
+@dp.chosen_inline_result()
+async def chosen_inline_result(result: types.ChosenInlineResult):
+    """Remembers who sent a game message through inline mode, so a player who presses Play on it becomes
+    the sender's friend. Telegram sends this update only with inline feedback enabled in @BotFather
+    (/setinlinefeedback, 100%), see docs/API.md section 3.2."""
+    if not result.inline_message_id:
+        return
+    try:
+        player = result.from_user
+        user = game.get_user(player.id, False) or game.register_user(player.id, player.username or "", player.first_name, 0)
+        game.throws.record_share(result.inline_message_id, user.id)
+    except Exception as e:
+        traceback.print_exc()
+        utils.log_error(f".chosen_inline_result error <{e}>")
+
+
+async def join_shared_game(user, inline_message_id):
+    """Play pressed on an inline game message: makes the player and the sender friends (once per message)."""
+    try:
+        sharer_id, new_friend = game.throws.join_share(inline_message_id, user.id, user.has_bot_chat())
+        if sharer_id is None or not new_friend:
+            return
+        sharer = game.users.get(sharer_id)
+        if sharer and sharer.has_bot_chat():
+            await bot.send_message(sharer.chat_id, templator.get("share_friend_added", escape(user.name or user.username or "")))
+    except Exception as e:
+        traceback.print_exc()
+        utils.log_error(f".join_shared_game error <{e}>")
 
 
 class ActivityMiddleware(BaseMiddleware):

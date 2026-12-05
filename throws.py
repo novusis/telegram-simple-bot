@@ -1,4 +1,4 @@
-"""Throw balance, attempts, ledger, weekly scores, friends, referrals and daily rewards.
+"""Throw balance, attempts, ledger, weekly scores, friends, referrals, game shares and daily rewards.
 
 The contract is described in docs/API.md (sections 3.1, 3.2 and 8). The module uses
 only the standard library so it can be tested without aiogram.
@@ -44,6 +44,8 @@ DEFAULTS = {
     "booster_bonus": 1,
     "booster_limit_per_attempt": 3,
     "invite_bonus": 3,
+    # How many players can become friends of the sharer through one shared game message.
+    "share_friends_limit": 20,
     "daily_base": 3,
     "daily_per_friend": 1,
     "daily_max_friends": 5,
@@ -100,6 +102,7 @@ class ThrowsConfig:
         self.booster_bonus = number("booster_bonus", 0)
         self.booster_limit = number("booster_limit_per_attempt", 0)
         self.invite_bonus = number("invite_bonus", 0)
+        self.share_friends_limit = number("share_friends_limit", 0)
         self.daily_base = number("daily_base", 0)
         self.daily_per_friend = number("daily_per_friend", 0)
         self.daily_max_friends = number("daily_max_friends", 0)
@@ -186,6 +189,28 @@ SCHEMA = (
     )""",
     "CREATE INDEX IF NOT EXISTS referrals_inviter ON referrals (inviter_id)",
     "CREATE INDEX IF NOT EXISTS referrals_external ON referrals (invitee_external_id)",
+    # Game messages a player sent through inline mode (chosen_inline_result), see docs/API.md 3.2.
+    """CREATE TABLE IF NOT EXISTS game_shares (
+        inline_message_id TEXT PRIMARY KEY,
+        sharer_id INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+    )""",
+    # Players who pressed Play on a shared game message; each row is a friendship with the sharer.
+    """CREATE TABLE IF NOT EXISTS game_share_joins (
+        inline_message_id TEXT NOT NULL,
+        user_id INTEGER NOT NULL,
+        sharer_id INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (inline_message_id, user_id)
+    )""",
+    "CREATE INDEX IF NOT EXISTS game_share_joins_user ON game_share_joins (user_id)",
+    "CREATE INDEX IF NOT EXISTS game_share_joins_sharer ON game_share_joins (sharer_id)",
+    # The first sharer of a player without a private chat with the bot; credited on the first bot start.
+    """CREATE TABLE IF NOT EXISTS pending_referrals (
+        invitee_id INTEGER PRIMARY KEY,
+        inviter_id INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+    )""",
     """CREATE TABLE IF NOT EXISTS bot_activity (
         user_id INTEGER NOT NULL,
         day TEXT NOT NULL,
@@ -445,8 +470,10 @@ class ThrowsService:
             """SELECT user_to_follow_id FROM user_followers WHERE user_id = ?
                UNION SELECT user_id FROM user_followers WHERE user_to_follow_id = ?
                UNION SELECT inviter_id FROM referrals WHERE invitee_id = ?
-               UNION SELECT invitee_id FROM referrals WHERE inviter_id = ?""",
-            (user_id, user_id, user_id, user_id),
+               UNION SELECT invitee_id FROM referrals WHERE inviter_id = ?
+               UNION SELECT sharer_id FROM game_share_joins WHERE user_id = ?
+               UNION SELECT user_id FROM game_share_joins WHERE sharer_id = ?""",
+            (user_id, user_id, user_id, user_id, user_id, user_id),
         ).fetchall()
         return sorted({row[0] for row in rows if row[0] is not None and row[0] != user_id})
 
@@ -509,12 +536,13 @@ class ThrowsService:
             row = conn.execute("SELECT user_id FROM referral_codes WHERE code = ?", (code,)).fetchone()
         return row[0] if row else None
 
-    def apply_referral(self, inviter_id, invitee_id, invitee_external_id, invitee_is_new):
-        """Stores the invite direction for a new player and credits the inviter once.
+    def apply_referral(self, inviter_id, invitee_id, invitee_external_id, first_bot_start):
+        """Stores the invite direction and credits the inviter once, on the invitee's first start
+        of the private chat with the bot (a player may play shared games before that).
 
         Returns (bonus, inviter throws view or None). bonus is 0 when nothing was credited.
         """
-        if not invitee_is_new or inviter_id == invitee_id:
+        if not first_bot_start or inviter_id is None or inviter_id == invitee_id:
             return 0, None
         now = self.now()
         external = str(invitee_external_id or "")
@@ -534,6 +562,62 @@ class ThrowsService:
         if not applied:
             return 0, None
         return self.config.invite_bonus, self._view(balance, regen_at, now)
+
+    def take_pending_referral(self, invitee_id):
+        """Returns and forgets the inviter saved from a shared game message, or None."""
+        with self._transaction() as conn:
+            row = conn.execute("SELECT inviter_id FROM pending_referrals WHERE invitee_id = ?", (invitee_id,)).fetchone()
+            if row:
+                conn.execute("DELETE FROM pending_referrals WHERE invitee_id = ?", (invitee_id,))
+        return row[0] if row else None
+
+    # ------------------------------------------------------------------ game shares
+
+    def record_share(self, inline_message_id, sharer_id):
+        """Remembers who sent a game message through inline mode. The first record wins."""
+        if not inline_message_id or not sharer_id:
+            return
+        with self._transaction() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO game_shares (inline_message_id, sharer_id, created_at) VALUES (?, ?, ?)",
+                (str(inline_message_id), sharer_id, self.now()),
+            )
+
+    def join_share(self, inline_message_id, user_id, has_bot_chat):
+        """Links a player who pressed Play on a shared game message with its sharer.
+
+        Returns (sharer_id, new_friend): sharer_id is None when nothing was linked (unknown message,
+        own message, repeated press, limit reached). new_friend is False when they were friends before.
+        A player without a private chat with the bot also gets the sharer as a pending inviter.
+        """
+        if not inline_message_id or self.config.share_friends_limit <= 0:
+            return None, False
+        message_id = str(inline_message_id)
+        now = self.now()
+        with self._transaction() as conn:
+            row = conn.execute("SELECT sharer_id FROM game_shares WHERE inline_message_id = ?", (message_id,)).fetchone()
+            if not row or row[0] == user_id:
+                return None, False
+            sharer_id = row[0]
+            if conn.execute("SELECT 1 FROM game_share_joins WHERE inline_message_id = ? AND user_id = ?",
+                            (message_id, user_id)).fetchone():
+                return None, False
+            joined = conn.execute("SELECT COUNT(*) FROM game_share_joins WHERE inline_message_id = ?",
+                                  (message_id,)).fetchone()[0]
+            if joined >= self.config.share_friends_limit:
+                return None, False
+            friends = self._friend_ids(conn, user_id) if self._table_exists(conn, "user_followers") else []
+            conn.execute(
+                "INSERT INTO game_share_joins (inline_message_id, user_id, sharer_id, created_at) VALUES (?, ?, ?, ?)",
+                (message_id, user_id, sharer_id, now),
+            )
+            if not has_bot_chat and not conn.execute(
+                    "SELECT 1 FROM referrals WHERE invitee_id = ?", (user_id,)).fetchone():
+                conn.execute(
+                    "INSERT OR IGNORE INTO pending_referrals (invitee_id, inviter_id, created_at) VALUES (?, ?, ?)",
+                    (user_id, sharer_id, now),
+                )
+        return sharer_id, sharer_id not in friends
 
     # ------------------------------------------------------------------ daily reward
 

@@ -22,6 +22,10 @@ async def start(message: types.Message, command: CommandObject):
     try:
         # The version message carries the reply keyboard, so the next message can have inline buttons.
         await bot.send_message(chat_id=message.chat.id, text=f'<code><b>beta v{bot_main.VERSION}</b></code>', reply_markup=bot_main.main_menu())
+        existing = game.get_user(message.from_user.id, False)
+        # The inviter bonus is credited on the first start of the private chat with the bot, also for
+        # players who played shared games before (docs/API.md, section 3.2).
+        first_bot_start = message.chat.type == "private" and not (existing and existing.has_bot_chat())
         user = game.get_self_user(message.from_user.id, message.chat.id)
         is_new = user is None
         if is_new:
@@ -30,11 +34,17 @@ async def start(message: types.Message, command: CommandObject):
 
         # Referral links are applied after registration, when it is known whether the player is new.
         if args.startswith("ref_"):
-            if await apply_invite(message.chat.id, user, args[4:], is_new):
+            if await apply_invite(message.chat.id, user, args[4:], first_bot_start):
                 return
         elif args.startswith("f="):
             if await add_follower(message.chat.id, user, args[2:]):
                 return
+        if first_bot_start:
+            # The sharer of the first game message the player opened before starting the bot.
+            # Nothing is credited when a ref_ link above already credited an inviter.
+            pending_inviter = game.throws.take_pending_referral(user.id)
+            if pending_inviter is not None:
+                await reward_inviter(user, pending_inviter, True)
 
         status, markup = bot_main.throws_status_message(user)
         if is_new:
@@ -48,7 +58,7 @@ async def start(message: types.Message, command: CommandObject):
         print(f"\033[91m.start > ERROR <{e}>\033[0m")
 
 
-async def apply_invite(chat_id, user, code, is_new):
+async def apply_invite(chat_id, user, code, first_bot_start):
     """Handles /start ref_<code>. Returns True when the start flow should stop (self-invite)."""
     import bot_main
     game = bot_main.game
@@ -63,16 +73,25 @@ async def apply_invite(chat_id, user, code, is_new):
         return True
 
     await add_follower(chat_id, user, inviter_id)
-    bonus, inviter_throws = game.throws.apply_referral(inviter_id, user.id, user.external_id, is_new)
+    await reward_inviter(user, inviter_id, first_bot_start)
+    return False
+
+
+async def reward_inviter(user, inviter_id, first_bot_start):
+    """Credits invite_bonus to the inviter once (throws.apply_referral) and notifies the inviter."""
+    import bot_main
+    game = bot_main.game
+    bot = bot_main.bot
+    templator = bot_main.templator
+    bonus, inviter_throws = game.throws.apply_referral(inviter_id, user.id, user.external_id, first_bot_start)
     if bonus:
         inviter = game.users.get(inviter_id)
-        if inviter and inviter.chat_id:
+        if inviter and inviter.has_bot_chat():
             try:
                 await bot.send_message(inviter.chat_id, templator.get(
                     "invite_bonus_received", bot_main.escape(user.name or user.username or ""), bonus, inviter_throws["balance"]))
             except Exception as e:
-                print(f".apply_invite notify error <{e}>")
-    return False
+                print(f".reward_inviter notify error <{e}>")
 
 
 @router.message(Command('add_follower'))
