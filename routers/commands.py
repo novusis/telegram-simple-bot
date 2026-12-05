@@ -15,19 +15,17 @@ async def start(message: types.Message, command: CommandObject):
     game = bot_main.game
     bot = bot_main.bot
     templator = bot_main.templator
-    START_GAME = bot_main.START_GAME
-    BONUSES = bot_main.BONUSES
-    TOP = bot_main.TOP
 
     args = command.args or ""
     sys.stdout.flush()
 
     try:
-        await bot.send_message(chat_id=message.chat.id, text=f'<code><b>beta v{bot_main.VERSION}</b></code>')
+        # The version message carries the reply keyboard, so the next message can have inline buttons.
+        await bot.send_message(chat_id=message.chat.id, text=f'<code><b>beta v{bot_main.VERSION}</b></code>', reply_markup=bot_main.main_menu())
         user = game.get_self_user(message.from_user.id, message.chat.id)
         is_new = user is None
         if is_new:
-            user = await registration(message)
+            user = await registration(message, notify=False)
             game.throws.record_activity(user.id)
 
         # Referral links are applied after registration, when it is known whether the player is new.
@@ -38,11 +36,11 @@ async def start(message: types.Message, command: CommandObject):
             if await add_follower(message.chat.id, user, args[2:]):
                 return
 
+        status, markup = bot_main.throws_status_message(user)
         if is_new:
-            await message.answer(templator.get('start_first', message.from_user.username), reply_markup=bot_main.buttons.main_menu(START_GAME, BONUSES, TOP))
+            await message.answer(templator.get('start_first', message.from_user.username) + "\n" + status, reply_markup=markup)
         else:
-            await message.answer(templator.get('start_welcome_back', user.name, bot_main.throws_balance_text(user)),
-                                 reply_markup=bot_main.buttons.main_menu(START_GAME, BONUSES, TOP))
+            await message.answer(templator.get('start_welcome_back', user.name, status), reply_markup=markup)
             bot_main.simple_analytics.set_player(message.from_user.id)
         await bot.send_game(message.chat.id, bot_main.GameConfig.app('short_game_name'))
     except Exception as e:
@@ -179,20 +177,23 @@ async def start_new_game(chat_id, external_id):
         #     return
         # await bot.send_message(chat_id, template_engine.get("play_the_game", user.name))
         # await make_game_level(chat_id, user)
-        await bot.send_message(chat_id, templator.get("play_the_game", user.username, bot_main.throws_balance_text(user)), reply_markup=bot_main.buttons.shop())
+        status, markup = bot_main.throws_status_message(user)
+        await bot.send_message(chat_id, templator.get("play_the_game", user.username, status), reply_markup=markup)
         bot_main.simple_analytics.set_player(user.external_id)
     else:
         await bot.send_message(chat_id, templator.get("error_no_user", external_id))
         return
 
 
-async def registration(message):
+async def registration(message, notify=True):
     import bot_main
     game = bot_main.game
     templator = bot_main.templator
     user = game.register_user(message.from_user.id, message.from_user.username, message.from_user.first_name, message.chat.id)
     bot_main.simple_analytics.set_player(user.external_id)
-    await message.answer(templator.get("new_registration", user.external_id), reply_markup=bot_main.buttons.shop())
+    if notify:
+        status, markup = bot_main.throws_status_message(user)
+        await message.answer(templator.get("new_registration", user.external_id) + "\n" + status, reply_markup=markup)
     return user
     # analytics.new_registration(message.from_user.id)
 

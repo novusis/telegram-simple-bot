@@ -128,8 +128,8 @@
     "ru": "СОБЕРИТЕ БОНУС [[slot_icon_coins]] {0}"
   },
   "your_followers": {
-    "en": "Your friends \uD83E\uDD3A (✅ active in the bot yesterday):",
-    "ru": "Ваши друзья \uD83E\uDD3A (✅ были активны в боте вчера):"
+    "en": "Your friends ({0}) \uD83E\uDD3A (✅ active in the bot yesterday):",
+    "ru": "Ваши друзья ({0}) \uD83E\uDD3A (✅ были активны в боте вчера):"
   },
   "follower_no_played": {
     "en": "<a href=\"tg://resolve?domain={0}\">NO PLAYED TODAY</a>",
@@ -200,8 +200,8 @@
     "ru": "Пользователь {0} не найден!"
   },
   "throws_icon": {
-    "en": "\uD83C\uDFAF",
-    "ru": "\uD83C\uDFAF"
+    "en": "\uD83D\uDEDE",
+    "ru": "\uD83D\uDEDE"
   },
   "throws_balance_view": {
     "en": "Your throws: [[throws_icon]] {0}",
@@ -246,5 +246,45 @@
   "invite_bonus_received": {
     "en": "\uD83C\uDF89 <b>{0}</b> joined by your invite: +{1} [[throws_icon]]\nYour throws: [[throws_icon]] {2}",
     "ru": "\uD83C\uDF89 <b>{0}</b> пришёл по вашему приглашению: +{1} [[throws_icon]]\nВаши броски: [[throws_icon]] {2}"
+  },
+  "button_friends": {
+    "en": "👥\nFRIENDS",
+    "ru": "👥\nДРУЗЬЯ"
+  },
+  "button_records": {
+    "en": "🏆\nRECORDS",
+    "ru": "🏆\nРЕКОРДЫ"
+  },
+  "action_throws_shop_item": {
+    "en": "BUY [[throws_icon]] {0} = [[slot_icon_star]] {1}",
+    "ru": "КУПИТЬ [[throws_icon]] {0} = [[slot_icon_star]] {1}"
+  },
+  "daily_available": {
+    "en": "🎁 Friends bonus is ready: +{0} [[throws_icon]]",
+    "ru": "🎁 Бонус друзей готов: +{0} [[throws_icon]]"
+  },
+  "page_prev": {
+    "en": "◀️",
+    "ru": "◀️"
+  },
+  "page_next": {
+    "en": "▶️",
+    "ru": "▶️"
+  },
+  "page_label": {
+    "en": "{0}/{1}",
+    "ru": "{0}/{1}"
+  },
+  "message_records_text": {
+    "en": "<code>🏆 RECORDS ({0}/{1}):\n{2}</code>",
+    "ru": "<code>🏆 РЕКОРДЫ ({0}/{1}):\n{2}</code>"
+  },
+  "records_empty": {
+    "en": "no players...",
+    "ru": "пока нет игроков..."
+  },
+  "records_self_none": {
+    "en": "You have no record yet",
+    "ru": "У вас пока нет рекорда"
   }
 }

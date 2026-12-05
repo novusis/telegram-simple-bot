@@ -46,30 +46,97 @@ game = GameController(templator, lambda user: simple_analytics.set_login(user.ex
 buttons = Keyboards(game, templator)
 
 top_count = 15
+RECORDS_PAGE_SIZE = 15
+FRIENDS_PAGE_SIZE = 30
 
 START_GAME = templator.get('button_start_game')
 BONUSES = templator.get('button_bonuses')
-TOP = templator.get('button_top', top_count)
+FRIENDS = templator.get('button_friends')
+RECORDS = templator.get('button_records')
+# Keyboards sent before the records pagination still have the old button.
+TOP_LEGACY = templator.get('button_top', top_count)
 
 print(f". VERSION <{VERSION}>")
 
 
-async def draw_top(chat_id):
-    top_players = game.get_top_players(top_count)
-    r = ""
-    if top_players:
-        for i, player in enumerate(top_players, start=1):
-            name = player.name  # обрезаем имя, если оно более 30 символов
-            line = f"{i}. {name}"
-            level = str(player.scores)
-            num_dots = 26 - len(line) - len(level)
-            line = line.ljust(num_dots + len(line), '.')  # добавляем точки справа
-            line += f"{level}\n"  # добавляем номер уровня в конце строки 
-            r += escape(line)
-    else:
-        r = "no players..."
+def main_menu():
+    return buttons.main_menu(START_GAME, BONUSES, FRIENDS, RECORDS)
 
-    await bot.send_message(chat_id, templator.get("message_top_text", top_count, r))
+
+def pages_count(total, size):
+    return max(1, (total + size - 1) // size)
+
+
+def records_line(place, name, score):
+    line = f"{place}. {name}"
+    score = str(score)
+    return escape(line.ljust(max(len(line), 26 - len(score)), '.') + score)
+
+
+def records_view(user, page):
+    """Records page; the player's own place and score are always the last line."""
+    pages = pages_count(game.count_top_players(), RECORDS_PAGE_SIZE)
+    page = min(max(0, page), pages - 1)
+    players = game.get_top_page(page * RECORDS_PAGE_SIZE, RECORDS_PAGE_SIZE)
+    lines = [records_line(page * RECORDS_PAGE_SIZE + i, player.name, player.scores) for i, player in enumerate(players, start=1)]
+    if not lines:
+        lines.append(escape(templator.get("records_empty")))
+    place, score = game.get_player_place(user)
+    lines.append("—" * 13)
+    if place is None:
+        lines.append(escape(templator.get("records_self_none")))
+    else:
+        # Telegram does not allow other entities inside <code>, so the line is not bold.
+        lines.append(records_line(place, user.name or user.username or "", score))
+    text = templator.get("message_records_text", page + 1, pages, "\n".join(lines))
+    status, claim = throws_status(user)
+    return text + "\n\n" + status, buttons.pager("records", page, pages, claim)
+
+
+def friends_view(user, page):
+    """Friends page (FRIENDS_PAGE_SIZE per page) with activity in the bot yesterday (UTC)."""
+    daily = game.throws.daily_preview(user.id)
+    status, claim = throws_status(user, daily)
+    ids = daily["friends"]
+    if not ids:
+        return templator.get('no_followers') + "\n\n" + status, buttons.throws_status(claim, shop=False)
+    pages = pages_count(len(ids), FRIENDS_PAGE_SIZE)
+    page = min(max(0, page), pages - 1)
+    offset = page * FRIENDS_PAGE_SIZE
+    active = set(daily["active_friends"])
+    lines = [templator.get('your_followers', len(ids))]
+    for i, f_user in enumerate(game.get_users_by_ids(ids[offset:offset + FRIENDS_PAGE_SIZE]), start=offset + 1):
+        mark = "✅" if f_user.id in active else "▫️"
+        lines.append(f"{i}. {mark} <b>{escape(f_user.name or f_user.username or str(f_user.external_id))}</b>")
+    return "\n".join(lines) + "\n\n" + status, buttons.pager("friends", page, pages, claim)
+
+
+async def send_view(chat_id, external_id, make_view, page=0):
+    user = game.get_self_user(external_id, chat_id)
+    if not user:
+        await bot.send_message(chat_id, templator.get("error_no_user", external_id))
+        return
+    text, markup = make_view(user, page)
+    await bot.send_message(chat_id, text, reply_markup=markup, disable_web_page_preview=True)
+
+
+async def edit_view(callback, make_view, page):
+    """Shows another page in the same message."""
+    await callback.answer()
+    user = game.get_user(callback.from_user.id, False)
+    if not user:
+        return
+    text, markup = make_view(user, page)
+    try:
+        await bot.edit_message_text(text, callback.message.chat.id, callback.message.message_id,
+                                    reply_markup=markup, disable_web_page_preview=True)
+    except Exception as e:
+        # "message is not modified" when the page did not change.
+        print(f".edit_view <{e}>")
+
+
+async def draw_top(chat_id, external_id):
+    await send_view(chat_id, external_id, records_view)
 
 
 async def set_edit_view_message(chat_id, level, text):
@@ -83,8 +150,20 @@ async def set_edit_view_message(chat_id, level, text):
             level.message_id = ""
 
 
-def throws_balance_text(user):
-    return templator.get("throws_balance_view", game.throws.get_throws(user.id)["balance"])
+def throws_status(user, daily=None):
+    """Throws balance text and the daily bonus amount that can be claimed now (0 when claimed)."""
+    daily = daily or game.throws.daily_preview(user.id)
+    text = templator.get("throws_balance_view", daily["throws"]["balance"])
+    claim = 0 if daily["claimed"] else daily["amount"]
+    if claim > 0:
+        text += "\n" + templator.get("daily_available", claim)
+    return text, claim
+
+
+def throws_status_message(user):
+    """(text, markup): balance, claim button when the bonus is ready and the throws shop."""
+    text, claim = throws_status(user)
+    return text, buttons.throws_status(claim)
 
 
 async def invite_url_for(user):
@@ -96,22 +175,8 @@ def users_names(ids):
 
 
 async def show_followers(chat_id, external_id):
-    """Friends list with activity in the bot yesterday (UTC)."""
-    user = game.get_self_user(external_id, chat_id)
-    if not user:
-        await bot.send_message(chat_id, templator.get("error_no_user", external_id))
-        return
     try:
-        daily = game.throws.daily_preview(user.id)
-        if not daily["friends"]:
-            await bot.send_message(chat_id, templator.get('no_followers'))
-            return
-        active = set(daily["active_friends"])
-        lines = [templator.get('your_followers')]
-        for f_user in game.get_users_by_ids(daily["friends"]):
-            mark = "✅" if f_user.id in active else "▫️"
-            lines.append(f"{mark} <b>{escape(f_user.name or f_user.username or str(f_user.external_id))}</b>")
-        await bot.send_message(chat_id, "\n".join(lines))
+        await send_view(chat_id, external_id, friends_view)
     except Exception as e:
         traceback.print_exc()
         utils.log_error(f".show_followers error: <{e}>")
@@ -142,7 +207,7 @@ async def show_daily(chat_id, external_id):
     text = daily_text(daily)
     if daily["claimed"]:
         text += "\n\n" + templator.get("daily_already_claimed", convert_seconds_to_hm(daily["next_in"]))
-        await bot.send_message(chat_id, text)
+        await bot.send_message(chat_id, text, reply_markup=buttons.throws_status(0))
     else:
         await bot.send_message(chat_id, text, reply_markup=buttons.daily_claim(daily["amount"]))
 
@@ -159,8 +224,12 @@ async def claim_daily(callback):
     else:
         result = templator.get("daily_already_claimed", next_in)
     await callback.answer()
+    if callback.data.endswith("|new"):
+        await bot.send_message(callback.message.chat.id, result, reply_markup=buttons.throws_status(0))
+        return
     try:
-        await bot.edit_message_text(daily_text(daily) + "\n\n" + result, callback.message.chat.id, callback.message.message_id)
+        await bot.edit_message_text(daily_text(daily) + "\n\n" + result, callback.message.chat.id, callback.message.message_id,
+                                    reply_markup=buttons.throws_status(0))
     except Exception as e:
         print(f".claim_daily edit error <{e}>")
         await bot.send_message(callback.message.chat.id, result)
@@ -209,13 +278,33 @@ async def buttons_keyboard_action(message: types.Message):
             user = game.get_user(message.from_user.id, False)
             if user:
                 await show_invite(message.chat.id, user)
-        elif message.text == TOP:
-            await draw_top(message.chat.id)
+        elif message.text == FRIENDS:
+            await show_followers(message.chat.id, message.from_user.id)
+        elif message.text in [RECORDS, TOP_LEGACY]:
+            await draw_top(message.chat.id, message.from_user.id)
         else:
             result = False
         return result
     except Exception as e:
         print(f".buttons_keyboard_action > Error <{e}>")
+
+
+async def send_throws_invoice(callback, user, product_id):
+    """Bot shop purchase; paid through the same throws_ flow as purchase.create (docs/API.md)."""
+    product = game.throws.config.product(product_id)
+    if product is None:
+        await callback.answer(templator.get("throws_payment_invalid"), show_alert=True)
+        return
+    await callback.answer()
+    invoice_id = game.create_throws_invoice(user, product_id)
+    title = templator.get("throws_invoice_title", product["count"])
+    await bot.send_invoice(callback.message.chat.id, title=title,
+                           description=templator.get("throws_invoice_description", product["count"]),
+                           payload=f"{GameController.THROWS_PAYLOAD_PREFIX}{invoice_id}",
+                           currency="XTR",
+                           prices=[LabeledPrice(label=title, amount=product["stars"])],
+                           provider_token="",
+                           request_timeout=30)
 
 
 async def send_invoice(callback, invoice_id, user):

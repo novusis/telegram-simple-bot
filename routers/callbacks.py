@@ -58,11 +58,8 @@ async def callback_message(callback: types.CallbackQuery):
         await bot.send_message(chat_id, templator.get("delete_user_stop", user_name))
         return
 
-    if action == 'shop_item_star':
-        star_shop_item_id = callback.data.split('|')[1]
-        user = game.get_user(external_id)
-        invoice_id = game.start_buy_shop_item_stars(user, star_shop_item_id, 'game_shop')
-        await bot_main.send_invoice(callback, invoice_id, user)
+    if action == "noop":
+        await callback.answer()
         return
 
     sys.stdout.flush()
@@ -75,6 +72,24 @@ async def callback_message(callback: types.CallbackQuery):
 
     if action == "daily_claim":
         await bot_main.claim_daily(callback)
+        return
+
+    if action == "buy_throws":
+        await bot_main.send_throws_invoice(callback, user, callback.data.split('|', 1)[1] if '|' in callback.data else "")
+        return
+
+    if action == "shop_item_star":
+        # Coin packs were replaced by throws; old shop buttons open the current shop.
+        await callback.answer()
+        text, markup = bot_main.throws_status_message(user)
+        await bot.send_message(chat_id, text, reply_markup=markup)
+        return
+
+    if action in ("friends", "records"):
+        page_text = callback.data.split('|', 1)[1] if '|' in callback.data else "0"
+        page = int(page_text) if page_text.isdigit() else 0
+        make_view = bot_main.friends_view if action == "friends" else bot_main.records_view
+        await bot_main.edit_view(callback, make_view, page)
         return
 
     if action == "collect_bonus":

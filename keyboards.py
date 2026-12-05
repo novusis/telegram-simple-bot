@@ -10,24 +10,43 @@ class Keyboards:
         self.game = game
         self.templator = templator
 
-    def main_menu(self, start_game, bonuses, top):
+    def main_menu(self, start_game, bonuses, friends, records):
         builder = ReplyKeyboardBuilder()
         builder.row(types.KeyboardButton(text=start_game))
-        builder.row(KeyboardButton(text=bonuses))
-        builder.row(KeyboardButton(text=top))
+        builder.row(KeyboardButton(text=bonuses), KeyboardButton(text=friends))
+        builder.row(KeyboardButton(text=records))
         return builder.as_markup(resize_keyboard=False)
 
     def delete_user(self):
         return types.InlineKeyboardMarkup(inline_keyboard=[[types.InlineKeyboardButton(text='Yes', callback_data=f'delete_user_yes'),
                                                             types.InlineKeyboardButton(text='No', callback_data=f'delete_user_no')]])
 
-    def shop(self):
+    def _claim_and_shop(self, builder, claim_amount, shop):
+        if claim_amount > 0:
+            # "|new": the result goes to a new message and the screen with the button stays as is.
+            builder.row(InlineKeyboardButton(text=self.templator.get('daily_claim_button', claim_amount), callback_data='daily_claim|new'))
+        if shop:
+            for product_id, product in self.game.throws.config.shop_products():
+                builder.row(InlineKeyboardButton(
+                    text=self.templator.get("action_throws_shop_item", product["count"], product["stars"]),
+                    callback_data=f'buy_throws|{product_id}'))
+
+    def throws_status(self, claim_amount=0, shop=True):
+        """Claim button for the daily friends bonus (when available) and the throws shop."""
         builder = InlineKeyboardBuilder()
-        shop_stars_data = self.game.get_shop_stars_data()
-        for shop in shop_stars_data:
-            # builder.button(text="20 ⭐️", callback_data=f'add_balance|{user.username}', pay=True)
+        self._claim_and_shop(builder, claim_amount, shop)
+        return builder.as_markup()
+
+    def pager(self, action, page, pages, claim_amount=0):
+        """Page buttons (callback ``<action>|<page>``) plus the daily claim button when available."""
+        builder = InlineKeyboardBuilder()
+        if pages > 1:
             builder.row(
-                InlineKeyboardButton(text=self.templator.get("action_stars_shop_item", shop.get_goods_view(self.templator.get), str(shop.price)), callback_data=f'shop_item_star|{shop.item_id}', pay=True))
+                InlineKeyboardButton(text=self.templator.get('page_prev'), callback_data=f'{action}|{max(0, page - 1)}'),
+                InlineKeyboardButton(text=self.templator.get('page_label', page + 1, pages), callback_data='noop'),
+                InlineKeyboardButton(text=self.templator.get('page_next'), callback_data=f'{action}|{min(pages - 1, page + 1)}'),
+            )
+        self._claim_and_shop(builder, claim_amount, False)
         return builder.as_markup()
 
     def collect_bonus(self, coins):
@@ -37,8 +56,10 @@ class Keyboards:
         return builder.as_markup()
 
     def daily_claim(self, amount):
+        """Claim button of the daily reward screen; the result replaces that screen."""
         builder = InlineKeyboardBuilder()
-        builder.button(text=self.templator.get('daily_claim_button', amount), callback_data='daily_claim')
+        builder.row(InlineKeyboardButton(text=self.templator.get('daily_claim_button', amount), callback_data='daily_claim'))
+        self._claim_and_shop(builder, 0, True)
         return builder.as_markup()
 
     def bonus_invite(self, invite_url, text=""):

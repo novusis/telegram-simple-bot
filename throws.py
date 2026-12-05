@@ -49,7 +49,15 @@ DEFAULTS = {
     "daily_max_friends": 5,
     "require_attempts": False,
     "invite_text": "Сыграем в Rubber?",
-    "products": {"throws_10": {"count": 10, "stars": 5, "enabled": True}},
+    "products": {
+        "throws_5": {"count": 5, "stars": 5, "enabled": True},
+        # Bought by released Unity clients (ThrowsService.Product); not shown in the bot shop.
+        "throws_10": {"count": 10, "stars": 5, "enabled": True},
+        "throws_20": {"count": 20, "stars": 10, "enabled": True},
+        "throws_50": {"count": 50, "stars": 25, "enabled": True},
+    },
+    # Products shown as buttons in the bot shop, in this order.
+    "bot_shop": ["throws_5", "throws_20", "throws_50"],
 }
 
 
@@ -115,6 +123,13 @@ class ThrowsConfig:
                         "stars": stars,
                         "enabled": bool(product.get("enabled", True)),
                     }
+
+        bot_shop = data.get("bot_shop", DEFAULTS["bot_shop"])
+        self.bot_shop = [str(item) for item in bot_shop] if isinstance(bot_shop, list) else list(DEFAULTS["bot_shop"])
+
+    def shop_products(self):
+        """Enabled bot shop products in display order: list of (product_id, product)."""
+        return [(product_id, self.product(product_id)) for product_id in self.bot_shop if self.product(product_id)]
 
     def product(self, product_id):
         """Returns an enabled product or None."""

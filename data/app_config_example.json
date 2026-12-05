@@ -62,11 +62,11 @@
     "require_attempts": false,
     "invite_text": "Сыграем в Rubber?",
     "products": {
-      "throws_10": {
-        "count": 10,
-        "stars": 5,
-        "enabled": true
-      }
-    }
+      "throws_5": {"count": 5, "stars": 5, "enabled": true},
+      "throws_10": {"count": 10, "stars": 5, "enabled": true},
+      "throws_20": {"count": 20, "stars": 10, "enabled": true},
+      "throws_50": {"count": 50, "stars": 25, "enabled": true}
+    },
+    "bot_shop": ["throws_5", "throws_20", "throws_50"]
   }
 }

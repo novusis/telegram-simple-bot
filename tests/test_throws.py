@@ -371,6 +371,18 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(config.product("throws_10"), {"count": 10, "stars": 5, "enabled": True})
         self.assertFalse(config.require_attempts)
 
+    def test_bot_shop_products(self):
+        config = ThrowsConfig(None)
+        self.assertEqual(
+            [(product_id, product["count"], product["stars"]) for product_id, product in config.shop_products()],
+            [("throws_5", 5, 5), ("throws_20", 20, 10), ("throws_50", 50, 25)])
+        # Disabled and unknown products are skipped; the order follows bot_shop.
+        config = ThrowsConfig({
+            "products": {"a": {"count": 1, "stars": 1}, "b": {"count": 2, "stars": 2, "enabled": False}},
+            "bot_shop": ["missing", "b", "a"],
+        })
+        self.assertEqual([product_id for product_id, _product in config.shop_products()], ["a"])
+
     def test_disabled_product(self):
         config = ThrowsConfig({"products": {"throws_10": {"count": 10, "stars": 5, "enabled": False}}})
         self.assertIsNone(config.product("throws_10"))
@@ -431,6 +443,21 @@ class GameControllerPaymentTest(unittest.TestCase):
         self.assertIsNone(error)
         credited, view = self.game.complete_throws_payment(invoice, product, "charge-A")
         self.assertEqual((credited, view["balance"]), (False, 30))
+
+    def test_records_pages_and_place(self):
+        users = [self.anna, self.boris] + [self.game.register_user(300 + n, f"u{n}", f"U{n}", 300 + n) for n in range(3)]
+        for user, score in zip(users, [50, 0, 80, 50, 10]):
+            if score:
+                self.game.set_user_score(user.external_id, score)
+        self.assertEqual(self.game.count_top_players(), 4)
+        first = self.game.get_top_page(0, 2)
+        second = self.game.get_top_page(2, 2)
+        # Equal scores keep the users.id order, as in top.get.
+        self.assertEqual([u.name for u in first + second], ["U0", "Anna", "U1", "U2"])
+        self.assertEqual(self.game.get_player_place(self.anna), (2, 50))
+        self.assertEqual(self.game.get_player_place(users[3]), (3, 50))
+        self.assertEqual(self.game.get_player_place(users[4]), (4, 10))
+        self.assertEqual(self.game.get_player_place(self.boris), (None, 0))
 
     def test_finish_updates_cached_user(self):
         self.game.throws.start_attempt(self.anna.id, aid(1))

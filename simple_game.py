@@ -141,6 +141,30 @@ class GameController:
         )
         return [User(*row) for row in rows]
 
+    def get_top_page(self, offset, limit):
+        """Records page in the same order as get_top_players."""
+        rows = self.db.query(
+            "SELECT * FROM users WHERE bot = 0 AND scores > 0 ORDER BY scores DESC, id LIMIT ? OFFSET ?",
+            (limit, offset),
+        )
+        return [User(*row) for row in rows]
+
+    def count_top_players(self):
+        rows = self.db.query("SELECT COUNT(*) FROM users WHERE bot = 0 AND scores > 0", ())
+        return rows[0][0] if rows else 0
+
+    def get_player_place(self, user):
+        """Returns (place, score) in the records list; place is None without a positive record."""
+        rows = self.db.query("SELECT COALESCE(scores, 0) FROM users WHERE id = ?", (user.id,))
+        score = rows[0][0] if rows else 0
+        if score <= 0:
+            return None, 0
+        rows = self.db.query(
+            "SELECT COUNT(*) FROM users WHERE bot = 0 AND (scores > ? OR (scores = ? AND id < ?))",
+            (score, score, user.id),
+        )
+        return rows[0][0] + 1, score
+
     def set_user_score(self, external_id, score):
         user = self.get_user(external_id, False)
         if not user:
