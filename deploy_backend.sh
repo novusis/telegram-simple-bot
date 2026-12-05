@@ -16,8 +16,22 @@ echo ".deploy image: $IMAGE_NAME"
 echo ".deploy data dir: $DATA_DIR"
 echo ".deploy webroot dir: $WEBROOT_DIR"
 
+echo ".deploy pruning unused Docker build cache"
+docker builder prune -af
+
 echo ".deploy pulling latest git changes"
-git pull
+git pull --ff-only
+
+echo ".deploy trimming local Git history for the deployed branch"
+DEPLOY_BRANCH="$(git symbolic-ref HEAD)"
+DEPLOY_UPSTREAM="$(git rev-parse --symbolic-full-name '@{upstream}')"
+git fetch --depth=1 --no-tags --no-write-fetch-head --update-shallow . HEAD
+for ref in HEAD "$DEPLOY_BRANCH" "$DEPLOY_UPSTREAM"; do
+  if git reflog exists "$ref"; then
+    git reflog expire --expire=never --expire-unreachable=now "$ref"
+  fi
+done
+git gc --prune=now
 
 echo ".deploy preparing external directories"
 mkdir -p "$DATA_DIR/db" "$DATA_DIR/certs" "$DATA_DIR/data"
@@ -30,15 +44,15 @@ if [[ ! -f "$CONFIG_FILE" ]]; then
   exit 1
 fi
 
+echo ".deploy building docker image"
+docker build -t "$IMAGE_NAME" .
+
 if docker container inspect "$APP_NAME" >/dev/null 2>&1; then
   echo ".deploy removing existing container: $APP_NAME"
   docker rm -f "$APP_NAME"
 else
   echo ".deploy no existing container: $APP_NAME"
 fi
-
-echo ".deploy building docker image"
-docker build -t "$IMAGE_NAME" .
 
 echo ".deploy starting container"
 docker run -d \
