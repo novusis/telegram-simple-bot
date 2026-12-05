@@ -8,6 +8,8 @@ Every write runs in one ``BEGIN IMMEDIATE`` transaction, so concurrent sessions 
 one account change the balance atomically.
 """
 
+import json
+import os
 import re
 import secrets
 import sqlite3
@@ -37,18 +39,40 @@ REASON_PURCHASE = "purchase"
 STATUS_OPEN = "open"
 STATUS_FINISHED = "finished"
 
-DEFAULTS = {
-    "start_balance": 20,
-    "regen_cap": 10,
-    "regen_interval_seconds": 300,
-    "booster_bonus": 1,
-    "booster_limit_per_attempt": 3,
-    "invite_bonus": 3,
+# Game economy (start balance, regeneration, all bonuses) lives in data/share_config.json,
+# committed to the repository and identical on every server. Server configs cannot override it.
+SHARE_CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "share_config.json")
+SHARED_KEYS = (
+    "start_balance",
+    "regen_cap",
+    "regen_interval_seconds",
+    "booster_bonus",
+    "booster_limit_per_attempt",
+    "invite_bonus",
     # How many players can become friends of the sharer through one shared game message.
-    "share_friends_limit": 20,
-    "daily_base": 3,
-    "daily_per_friend": 1,
-    "daily_max_friends": 5,
+    "share_friends_limit",
+    "daily_base",
+    "daily_per_friend",
+    "daily_max_friends",
+)
+
+
+def load_share_config(path=SHARE_CONFIG_PATH):
+    """The "throws" section of share_config.json; fails when the file or a key is missing."""
+    with open(path, "r", encoding="utf-8") as f:
+        section = json.load(f)["throws"]
+    missing = [key for key in SHARED_KEYS if key not in section]
+    if missing:
+        raise KeyError(f"{path}: missing throws keys {missing}")
+    return {key: int(section[key]) for key in SHARED_KEYS}
+
+
+SHARE_CONFIG = load_share_config()
+
+DEFAULTS = {
+    **SHARE_CONFIG,
+    # The bot messages the player when regeneration restores the balance to regen_cap.
+    "regen_notify": True,
     "require_attempts": False,
     "invite_text": "Сыграем в Rubber?",
     "products": {
@@ -106,6 +130,7 @@ class ThrowsConfig:
         self.daily_base = number("daily_base", 0)
         self.daily_per_friend = number("daily_per_friend", 0)
         self.daily_max_friends = number("daily_max_friends", 0)
+        self.regen_notify = bool(data.get("regen_notify", DEFAULTS["regen_notify"]))
         self.require_attempts = bool(data.get("require_attempts", DEFAULTS["require_attempts"]))
         self.invite_text = str(data.get("invite_text", DEFAULTS["invite_text"]))
 
@@ -147,7 +172,8 @@ SCHEMA = (
         user_id INTEGER PRIMARY KEY,
         balance INTEGER NOT NULL,
         regen_at INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL
+        created_at INTEGER NOT NULL,
+        restore_notify INTEGER NOT NULL DEFAULT 0
     )""",
     """CREATE TABLE IF NOT EXISTS throw_ledger (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -263,6 +289,10 @@ class ThrowsService:
         with self._transaction() as conn:
             for statement in SCHEMA:
                 conn.execute(statement)
+            # Databases created before the restore notification have no restore_notify column.
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(throw_wallets)").fetchall()}
+            if "restore_notify" not in columns:
+                conn.execute("ALTER TABLE throw_wallets ADD COLUMN restore_notify INTEGER NOT NULL DEFAULT 0")
 
     # ------------------------------------------------------------------ wallet
 
@@ -329,7 +359,17 @@ class ThrowsService:
         elif regen_at <= 0:
             # Dropped below the cap now (for example 10 -> 9): start a full interval.
             regen_at = now + self.config.regen_interval
-        conn.execute("UPDATE throw_wallets SET balance = ?, regen_at = ? WHERE user_id = ?", (balance, regen_at, user_id))
+        # restore_notify: 1 after a debit below the cap, so the bot reports the restored balance once
+        # regeneration reaches the cap; a credit that reaches the cap itself (purchase, bonus) clears it.
+        if balance >= self.config.regen_cap:
+            notify = "0"
+        elif delta < 0:
+            notify = "1"
+        else:
+            notify = "restore_notify"
+        conn.execute(
+            f"UPDATE throw_wallets SET balance = ?, regen_at = ?, restore_notify = {notify} WHERE user_id = ?",
+            (balance, regen_at, user_id))
         return True, balance, regen_at
 
     def _view(self, balance, regen_at, now):
@@ -346,6 +386,33 @@ class ThrowsService:
         with self._transaction() as conn:
             balance, regen_at = self._wallet(conn, user_id, now)
         return self._view(balance, regen_at, now)
+
+    def take_restored(self, limit=100):
+        """Wallets that regeneration restored to regen_cap after a throw, for the bot's notification.
+
+        Applies the regeneration, clears the flag and returns [(user_id, balance)]; each restore is
+        returned once. Returns [] when regen_notify is off (flags are still cleared).
+        """
+        now = self.now()
+        cap = self.config.regen_cap
+        interval = self.config.regen_interval
+        restored = []
+        with self._transaction() as conn:
+            # Full when the balance already reached the cap (regen applied on a read) or when the
+            # remaining cap - balance throws are due: the first at regen_at, then one per interval.
+            rows = conn.execute(
+                """SELECT user_id FROM throw_wallets
+                   WHERE restore_notify = 1
+                     AND (balance >= ? OR (regen_at > 0 AND regen_at + (? - balance - 1) * ? <= ?))
+                   ORDER BY user_id LIMIT ?""",
+                (cap, cap, interval, now, limit),
+            ).fetchall()
+            for (user_id,) in rows:
+                balance, _regen_at = self._wallet(conn, user_id, now)
+                conn.execute("UPDATE throw_wallets SET restore_notify = 0 WHERE user_id = ?", (user_id,))
+                if balance >= cap:
+                    restored.append((user_id, balance))
+        return restored if self.config.regen_notify else []
 
     def credit(self, user_id, amount, reason, ref):
         """Generic idempotent credit. Returns (applied, throws view)."""

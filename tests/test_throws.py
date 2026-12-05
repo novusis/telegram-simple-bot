@@ -110,7 +110,7 @@ class TimeHelpersTest(unittest.TestCase):
 class WalletTest(ServiceCase):
     def test_start_grant_once(self):
         view = self.service.get_throws(1)
-        self.assertEqual(view, {"balance": 20, "regen_cap": 10, "regen_interval": 300, "next_in": 0})
+        self.assertEqual(view, {"balance": 20, "regen_cap": 10, "regen_interval": 900, "next_in": 0})
         self.service.get_throws(1)
         self.service.init_tables()  # restart
         self.assertEqual(self.service.get_throws(1)["balance"], 20)
@@ -121,29 +121,29 @@ class WalletTest(ServiceCase):
     def test_drop_below_cap_starts_timer(self):
         self.set_balance(1, 10)
         view = self.service.start_attempt(1, aid(1))
-        self.assertEqual((view["balance"], view["next_in"]), (9, 300))
+        self.assertEqual((view["balance"], view["next_in"]), (9, 900))
         self.clock.now += 100
         view = self.service.start_attempt(1, aid(2))
         # The timer is not restarted by further debits below the cap.
-        self.assertEqual((view["balance"], view["next_in"]), (8, 200))
+        self.assertEqual((view["balance"], view["next_in"]), (8, 800))
 
     def test_regen_to_cap_and_pause(self):
-        self.set_balance(1, 7, T0 + 300)
-        self.clock.now = T0 + 299
+        self.set_balance(1, 7, T0 + 900)
+        self.clock.now = T0 + 899
         self.assertEqual(self.service.get_throws(1)["balance"], 7)
-        self.clock.now = T0 + 300
-        self.assertEqual(self.service.get_throws(1), {"balance": 8, "regen_cap": 10, "regen_interval": 300, "next_in": 300})
         self.clock.now = T0 + 900
+        self.assertEqual(self.service.get_throws(1), {"balance": 8, "regen_cap": 10, "regen_interval": 900, "next_in": 900})
+        self.clock.now = T0 + 2700
         self.assertEqual(self.service.get_throws(1)["balance"], 10)
         self.assertEqual(self.service.get_throws(1)["next_in"], 0)
         self.clock.now = T0 + 10_000
         self.assertEqual(self.service.get_throws(1)["balance"], 10)
 
     def test_offline_regen_many_intervals(self):
-        self.set_balance(1, 0, T0 + 300)
-        self.clock.now = T0 + 300 * 4 + 10  # four intervals and a bit
+        self.set_balance(1, 0, T0 + 900)
+        self.clock.now = T0 + 900 * 4 + 10  # four intervals and a bit
         view = self.service.get_throws(1)
-        self.assertEqual((view["balance"], view["next_in"]), (4, 290))
+        self.assertEqual((view["balance"], view["next_in"]), (4, 890))
         self.clock.now = T0 + 86400
         self.assertEqual(self.service.get_throws(1)["balance"], 10)
 
@@ -158,7 +158,7 @@ class WalletTest(ServiceCase):
         self.set_balance(1, 10)
         self.clock.now += 50
         view = self.service.start_attempt(1, aid(9))
-        self.assertEqual((view["balance"], view["next_in"]), (9, 300))
+        self.assertEqual((view["balance"], view["next_in"]), (9, 900))
 
     def test_credit_below_cap_keeps_timer(self):
         self.set_balance(1, 3, T0 + 120)
@@ -168,7 +168,7 @@ class WalletTest(ServiceCase):
 
 class AttemptTest(ServiceCase):
     def test_no_throws(self):
-        self.set_balance(1, 0, T0 + 300)
+        self.set_balance(1, 0, T0 + 900)
         with self.assertRaises(ThrowsError) as error:
             self.service.start_attempt(1, aid(1))
         self.assertEqual(error.exception.code, "no_throws")
@@ -176,7 +176,7 @@ class AttemptTest(ServiceCase):
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM attempts").fetchone()[0], 0)
 
     def test_repeat_start_not_charged_twice(self):
-        self.set_balance(1, 5, T0 + 300)
+        self.set_balance(1, 5, T0 + 900)
         self.assertEqual(self.service.start_attempt(1, aid(1))["balance"], 4)
         self.assertEqual(self.service.start_attempt(1, aid(1))["balance"], 4)
         self.service.finish_attempt(1, aid(1), 10)
@@ -190,7 +190,7 @@ class AttemptTest(ServiceCase):
             self.assertEqual(error.exception.code, "bad_attempt")
 
     def test_concurrent_start_at_balance_one(self):
-        self.set_balance(1, 1, T0 + 300)
+        self.set_balance(1, 1, T0 + 900)
         results = []
         barrier = threading.Barrier(2)
 
@@ -212,7 +212,7 @@ class AttemptTest(ServiceCase):
         self.assertEqual(self.service.get_throws(1)["balance"], 0)
 
     def test_booster_idempotent_and_limit(self):
-        self.set_balance(1, 5, T0 + 300)
+        self.set_balance(1, 5, T0 + 900)
         self.service.start_attempt(1, aid(1))
         credited, view = self.service.booster(1, aid(1), 0)
         self.assertEqual((credited, view["balance"]), (True, 5))
@@ -300,14 +300,14 @@ class InviteTest(ServiceCase):
         self.assertIsNone(self.service.resolve_referral_code("BAD CODE"))
 
     def test_bonus_once(self):
-        self.assertEqual(self.service.apply_referral(1, 2, "1002", True)[0], 3)
-        self.assertEqual(self.service.get_throws(1)["balance"], 23)
+        self.assertEqual(self.service.apply_referral(1, 2, "1002", True)[0], 10)
+        self.assertEqual(self.service.get_throws(1)["balance"], 30)
         self.assertEqual(self.service.apply_referral(1, 2, "1002", True)[0], 0)  # re-link
         self.assertEqual(self.service.apply_referral(3, 2, "1002", True)[0], 0)  # other inviter
         self.assertEqual(self.service.apply_referral(1, 1, "1001", True)[0], 0)  # self
         self.assertEqual(self.service.apply_referral(1, 4, "1004", False)[0], 0)  # existing player
         self.assertEqual(self.service.apply_referral(1, 9, "1002", True)[0], 0)  # same Telegram account re-registered
-        self.assertEqual(self.service.get_throws(1)["balance"], 23)
+        self.assertEqual(self.service.get_throws(1)["balance"], 30)
 
 
 class ShareTest(ServiceCase):
@@ -341,8 +341,8 @@ class ShareTest(ServiceCase):
         inviter = self.service.take_pending_referral(2)
         self.assertEqual(inviter, 1)
         self.assertIsNone(self.service.take_pending_referral(2))
-        self.assertEqual(self.service.apply_referral(inviter, 2, "1002", True)[0], 3)
-        self.assertEqual(self.service.get_throws(1)["balance"], 23)
+        self.assertEqual(self.service.apply_referral(inviter, 2, "1002", True)[0], 10)
+        self.assertEqual(self.service.get_throws(1)["balance"], 30)
         self.assertEqual(self.service.apply_referral(None, 4, "1004", True)[0], 0)
 
     def test_no_pending_inviter_after_referral(self):
@@ -406,12 +406,94 @@ class PurchaseServiceTest(ServiceCase):
         self.assertEqual(self.service.get_throws(2)["balance"], 20)
 
 
+class RestoreNotifyTest(ServiceCase):
+    def test_regen_to_cap_is_reported_once(self):
+        self.set_balance(1, 10)
+        self.service.start_attempt(1, aid(1))
+        self.service.start_attempt(1, aid(2))
+        self.assertEqual(self.service.take_restored(), [])
+        self.clock.now = T0 + 900
+        self.assertEqual(self.service.take_restored(), [])  # 9 of 10
+        self.clock.now = T0 + 1800
+        self.assertEqual(self.service.take_restored(), [(1, 10)])
+        self.assertEqual(self.service.take_restored(), [])
+        self.assertEqual(self.service.get_throws(1)["balance"], 10)
+
+    def test_regen_applied_on_read_is_still_reported(self):
+        self.set_balance(1, 10)
+        self.service.start_attempt(1, aid(1))
+        self.clock.now = T0 + 900
+        self.assertEqual(self.service.get_throws(1)["balance"], 10)
+        self.assertEqual(self.service.take_restored(), [(1, 10)])
+
+    def test_credit_to_cap_is_not_reported(self):
+        self.set_balance(1, 10)
+        self.service.start_attempt(1, aid(1))
+        self.service.credit_purchase(1, "charge-1", 5)
+        self.clock.now = T0 + 10_000
+        self.assertEqual(self.service.take_restored(), [])
+
+    def test_credit_below_cap_keeps_flag(self):
+        self.set_balance(1, 10)
+        self.service.start_attempt(1, aid(1))
+        self.service.start_attempt(1, aid(2))
+        self.service.booster(1, aid(2), 0)  # 9, still below the cap
+        self.clock.now = T0 + 900
+        self.assertEqual(self.service.take_restored(), [(1, 10)])
+
+    def test_disabled(self):
+        service = ThrowsService(self.db, ThrowsConfig({"regen_notify": False}), self.clock)
+        self.set_balance(1, 10)
+        service.start_attempt(1, aid(1))
+        self.clock.now = T0 + 900
+        self.assertEqual(service.take_restored(), [])
+        self.assertEqual(self.service.take_restored(), [])
+
+    def test_old_database_gets_column(self):
+        db = os.path.join(self.tmp.name, "old.db")
+        with sqlite3.connect(db) as conn:
+            conn.execute("CREATE TABLE throw_wallets (user_id INTEGER PRIMARY KEY, balance INTEGER NOT NULL, "
+                         "regen_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)")
+            conn.execute("INSERT INTO throw_wallets VALUES (1, 5, 0, 0)")
+        ThrowsService(db, ThrowsConfig(), self.clock)
+        with sqlite3.connect(db) as conn:
+            self.assertEqual(conn.execute("SELECT restore_notify FROM throw_wallets").fetchone(), (0,))
+
+
 class ConfigTest(unittest.TestCase):
     def test_defaults_when_missing(self):
         config = ThrowsConfig(None)
-        self.assertEqual((config.start_balance, config.regen_cap, config.regen_interval), (20, 10, 300))
+        self.assertEqual((config.start_balance, config.regen_cap, config.regen_interval), (20, 10, 900))
         self.assertEqual(config.product("throws_10"), {"count": 10, "stars": 5, "enabled": True})
         self.assertFalse(config.require_attempts)
+
+    def test_share_config_economy(self):
+        from throws import DEFAULTS, SHARE_CONFIG, SHARED_KEYS
+        config = ThrowsConfig(None)
+        self.assertEqual(set(SHARE_CONFIG), set(SHARED_KEYS))
+        self.assertEqual(config.invite_bonus, 10)
+        self.assertEqual(config.start_balance, SHARE_CONFIG["start_balance"])
+        for key in SHARED_KEYS:
+            self.assertEqual(DEFAULTS[key], SHARE_CONFIG[key])
+
+    def test_share_config_missing_key(self):
+        from throws import load_share_config
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "share_config.json")
+            Path(path).write_text('{"throws": {"start_balance": 20}}')
+            with self.assertRaises(KeyError):
+                load_share_config(path)
+
+    def test_server_config_cannot_override_economy(self):
+        from data.game_config import GameConfig
+        saved = GameConfig.app_config
+        try:
+            GameConfig.app_config = {"throws": {"invite_bonus": 3, "start_balance": 1, "require_attempts": True}}
+            self.assertEqual(GameConfig.throws(), {"require_attempts": True})
+            config = ThrowsConfig(GameConfig.throws())
+            self.assertEqual((config.invite_bonus, config.start_balance, config.require_attempts), (10, 20, True))
+        finally:
+            GameConfig.app_config = saved
 
     def test_bot_shop_products(self):
         config = ThrowsConfig(None)
@@ -582,18 +664,26 @@ class GameApiMethodsTest(GameApiTest):
         response = self.call("session.get")
         self.assertEqual(response, {"v": 1, "id": 3, "ok": True, "r": {
             "user_id": 111, "name": "Anna", "best": 0, "week_best": 0,
-            "throws": {"balance": 20, "regen_cap": 10, "regen_interval": 300, "next_in": 0},
+            "throws": {"balance": 20, "regen_cap": 10, "regen_interval": 900, "next_in": 0},
             "attempts_required": False, "bot_chat": True, "bot_url": "https://t.me/rubber_bot",
+            "admin": False,
         }})
         self.game.register_user(333, "", "Shared", 0)  # played a shared game, never started the bot
         self.assertFalse(self.call("session.get", token="333")["r"]["bot_chat"])
+        self.assertFalse(self.call("session.get", token="333")["r"]["admin"])  # no username
+
+    def test_session_get_admin(self):
+        from data.game_config import GameConfig
+        GameConfig.app_config["application"]["admins"] = ["boris"]
+        self.assertTrue(self.call("session.get", token="222")["r"]["admin"])
+        self.assertFalse(self.call("session.get")["r"]["admin"])
         self.assertEqual(self.call("session.get", token="bad")["e"], "unauthorized")
         self.assertEqual(self.call("session.get", token="999")["e"], "player_not_found")
 
     def test_attempt_flow(self):
         attempt = aid(0xabc)
         response = self.call("attempt.start", {"attempt_id": attempt})
-        self.assertEqual(response["r"], {"attempt_id": attempt, "throws": {"balance": 19, "regen_cap": 10, "regen_interval": 300, "next_in": 0}})
+        self.assertEqual(response["r"], {"attempt_id": attempt, "throws": {"balance": 19, "regen_cap": 10, "regen_interval": 900, "next_in": 0}})
         self.assertEqual(self.call("attempt.start", {"attempt_id": attempt})["r"]["throws"]["balance"], 19)
         self.assertEqual(self.call("attempt.start", {"attempt_id": attempt}, token="222")["e"], "bad_attempt")
         self.assertEqual(self.call("attempt.start", {"attempt_id": "x"})["e"], "bad_attempt")
@@ -638,9 +728,9 @@ class GameApiMethodsTest(GameApiTest):
     def test_no_throws(self):
         with sqlite3.connect(self.game.db.db_name) as conn:
             self.call("throws.get")
-            conn.execute("UPDATE throw_wallets SET balance = 0, regen_at = ?", (T0 + 300,))
+            conn.execute("UPDATE throw_wallets SET balance = 0, regen_at = ?", (T0 + 900,))
         self.assertEqual(self.call("attempt.start", {"attempt_id": aid(1)})["e"], "no_throws")
-        self.assertEqual(self.call("throws.get")["r"], {"throws": {"balance": 0, "regen_cap": 10, "regen_interval": 300, "next_in": 300}})
+        self.assertEqual(self.call("throws.get")["r"], {"throws": {"balance": 0, "regen_cap": 10, "regen_interval": 900, "next_in": 900}})
 
     def test_friends_get(self):
         self.game.add_user_to_followers(self.boris, self.anna)
@@ -659,7 +749,7 @@ class GameApiMethodsTest(GameApiTest):
     def test_invite_get(self):
         response = self.call("invite.get")["r"]
         code = self.game.throws.referral_code(self.anna.id)
-        self.assertEqual(response, {"url": f"https://t.me/rubber_bot?start=ref_{code}", "text": "Сыграем в Rubber?", "bonus": 3})
+        self.assertEqual(response, {"url": f"https://t.me/rubber_bot?start=ref_{code}", "text": "Сыграем в Rubber?", "bonus": 10})
 
     def test_purchase_create(self):
         response = self.call("purchase.create", {"product": "throws_10"})

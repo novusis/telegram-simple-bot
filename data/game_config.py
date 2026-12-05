@@ -3,6 +3,7 @@ import os
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import utils
+from throws import SHARED_KEYS
 
 
 def _load_json_config(path, config_name):
@@ -65,9 +66,18 @@ class GameConfig:
 
     @staticmethod
     def throws():
-        """Raw top-level "throws" section; missing keys fall back to throws.DEFAULTS."""
+        """Top-level "throws" section without the economy keys; missing keys fall back to throws.DEFAULTS.
+
+        Economy values (start balance, regeneration, bonuses) come only from data/share_config.json.
+        """
         section = GameConfig.app_config.get('throws') if isinstance(GameConfig.app_config, dict) else None
-        return section if isinstance(section, dict) else {}
+        if not isinstance(section, dict):
+            return {}
+        ignored = [key for key in SHARED_KEYS if key in section]
+        if ignored:
+            utils.log_error(f"GameConfig.throws > ignored <{', '.join(ignored)}> in <{GameConfig.APP_CONFIG_PATH}>: "
+                            f"set them in data/share_config.json")
+        return {key: value for key, value in section.items() if key not in SHARED_KEYS}
 
     @staticmethod
     def bonus_for_followers(field):

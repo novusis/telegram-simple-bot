@@ -1,0 +1,14 @@
+{
+  "throws": {
+    "start_balance": 20,
+    "regen_cap": 10,
+    "regen_interval_seconds": 900,
+    "booster_bonus": 1,
+    "booster_limit_per_attempt": 2,
+    "invite_bonus": 10,
+    "share_friends_limit": 20,
+    "daily_base": 3,
+    "daily_per_friend": 1,
+    "daily_max_friends": 10
+  }
+}

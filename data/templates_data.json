@@ -219,6 +219,10 @@
     "en": "Payment received: +{0} [[throws_icon]]\nYour throws: [[throws_icon]] {1}",
     "ru": "Оплата получена: +{0} [[throws_icon]]\nВаши броски: [[throws_icon]] {1}"
   },
+  "throws_restored": {
+    "en": "Your throws are fully restored: [[throws_icon]] {0}. Come back to the game!",
+    "ru": "Броски полностью восстановлены: [[throws_icon]] {0}. Возвращайтесь в игру!"
+  },
   "throws_payment_invalid": {
     "en": "This invoice is no longer valid. Open the game and start a new purchase.",
     "ru": "Этот счёт больше не действует. Откройте игру и начните покупку заново."

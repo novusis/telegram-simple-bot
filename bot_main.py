@@ -449,6 +449,9 @@ class ActivityMiddleware(BaseMiddleware):
 #   START BOT
 #
 
+RESTORE_CHECK_SECONDS = 60
+
+
 async def online_check():
     # print(f".online_check > start online_check")
     while True:
@@ -461,6 +464,28 @@ async def online_check():
         game.flush_info()
         #     print(f".online_check > session.key <{telegram_id} = {closed_sessions[telegram_id]}>")
         # print(f".online_check > 2 online <{game.get_online()}>")
+
+
+async def throws_restore_notifier():
+    """Messages players whose throws regenerated up to regen_cap after a throw (docs/API.md, 3.2)."""
+    while True:
+        await asyncio.sleep(RESTORE_CHECK_SECONDS)
+        try:
+            restored = game.throws.take_restored()
+        except Exception as e:
+            traceback.print_exc()
+            utils.log_error(f".throws_restore_notifier error <{e}>")
+            continue
+        for user_id, balance in restored:
+            user = game.users.get(user_id)
+            # Players who only opened shared games have no private chat: the bot cannot write to them.
+            if not user or not user.has_bot_chat():
+                continue
+            try:
+                await bot.send_message(user.chat_id, templator.get("throws_restored", balance))
+            except Exception as e:
+                print(f".throws_restore_notifier send error <{user_id}> <{e}>")
+            await asyncio.sleep(0.05)
 
 
 async def bot_1():
@@ -495,9 +520,10 @@ async def main():
 
     bot_task = asyncio.create_task(bot_1(), name="bot_1")
     online_task = asyncio.create_task(online_check(), name="online_check")
+    restore_task = asyncio.create_task(throws_restore_notifier(), name="throws_restore_notifier")
     web_task = asyncio.create_task(run_web_server(game, bot, stop_event), name="web_server")
     stop_task = asyncio.create_task(stop_event.wait(), name="shutdown_signal")
-    tasks = [bot_task, online_task, web_task]
+    tasks = [bot_task, online_task, restore_task, web_task]
 
     try:
         done, _pending = await asyncio.wait([*tasks, stop_task], return_when=asyncio.FIRST_COMPLETED)

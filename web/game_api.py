@@ -13,6 +13,7 @@ from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramFor
 from aiogram.types import LabeledPrice
 
 import utils
+from data.game_config import GameConfig
 from throws import ThrowsError, ThrowsService
 from web.game_launch import verify_game_launch
 
@@ -105,7 +106,14 @@ class GameApi:
             "attempts_required": self.throws.config.require_attempts,
             "bot_chat": user.has_bot_chat(),
             "bot_url": f"https://t.me/{username}" if username else "",
+            "admin": self._is_admin(user),
         }
+
+    @staticmethod
+    def _is_admin(user):
+        """Admins are listed by Telegram username in application.admins (same list as the bot commands)."""
+        admins = GameConfig.app("admins") or []
+        return bool(user.username) and user.username in admins
 
     async def score_submit(self, context, params):
         if self.throws.config.require_attempts:
