@@ -1,101 +1,114 @@
-# Rubber API v1
+# Протокол Rubber API v1
 
-The bot and the Unity client exchange plain JSON over a single endpoint:
+Спецификация для любого клиента Rubber. Для реализации достаточно этого файла, HTTPS-адреса игры и ссылки запуска, выданной ботом после нажатия «Играть» в Telegram.
 
+## 1. Подключение
+
+- Отправляйте JSON методом `POST /api/v1/rpc` на **origin страницы игры** с заголовком `Content-Type: application/json`. Для страницы `https://game.example:8443/rubber/` это `https://game.example:8443/api/v1/rpc`.
+- Прочитайте параметры из URL-фрагмента после `#`. Бот добавляет `rubber_launch` и `rubber_scope` к ссылке запуска. Во фрагменте могут быть другие параметры.
+- Передавайте `rubber_launch` в поле `a` каждого запроса. Это подписанный токен со сроком действия 24 часа. Сервер определяет по нему аккаунт игрока и игровое сообщение, включая inline-сообщения. Клиент передаёт токен как непрозрачную строку и хранит его вне логов.
+- `rubber_scope` — идентификатор пары «игрок и игровое сообщение». Он остаётся стабильным для этой пары при повторном запуске. Используйте его в ключе локальной очереди отправки результатов. В RPC передаётся только `rubber_launch`.
+- Если токена нет, клиент может работать в офлайн-режиме. Для доступа к RPC откройте игру через кнопку «Играть» в Telegram.
+
+Пример ссылки с условными значениями
+
+```text
+https://game.example:8443/rubber/#rubber_launch=EXAMPLE_TOKEN&rubber_scope=EXAMPLE_SCOPE
 ```
-POST /api/v1/rpc
-Content-Type: application/json
-```
 
-HTTPS protects the traffic. The signed launch token in the `a` field
-authorises the player. The endpoint is served by `web/web_server.py` on the
-same origin as the game, because the client takes the origin from the page
-address.
-
-| Side  | Code                                                          |
-|-------|---------------------------------------------------------------|
-| Bot   | `web/game_api.py` (`GameApi`), route in `web/web_server.py`   |
-| Unity | `Assets/Scripts/Net/Api/RubberApi.cs`, `ApiModels.cs`         |
-
-A request body that is not a JSON object gets HTTP 400 with
-`{"v": 1, "id": 0, "ok": false, "e": "bad_json"}`. A body over 16 KiB gets
-HTTP 413. Every other request gets HTTP 200 with a response message, including
-errors.
-
-## Messages
-
-Request:
+## 2. Формат запроса и ответа
 
 ```json
-{"v": 1, "id": 7, "m": "score.submit", "a": "<launch token>", "p": {"score": 120}}
+{"v":1,"id":7,"m":"session.get","a":"EXAMPLE_TOKEN","p":{}}
 ```
 
-- `v`: protocol version (1).
-- `id`: request number. The response echoes it, and the client rejects a mismatch.
-- `m`: method name.
-- `a`: the signed launch token from `#rubber_launch=…`, issued by
-  `web/game_launch.py` when the player presses the game button. It is valid for
-  24 hours and carries `user_id` and the game message (`chat_id` + `message_id`,
-  or `inline_message_id`).
-- `p`: method parameters, an object.
+| Поле | Тип | Назначение |
+| --- | --- | --- |
+| `v` | целое число | Версия протокола. Передавайте `1`. |
+| `id` | целое число | Номер запроса. Используйте отдельный номер для каждого запроса и сверяйте его с ответом. |
+| `m` | строка | Имя метода с учётом регистра. |
+| `a` | строка | Значение `rubber_launch`. |
+| `p` | объект | Параметры метода. Для методов без параметров передавайте `{}`. |
 
-Response:
+Успешный ответ содержит `r`, ответ с ошибкой содержит `e`. Логический успех определяется полем `ok`.
 
 ```json
-{"v": 1, "id": 7, "ok": true,  "r": { ... }}
-{"v": 1, "id": 7, "ok": false, "e": "unauthorized"}
+{"v":1,"id":7,"ok":true,"r":{"user_id":123456789,"name":"Анна","best":120}}
 ```
 
-## Methods
+```json
+{"v":1,"id":7,"ok":false,"e":"unauthorized"}
+```
 
-| Method            | Params             | Result                                                     |
-|-------------------|--------------------|------------------------------------------------------------|
-| `session.get`     | `{}`               | `{"user_id": 7, "name": "Анна", "best": 120}` (best from SQLite) |
-| `score.submit`    | `{"score": 1..2^31-1}` | `{"best": 120, "telegram_updated": true}`              |
-| `leaderboard.get` | `{}`               | `{"scores": [Entry]}`: the Telegram table of the game message |
-| `top.get`         | `{"limit": 1..50}` (default 15) | `{"scores": [Entry]}`: the bot-wide top from SQLite |
+Обычные RPC-ответы приходят с HTTP 200, включая ошибки методов. Невалидный JSON или JSON со значением верхнего уровня, отличным от объекта, возвращает HTTP 400 и `{"v":1,"id":0,"ok":false,"e":"bad_json"}`. Тело запроса ограничено 16 КиБ. При HTTP 413 клиент должен быть готов к ответу без JSON.
 
-`Entry` = `{"position": 1, "name": "Анна", "score": 120, "is_self": true}`.
+## 3. Методы
 
-`score.submit` saves the best score in SQLite and sends it to Telegram with
-`setGameScore`. Telegram ignores a score that is not higher than the saved one;
-the call still succeeds, with `telegram_updated: false`.
+### `session.get` — личный рекорд
 
-## Error codes
+Параметры `{}`. Загружайте этот метод при запуске, чтобы показать рекорд аккаунта независимо от игрового сообщения. Поле `best` равно 0, если у игрока ещё нет сохранённого результата. Храните `user_id` в целочисленном типе, который вмещает Telegram ID, например `long` в C#.
 
-| Code                   | Meaning                                                   |
-|------------------------|-----------------------------------------------------------|
-| `bad_json`             | the body is not a JSON object (HTTP 400)                  |
-| `bad_version`          | `v` is not 1                                              |
-| `unknown_method`       | `m` is not in the table above                             |
-| `bad_params`           | `p` is not an object, or a parameter is out of range      |
-| `unauthorized`         | launch token missing, forged or expired: reopen the game from Telegram |
-| `invalid_score`        | `score` is not an integer in 1..2^31-1                    |
-| `player_not_found`     | the user is not registered in the bot                     |
-| `telegram_unavailable` | the Telegram Bot API call failed                          |
-| `unavailable`          | the web server runs without the bot or the game controller |
-| `internal`             | unexpected server error (logged)                          |
+```json
+{"user_id":123456789,"name":"Анна","best":120}
+```
 
-Client-only codes in `ApiErrors`: `network` (HTTP or transport failure, including
-400/413) and `bad_response` (the JSON could not be read, or the id did not
-match). After `unauthorized`, `RubberApi.IsExpired` stays true.
+### `score.submit` — сохранить результат
 
-## Adding a method
+Параметры `{"score":150}`. Поле `score` — целое число от 1 до 2 147 483 647 включительно.
 
-1. Bot: write `async def name(self, context, params)` in `GameApi`, register
-   it in `self.methods`, and raise `ApiError("code")` on errors.
-2. Unity: add `[Serializable]` param and result classes to `ApiModels.cs`, and
-   a wrapper in `RubberApi` that calls `Call("name", params, complete)`.
-3. Document the method here.
+```json
+{"best":150,"telegram_updated":true}
+```
 
-## Debugging
+- Сервер сначала сохраняет максимум для аккаунта в SQLite, затем передаёт отправленный результат в Telegram для текущего сообщения. `best` — личный рекорд из SQLite после сохранения.
+- `telegram_updated: false` при `ok: true` означает, что Telegram уже хранит равный или более высокий результат для этого сообщения.
+- При `telegram_unavailable` запись в SQLite уже может быть сохранена. Оставьте результат в очереди для этого `rubber_scope` и повторите запрос позднее. Повторная отправка равного или меньшего результата сохраняет максимумы. Для подтверждения общего рекорда запросите `session.get`.
+- Отправляйте результат текущей игры. Личный рекорд из SQLite может относиться к другому сообщению.
 
-In the Editor and in Development builds, `RubberApi` logs each call and the
-response to the console (`[RubberApi] …`). The launch token is not logged.
+### `top.get` — общий топ
 
-Example call with a token copied from `#rubber_launch=…`:
+Параметры `{"limit":100}`. Допустимы целые числа от 1 до 100 включительно. Если поле опущено, сервер возвращает до 15 строк. Серверные сборки со старым лимитом принимают до 50. Для совместимости с ними используйте `limit: 50`.
+
+Метод читает SQLite и возвращает лучшие положительные результаты игроков по убыванию. При равных очках порядок стабилен по внутреннему ID записи. Общий топ одинаков для всех игровых сообщений, а `is_self` вычисляется для текущего игрока.
+
+```json
+{"scores":[{"position":1,"name":"Борис","score":180,"is_self":false},{"position":2,"name":"Анна","score":150,"is_self":true}]}
+```
+
+### `leaderboard.get` — таблица сообщения в Telegram
+
+Параметры `{}`. Формат ответа совпадает с `top.get`. Строки и позиции приходят из Telegram для сообщения запуска. Telegram может вернуть только часть таблицы. Текущий игрок может отсутствовать в ответе, поэтому личный рекорд загружайте через `session.get`. При недоступности таблицы сообщения общий топ и личный рекорд доступны через свои методы, пока работает API бота.
+
+Для обеих таблиц `scores` — массив, который может быть пустым. В каждой строке `position` — целая позиция с единицы, `name` — имя для отображения, `score` — целое число очков, `is_self` — логический признак текущего аккаунта.
+
+## 4. Ошибки и повторные запросы
+
+| Код | Значение и действие клиента |
+| --- | --- |
+| `bad_json` | Исправьте JSON или тип верхнего уровня. HTTP 400. |
+| `bad_version` | Клиент и сервер должны использовать согласованную версию. Для этого контракта передавайте `v: 1`. |
+| `unknown_method` | Метод отсутствует в API целевого сервера. |
+| `bad_params` | Проверьте объект `p` и параметры метода, в том числе диапазон `limit`. |
+| `invalid_score` | Проверьте тип и диапазон `score`. |
+| `unauthorized` | Токен отсутствует, истёк или недействителен. Откройте игру заново через Telegram и используйте новый токен. |
+| `player_not_found` | Для аккаунта из токена нет профиля на сервере. |
+| `telegram_unavailable` | Сбой вызова Telegram Bot API. Результат мог сохраниться в SQLite. Повторите операцию для того же сообщения после восстановления Telegram. |
+| `unavailable` | RPC запущен без настроенного бота или игрового контроллера. |
+| `internal` | Внутренняя ошибка сервера. |
+
+При сетевой ошибке или тайм-ауте клиент может повторить запрос чтения или отправку того же результата. При `score.submit` сервер мог сохранить результат до потери ответа. При смене аккаунта или игрового сообщения восстанавливайте очередь только для нового `rubber_scope`.
+
+## 5. Быстрая проверка интеграции
 
 ```bash
-curl -s https://YOUR_DOMAIN:8443/api/v1/rpc -H 'Content-Type: application/json' \
-  -d '{"v":1,"id":1,"m":"leaderboard.get","a":"<token>","p":{}}'
+curl -sS 'https://game.example:8443/api/v1/rpc' \
+  -H 'Content-Type: application/json' \
+  --data '{"v":1,"id":1,"m":"session.get","a":"EXAMPLE_TOKEN","p":{}}'
 ```
+
+Подставьте origin своей игры и актуальный `rubber_launch`. Для проверки таблиц сделайте по одному запросу `top.get` и `leaderboard.get`. Откройте игру из другого сообщения с того же аккаунта. Личный рекорд и общий топ должны остаться доступны, а строки Telegram могут отличаться.
+
+## 6. Связь с кодом
+
+- Сервер `telegram-simple-bot` — `web/game_api.py` описывает методы, `web/web_server.py` принимает HTTP-запросы, `web/game_launch.py` формирует и проверяет токен. `simple_game.py` сохраняет рекорды в SQLite.
+- Клиент Unity `Rubber` — `Assets/Scripts/Net/Api/RubberApi.cs` и `ApiModels.cs` описывают RPC, `Assets/Scripts/Net/TelegramLeaderboard.cs` управляет запросами и очередью результата.

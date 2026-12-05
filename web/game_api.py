@@ -16,7 +16,7 @@ from web.game_launch import verify_game_launch
 VERSION = 1
 
 MAX_SCORE = 2_147_483_647
-MAX_TOP = 50
+MAX_TOP = 100
 
 
 class ApiError(Exception):
