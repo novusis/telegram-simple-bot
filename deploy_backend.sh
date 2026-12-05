@@ -25,13 +25,18 @@ git pull --ff-only
 echo ".deploy trimming local Git history for the deployed branch"
 DEPLOY_BRANCH="$(git symbolic-ref HEAD)"
 DEPLOY_UPSTREAM="$(git rev-parse --symbolic-full-name '@{upstream}')"
+DEPLOY_REMOTE="$(git for-each-ref --format='%(upstream:remotename)' "$DEPLOY_BRANCH")"
+DEPLOY_REFS=(HEAD "$DEPLOY_BRANCH" "$DEPLOY_UPSTREAM")
+REMOTE_HEAD="refs/remotes/$DEPLOY_REMOTE/HEAD"
+if [[ "$(git symbolic-ref --quiet "$REMOTE_HEAD")" == "$DEPLOY_UPSTREAM" ]]; then
+  DEPLOY_REFS+=("$REMOTE_HEAD")
+fi
 git fetch --depth=1 --no-tags --no-write-fetch-head --update-shallow . HEAD
-for ref in HEAD "$DEPLOY_BRANCH" "$DEPLOY_UPSTREAM"; do
+for ref in "${DEPLOY_REFS[@]}"; do
   if git reflog exists "$ref"; then
     git reflog expire --expire=never --expire-unreachable=now "$ref"
   fi
 done
-git gc --prune=now
 
 echo ".deploy preparing external directories"
 mkdir -p "$DATA_DIR/db" "$DATA_DIR/certs" "$DATA_DIR/data"
