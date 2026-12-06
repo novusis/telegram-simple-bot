@@ -134,13 +134,21 @@ class GameApi:
     async def _set_telegram_score(self, context, score):
         try:
             await self.bot.set_game_score(score=score, **context)
-        except TelegramAPIError as error:
-            # Telegram rejects a score that is equal to or below the saved best.
-            if not isinstance(error, TelegramBadRequest) or "BOT_SCORE_NOT_MODIFIED" not in error.message.upper():
-                logging.warning("Telegram score update failed (%s)", type(error).__name__)
-                raise ApiError("telegram_unavailable")
+        except TelegramBadRequest as error:
+            # Telegram rejects a score that is equal to or below the saved best (BOT_SCORE_NOT_MODIFIED).
+            # Other bad requests are permanent for this game message (an old, deleted or foreign inline
+            # message): a retry gets the same answer, so the result stays saved in SQLite only.
+            if "BOT_SCORE_NOT_MODIFIED" not in error.message.upper():
+                logging.warning("Telegram score update rejected for %s: %s", self._message_kind(context), error.message)
             return False
+        except TelegramAPIError as error:
+            logging.warning("Telegram score update failed (%s): %s", type(error).__name__, error.message)
+            raise ApiError("telegram_unavailable")
         return True
+
+    @staticmethod
+    def _message_kind(context):
+        return "inline message" if "inline_message_id" in context else "chat message"
 
     async def throws_get(self, context, _params):
         user = self._user(context)
@@ -277,8 +285,12 @@ class GameApi:
     async def leaderboard_get(self, context, _params):
         try:
             rows = await self.bot.get_game_high_scores(**context)
+        except TelegramBadRequest as error:
+            # The game message has no table for this player any more (see _set_telegram_score).
+            logging.warning("Telegram leaderboard rejected for %s: %s", self._message_kind(context), error.message)
+            raise ApiError("message_unavailable")
         except TelegramAPIError as error:
-            logging.warning("Telegram leaderboard request failed (%s)", type(error).__name__)
+            logging.warning("Telegram leaderboard request failed (%s): %s", type(error).__name__, error.message)
             raise ApiError("telegram_unavailable")
 
         return {

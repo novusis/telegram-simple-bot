@@ -664,11 +664,18 @@ class FakeBot:
         self.invoices = []
         self.score_error = None
         self.send_invoice_error = None
+        self.high_scores_error = None
+        self.high_scores = []
 
     async def set_game_score(self, **kwargs):
         self.scores.append(kwargs)
         if self.score_error:
             raise self.score_error
+
+    async def get_game_high_scores(self, **kwargs):
+        if self.high_scores_error:
+            raise self.high_scores_error
+        return self.high_scores
 
     async def create_invoice_link(self, **kwargs):
         self.invoices.append(kwargs)
@@ -748,6 +755,21 @@ class GameApiMethodsTest(GameApiTest):
         self.call("attempt.start", {"attempt_id": attempt0})
         self.assertEqual(self.call("attempt.finish", {"attempt_id": attempt0, "score": 0})["r"]["telegram_updated"], False)
         self.assertEqual(len(self.bot.scores), calls)  # score 0 is not sent to Telegram
+
+    def test_broken_game_message(self):
+        # An old or deleted inline message: Telegram rejects it for good, the result stays in SQLite
+        # and the client queue is not blocked by retries.
+        attempt = aid(8)
+        self.call("attempt.start", {"attempt_id": attempt})
+        self.bot.score_error = self.TelegramBadRequest(method=None, message="Bad Request: MESSAGE_ID_INVALID")
+        response = self.call("attempt.finish", {"attempt_id": attempt, "score": 40})
+        self.assertEqual(response["r"], {"best": 40, "week_best": 40, "telegram_updated": False})
+        self.assertEqual(self.call("session.get")["r"]["best"], 40)
+
+        self.bot.high_scores_error = self.TelegramBadRequest(method=None, message="Bad Request: MESSAGE_ID_INVALID")
+        self.assertEqual(self.call("leaderboard.get")["e"], "message_unavailable")
+        self.bot.high_scores_error = self.TelegramNetworkError(method=None, message="down")
+        self.assertEqual(self.call("leaderboard.get")["e"], "telegram_unavailable")
 
     def test_no_throws(self):
         with sqlite3.connect(self.game.db.db_name) as conn:
