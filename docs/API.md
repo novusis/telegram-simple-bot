@@ -51,7 +51,7 @@ https://game.example:8443/rubber/#rubber_launch=EXAMPLE_TOKEN&rubber_scope=EXAMP
 Параметры `{}`. Загружайте этот метод при запуске, чтобы показать рекорд аккаунта независимо от игрового сообщения. Поле `best` равно 0, если у игрока ещё нет сохранённого результата. Храните `user_id` в целочисленном типе, который вмещает Telegram ID, например `long` в C#.
 
 ```json
-{"user_id":123456789,"name":"Анна","best":120,"week_best":95,"throws":{"balance":12,"regen_cap":10,"regen_interval":900,"next_in":0},"attempts_required":true,"bot_chat":true,"bot_url":"https://t.me/rubber_bot","admin":false}
+{"user_id":123456789,"name":"Анна","best":120,"week_best":95,"throws":{"balance":12,"regen_cap":3,"regen_interval":900,"next_in":0},"attempts_required":true,"bot_chat":true,"bot_url":"https://t.me/rubber_bot","admin":false}
 ```
 
 - `week_best` — лучший результат текущей недели (с понедельника 00:00 UTC), 0 если результатов нет. Поле добавлено в редакции 1.1.
@@ -98,7 +98,7 @@ https://game.example:8443/rubber/#rubber_launch=EXAMPLE_TOKEN&rubber_scope=EXAMP
 Возвращается в `session.get`, `throws.get`, `attempt.start` и `attempt.booster`.
 
 ```json
-{"balance":9,"regen_cap":10,"regen_interval":900,"next_in":887}
+{"balance":2,"regen_cap":3,"regen_interval":900,"next_in":887}
 ```
 
 | Поле | Тип | Назначение |
@@ -111,7 +111,7 @@ https://game.example:8443/rubber/#rubber_launch=EXAMPLE_TOKEN&rubber_scope=EXAMP
 Правила баланса:
 
 - Каждый аккаунт один раз получает стартовый запас (по умолчанию 20) при первом обращении к балансу. Это касается и новых, и уже существующих игроков.
-- Отсчёт запускается, когда баланс опускается ниже `regen_cap`, например при переходе с 10 на 9. Восстановление считается на сервере по времени и идёт без открытой игры. При `balance >= regen_cap` отсчёт останавливается; если баланс снова опускается ниже порога, отсчёт начинается заново с полного интервала.
+- Отсчёт запускается, когда баланс опускается ниже `regen_cap`, например при переходе с 3 на 2. Восстановление считается на сервере по времени и идёт без открытой игры. При `balance >= regen_cap` отсчёт останавливается; если баланс снова опускается ниже порога, отсчёт начинается заново с полного интервала.
 - Клиент показывает таймер по `next_in` от момента получения ответа и не опирается на часы устройства. Когда таймер закончился, запросите `throws.get`.
 - Стартовый запас, порог, интервал и бонусы задаются в `data/share_config.json` (раздел 8). Файл хранится в репозитории и одинаков на всех серверах.
 
@@ -126,7 +126,7 @@ https://game.example:8443/rubber/#rubber_launch=EXAMPLE_TOKEN&rubber_scope=EXAMP
 Параметры `{"attempt_id":"3f2b9c0e4a1d4e7f9b6c2a8d5e1f0a7c"}`. `attempt_id` — 32 символа `[0-9a-f]`, клиент генерирует новый случайный идентификатор для каждого броска и сохраняет его до получения ответа.
 
 ```json
-{"attempt_id":"3f2b9c0e4a1d4e7f9b6c2a8d5e1f0a7c","throws":{"balance":8,"regen_cap":10,"regen_interval":900,"next_in":900}}
+{"attempt_id":"3f2b9c0e4a1d4e7f9b6c2a8d5e1f0a7c","throws":{"balance":2,"regen_cap":3,"regen_interval":900,"next_in":900}}
 ```
 
 - Повтор с тем же `attempt_id` от того же аккаунта возвращает успешный ответ с текущим балансом и не списывает бросок второй раз. Это относится и к уже завершённой попытке.
@@ -139,7 +139,7 @@ https://game.example:8443/rubber/#rubber_launch=EXAMPLE_TOKEN&rubber_scope=EXAMP
 Параметры `{"attempt_id":"…","index":0}`. `index` — порядковый номер подбора бустера в этой попытке, с 0. Сервер начисляет 1 бросок за каждую пару (`attempt_id`, `index`).
 
 ```json
-{"credited":true,"throws":{"balance":9,"regen_cap":10,"regen_interval":900,"next_in":120}}
+{"credited":true,"throws":{"balance":2,"regen_cap":3,"regen_interval":900,"next_in":120}}
 ```
 
 - Повтор с тем же `index` возвращает `credited: false` и текущий баланс; бросок не начисляется второй раз.
@@ -273,6 +273,7 @@ curl -sS 'https://game.example:8443/api/v1/rpc' \
 - Шер игры и поля `bot_chat` / `bot_url` в `session.get` добавлены без изменения выпущенных методов; выпущенные клиенты новые поля игнорируют. Бонус пригласившему теперь начисляется при первом запуске личного чата с ботом, а не только для новых аккаунтов: игрок, который играл из чужих игровых сообщений и затем перешёл по ссылке `ref_`, приносит бонус. После выкладки сервера включите `/setinlinefeedback` в @BotFather.
 - Поле `admin` в `session.get` добавлено без изменения выпущенных методов; выпущенные клиенты его игнорируют. Новый клиент на сервере без поля скрывает тестовые кнопки паузы у всех игроков.
 - Экономика бросков вынесена в `data/share_config.json`. Ключи экономики в секции `throws` файла `app_config_*.json` сервер игнорирует и пишет об этом в лог ошибок. Удалите их из конфигурации на сервере. Контракт API не меняется. Бонус пригласившему (`invite_bonus`) увеличен с 3 до 10; клиенты берут его из `invite.get`.
+- Порог восстановления `regen_cap` снижен с 10 до 3 (клиент Unity 0.2.5). Контракт API не меняется: клиенты берут порог из `throws.regen_cap`. Баланс игроков выше 3 сохраняется; восстановление по времени теперь доводит баланс только до 3. Выпущенные клиенты показывают новый порог без обновления.
 - Режим попыток включается настройкой `throws.require_attempts`. При `true` сервер отвечает `attempt_required` на `score.submit` от выпущенных клиентов, и они перестают сохранять результаты.
 - Порядок выпуска: (1) развернуть сервер с `require_attempts: false`; (2) выложить сборку Unity с попытками в `web/webroot/rubber` и увеличить версию URL (`app_url_version`), чтобы Telegram открыл новую сборку; (3) включить `require_attempts: true`.
 - Новый клиент Unity в сборке WebGL без токена или без связи с сервером блокирует новые броски и предлагает подключиться снова. В редакторе Unity сохраняется локальный режим для разработки.
@@ -285,15 +286,15 @@ curl -sS 'https://game.example:8443/api/v1/rpc' \
 {
   "throws": {
     "start_balance": 20,
-    "regen_cap": 10,
+    "regen_cap": 3,
     "regen_interval_seconds": 900,
     "booster_bonus": 1,
-    "booster_limit_per_attempt": 3,
+    "booster_limit_per_attempt": 2,
     "invite_bonus": 10,
     "share_friends_limit": 20,
     "daily_base": 3,
     "daily_per_friend": 1,
-    "daily_max_friends": 5
+    "daily_max_friends": 10
   }
 }
 ```

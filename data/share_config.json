@@ -1,7 +1,7 @@
 {
   "throws": {
-    "start_balance": 20,
-    "regen_cap": 10,
+    "start_balance": 10,
+    "regen_cap": 3,
     "regen_interval_seconds": 900,
     "booster_bonus": 1,
     "booster_limit_per_attempt": 2,

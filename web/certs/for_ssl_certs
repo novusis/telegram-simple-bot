@@ -1,0 +1,7 @@
+# folder for certbot generation ssl certs
+
+# in docker:
+docker run -it --rm --name certbot \
+-v ~/novusistgbot/web/certs:/etc/letsencrypt \
+-v ~/novusistgbot/web/webroot:/var/www/certbot \
+certbot/certbot certonly --webroot -w /var/www/certbot -d novusis.ddns.net

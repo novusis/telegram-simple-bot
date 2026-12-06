@@ -24,7 +24,33 @@ sys.path.insert(0, str(ROOT))
 # GameConfig loads data/app_config_<CONFIG>.json at import; the example config is in the repository.
 os.environ["CONFIG"] = "example"
 
+import throws  # noqa: E402
 from throws import ThrowsConfig, ThrowsError, ThrowsService, day_key, week_start  # noqa: E402
+
+# Fixed economy for the business-logic tests, so tuning data/share_config.json does not break them.
+# ConfigTest checks the real file separately (REAL_DEFAULTS).
+TEST_ECONOMY = {
+    "start_balance": 20,
+    "regen_cap": 10,
+    "regen_interval_seconds": 900,
+    "booster_bonus": 1,
+    "booster_limit_per_attempt": 3,
+    "invite_bonus": 10,
+    "share_friends_limit": 20,
+    "daily_base": 3,
+    "daily_per_friend": 1,
+    "daily_max_friends": 5,
+}
+REAL_DEFAULTS = dict(throws.DEFAULTS)
+
+
+def setUpModule():
+    throws.DEFAULTS.update(TEST_ECONOMY)
+
+
+def tearDownModule():
+    throws.DEFAULTS.clear()
+    throws.DEFAULTS.update(REAL_DEFAULTS)
 
 try:
     import aiogram  # noqa: F401
@@ -463,18 +489,16 @@ class RestoreNotifyTest(ServiceCase):
 class ConfigTest(unittest.TestCase):
     def test_defaults_when_missing(self):
         config = ThrowsConfig(None)
-        self.assertEqual((config.start_balance, config.regen_cap, config.regen_interval), (20, 10, 900))
+        self.assertEqual((config.start_balance, config.regen_cap, config.regen_interval),
+                         (TEST_ECONOMY["start_balance"], TEST_ECONOMY["regen_cap"], TEST_ECONOMY["regen_interval_seconds"]))
         self.assertEqual(config.product("throws_10"), {"count": 10, "stars": 5, "enabled": True})
         self.assertFalse(config.require_attempts)
 
     def test_share_config_economy(self):
-        from throws import DEFAULTS, SHARE_CONFIG, SHARED_KEYS
-        config = ThrowsConfig(None)
+        from throws import SHARE_CONFIG, SHARED_KEYS
         self.assertEqual(set(SHARE_CONFIG), set(SHARED_KEYS))
-        self.assertEqual(config.invite_bonus, 10)
-        self.assertEqual(config.start_balance, SHARE_CONFIG["start_balance"])
         for key in SHARED_KEYS:
-            self.assertEqual(DEFAULTS[key], SHARE_CONFIG[key])
+            self.assertEqual(REAL_DEFAULTS[key], SHARE_CONFIG[key])
 
     def test_share_config_missing_key(self):
         from throws import load_share_config
