@@ -164,7 +164,7 @@ async def remove_friend(callback, friend_id):
     if removed:
         text = templator.get('friend_removed', escape(friend_name(friend))) + "\n\n" + text
     try:
-        await bot.edit_message_text(text, callback.message.chat.id, callback.message.message_id,
+        await bot.edit_message_text(text=text, chat_id=callback.message.chat.id, message_id=callback.message.message_id,
                                     reply_markup=markup, disable_web_page_preview=True)
     except Exception as e:
         print(f".remove_friend edit <{e}>")
@@ -199,14 +199,15 @@ async def send_view(chat_id, external_id, make_view, page=0):
 
 
 async def edit_view(callback, make_view, page):
-    """Shows another page in the same message."""
+    """Shows another page in the same message.
+    Bot methods take keyword arguments: aiogram 3.8+ put business_connection_id second in edit_message_text."""
     await callback.answer()
     user = game.get_user(callback.from_user.id, False)
     if not user:
         return
     text, markup = make_view(user, page)
     try:
-        await bot.edit_message_text(text, callback.message.chat.id, callback.message.message_id,
+        await bot.edit_message_text(text=text, chat_id=callback.message.chat.id, message_id=callback.message.message_id,
                                     reply_markup=markup, disable_web_page_preview=True)
     except Exception as e:
         # "message is not modified" when the page did not change.
@@ -220,7 +221,7 @@ async def draw_top(chat_id, external_id):
 async def set_edit_view_message(chat_id, level, text):
     if level.message_id != "":
         try:
-            await bot.edit_message_text(text, chat_id, int(level.message_id), disable_web_page_preview=True)
+            await bot.edit_message_text(text=text, chat_id=chat_id, message_id=int(level.message_id), disable_web_page_preview=True)
             level.message_id = ""
         except Exception as e:
             print(f"\033[91m.set_edit_view_message error > message_id <{level.message_id}> is error: {e}\033[0m")
@@ -306,8 +307,8 @@ async def claim_daily(callback):
         await send_info_message(callback.message.chat.id, result, buttons.throws_status(0))
         return
     try:
-        await bot.edit_message_text(daily_text(daily) + "\n\n" + result, callback.message.chat.id, callback.message.message_id,
-                                    reply_markup=buttons.throws_status(0))
+        await bot.edit_message_text(text=daily_text(daily) + "\n\n" + result, chat_id=callback.message.chat.id,
+                                    message_id=callback.message.message_id, reply_markup=buttons.throws_status(0))
     except Exception as e:
         print(f".claim_daily edit error <{e}>")
         await bot.send_message(callback.message.chat.id, result)

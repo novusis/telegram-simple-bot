@@ -236,8 +236,8 @@
     "ru": "<i>пока никого: приглашайте друзей и играйте вместе</i>"
   },
   "daily_claim_button": {
-    "en": "Claim {0} throws",
-    "ru": "Забрать {0} бросков"
+    "en": "Claim {0} [[throws_icon]]",
+    "ru": "Забрать {0} [[throws_icon]]"
   },
   "daily_claimed": {
     "en": "✅ Reward claimed: +{0} [[throws_icon]]\nYour throws: [[throws_icon]] {1}\nNext reward in {2} (00:00 UTC).",

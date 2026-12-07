@@ -933,6 +933,16 @@ class FakeCallback:
         pass
 
 
+def bot_call(method, args, kwargs):
+    """Binds a call to the real aiogram Bot signature, so a positional argument in the wrong place
+    (aiogram 3.8+ put business_connection_id second in edit_message_text) fails the test."""
+    import inspect
+    from aiogram import Bot
+    bound = inspect.signature(getattr(Bot, method)).bind(None, *args, **kwargs)
+    bound.apply_defaults()
+    return bound.arguments
+
+
 class FakeTelegram:
     """Bot stand-in for bot_main: records sent and edited messages."""
     id = 7
@@ -941,15 +951,19 @@ class FakeTelegram:
         self.sent = []
         self.edited = []
 
-    async def send_message(self, chat_id, text, reply_markup=None, **_kwargs):
-        self.sent.append((chat_id, text, reply_markup))
-        return FakeMessage(chat_id, text)
+    async def send_message(self, *args, **kwargs):
+        call = bot_call("send_message", args, kwargs)
+        self.sent.append((call["chat_id"], call["text"], call["reply_markup"]))
+        return FakeMessage(call["chat_id"], call["text"])
 
-    async def edit_message_text(self, text, chat_id, message_id, reply_markup=None, **_kwargs):
-        self.edited.append((chat_id, message_id, text, reply_markup))
+    async def edit_message_text(self, *args, **kwargs):
+        call = bot_call("edit_message_text", args, kwargs)
+        assert call["business_connection_id"] is None, call
+        assert isinstance(call["chat_id"], int) and isinstance(call["message_id"], int), call
+        self.edited.append((call["chat_id"], call["message_id"], call["text"], call["reply_markup"]))
 
-    async def delete_message(self, chat_id, message_id):
-        pass
+    async def delete_message(self, *args, **kwargs):
+        bot_call("delete_message", args, kwargs)
 
     async def get_me(self):
         return FakeMe()
