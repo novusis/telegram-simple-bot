@@ -48,9 +48,9 @@ async def start(message: types.Message, command: CommandObject):
 
         status, markup = bot_main.throws_status_message(user)
         if is_new:
-            await message.answer(templator.get('start_first', message.from_user.username) + "\n" + status, reply_markup=markup)
+            await bot_main.send_info_message(message.chat.id, templator.get('start_first', message.from_user.username) + "\n" + status, markup)
         else:
-            await message.answer(templator.get('start_welcome_back', user.name, status), reply_markup=markup)
+            await bot_main.send_info_message(message.chat.id, templator.get('start_welcome_back', user.name, status), markup)
             bot_main.simple_analytics.set_player(message.from_user.id)
         await bot.send_game(message.chat.id, bot_main.GameConfig.app('short_game_name'))
     except Exception as e:
@@ -72,6 +72,11 @@ async def apply_invite(chat_id, user, code, first_bot_start):
         await bot.send_message(chat_id, templator.get("follower_himself_error", await bot_main.invite_url_for(user)))
         return True
 
+    # A player who removed this friend makes friends again only by the friend's invite link.
+    if game.throws.restore_removed_friend(user.id, inviter_id):
+        inviter = game.users.get(inviter_id)
+        if inviter:
+            await bot.send_message(chat_id, templator.get("friend_restored", bot_main.escape(bot_main.friend_name(inviter))))
     await add_follower(chat_id, user, inviter_id)
     await reward_inviter(user, inviter_id, first_bot_start)
     return False
@@ -117,6 +122,29 @@ async def add_follower_command(message: types.Message):
     else:
         await bot.send_message(message.chat.id, templator.get("error_no_user", username))
         return
+
+
+@router.message(Command('remove_friend'))
+async def remove_friend_command(message: types.Message):
+    """/remove_friend shows the friends to choose from; /remove_friend <@username or name> asks to confirm."""
+    import bot_main
+    game = bot_main.game
+    templator = bot_main.templator
+    user = game.get_user(message.from_user.id)
+    if not user:
+        await message.answer(templator.get("error_no_user", message.from_user.username))
+        return
+    split = (message.text or "").strip().split(" ", 1)
+    query = split[1].strip() if len(split) > 1 else ""
+    if not query:
+        text, markup = bot_main.remove_friend_view(user, 0)
+    else:
+        friend = bot_main.find_friend(user, query)
+        if friend is None:
+            await message.answer(templator.get("friend_not_found", bot_main.escape(query)))
+            return
+        text, markup = bot_main.remove_friend_confirm_view(user, friend.id)
+    await message.answer(text, reply_markup=markup, disable_web_page_preview=True)
 
 
 @router.message(Command('delete'))
@@ -228,6 +256,11 @@ async def add_follower(chat_id, user, user_to_follower_id, double=True):
         if user.id == user_to_follow.id:
             await bot.send_message(chat_id, templator.get("follower_himself_error", await bot_main.invite_url_for(user)))
             return True
+        if game.throws.friendship_blocked(user.id, user_to_follow.id):
+            # Removed from friends (/remove_friend): only the remover can bring the friendship back,
+            # by the removed friend's invite link (apply_invite).
+            await bot.send_message(chat_id, templator.get("friend_add_blocked", bot_main.escape(bot_main.friend_name(user_to_follow))))
+            return False
         if game.add_user_to_followers(user, user_to_follow):
             await bot.send_message(chat_id, templator.get("added_follower", user_to_follow.name))
         else:

@@ -1,24 +1,22 @@
-# Выбираем базовый образ
-FROM python:3.11.1-slim-buster as base
+# Python 3.14 on Debian 13 (trixie). The minor tag gets Python and Debian security fixes on every rebuild
+# (deploy_backend.sh rebuilds the image on each deploy).
+FROM python:3.14-slim-trixie
 
-# Устанавливаем переменную окружения
-ENV CONFIG=prod
+ENV CONFIG=prod \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# Устанавливаем рабочую директорию в контейнере
 WORKDIR /app
 
-# Копируем файл с зависимостями в контейнер
+# Dependencies first, so code changes reuse the cached layer. certbot is pinned in requirements.txt.
 COPY requirements.txt ./
-
-# Устанавливаем зависимости
 RUN pip install --no-cache-dir -r requirements.txt
-RUN pip install --no-cache-dir certbot
 
-# Копируем все файлы в контейнер
 COPY . .
 
 EXPOSE 8080 8443
 VOLUME ["/app/web/certs", "/app/web/webroot"]
 
-# Команда, которую запускает контейнер
 CMD ["python", "./bot_main.py"]

@@ -1,2 +1,16 @@
 .git
+.idea/
+.pytest_cache/
+**/__pycache__/
+**/.DS_Store
 db/
+tests/
+docs/
+*.md
+# Local configs hold bot tokens: the server mounts its own app_config_<CONFIG>.json.
+data/app_config_*.json
+!data/app_config_example.json
+!data/app_config_prod_example.json
+# Mounted as volumes at run time (certificates and private keys, the game build).
+web/certs/
+web/webroot/

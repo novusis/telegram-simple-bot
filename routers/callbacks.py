@@ -10,6 +10,34 @@ from web.game_launch import game_launch_url
 router = Router()
 
 
+def _user_info(user):
+    if not user:
+        return None
+    return f"{user.id}/@{user.username or ''}/{user.first_name}"
+
+
+def log_game_callback(callback: types.CallbackQuery):
+    """Temporary diagnostics: which fields Telegram sends when Play is pressed in a game message shared
+    via TelegramGameProxy.shareScore() (forwarded copy) versus an inline-mode message. Remove after the check."""
+    info = {
+        "from": _user_info(callback.from_user),
+        "inline_message_id": callback.inline_message_id,
+        "chat_instance": callback.chat_instance,
+    }
+    message = callback.message
+    if message is not None:
+        chat = message.chat
+        info["chat"] = f"{chat.id}/{chat.type}" if chat else None
+        info["message_id"] = message.message_id
+        # InaccessibleMessage (date == 0) has no sender or forward fields.
+        info["message_from"] = _user_info(getattr(message, "from_user", None))
+        info["via_bot"] = _user_info(getattr(message, "via_bot", None))
+        origin = getattr(message, "forward_origin", None)
+        if origin is not None:
+            info["forward_origin"] = origin.model_dump(exclude_none=True, mode="json")
+    print(f"{utils.convert_unix_timestamp_to_readable(utils.now_unix_time())}| [share-debug] game callback {info}", flush=True)
+
+
 @router.callback_query(lambda callback: True)
 async def callback_message(callback: types.CallbackQuery):
     import bot_main
@@ -20,6 +48,11 @@ async def callback_message(callback: types.CallbackQuery):
         if callback.game_short_name != GameConfig.app("short_game_name"):
             await callback.answer()
             return
+
+        try:
+            log_game_callback(callback)
+        except Exception as e:
+            utils.log_error(f".log_game_callback error <{e}>")
 
         if callback.inline_message_id:
             message = {"inline_message_id": callback.inline_message_id}
@@ -85,7 +118,7 @@ async def callback_message(callback: types.CallbackQuery):
         # Coin packs were replaced by throws; old shop buttons open the current shop.
         await callback.answer()
         text, markup = bot_main.throws_status_message(user)
-        await bot.send_message(chat_id, text, reply_markup=markup)
+        await bot_main.send_info_message(chat_id, text, markup)
         return
 
     if action in ("friends", "records"):
@@ -93,6 +126,19 @@ async def callback_message(callback: types.CallbackQuery):
         page = int(page_text) if page_text.isdigit() else 0
         make_view = bot_main.friends_view if action == "friends" else bot_main.records_view
         await bot_main.edit_view(callback, make_view, page)
+        return
+
+    if action in ("unfriend_list", "unfriend", "unfriend_yes"):
+        parts = callback.data.split('|')
+        numbers = [int(part) if part.isdigit() else 0 for part in parts[1:]]
+        if action == "unfriend_list":
+            await bot_main.edit_view(callback, bot_main.remove_friend_view, numbers[0] if numbers else 0)
+        elif action == "unfriend":
+            friend_id = numbers[0] if numbers else 0
+            page = numbers[1] if len(numbers) > 1 else 0
+            await bot_main.edit_view(callback, lambda u, p: bot_main.remove_friend_confirm_view(u, friend_id, p), page)
+        else:
+            await bot_main.remove_friend(callback, numbers[0] if numbers else 0)
         return
 
     if action == "collect_bonus":

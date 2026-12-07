@@ -48,6 +48,8 @@ buttons = Keyboards(game, templator)
 top_count = 15
 RECORDS_PAGE_SIZE = 15
 FRIENDS_PAGE_SIZE = 30
+# Friends per page of the list for removing a friend: one button per friend.
+REMOVE_FRIENDS_PAGE_SIZE = 10
 
 START_GAME = templator.get('button_start_game')
 BONUSES = templator.get('button_bonuses')
@@ -108,7 +110,83 @@ def friends_view(user, page):
     for i, f_user in enumerate(game.get_users_by_ids(ids[offset:offset + FRIENDS_PAGE_SIZE]), start=offset + 1):
         mark = "✅" if f_user.id in active else "▫️"
         lines.append(f"{i}. {mark} <b>{escape(f_user.name or f_user.username or str(f_user.external_id))}</b>")
-    return "\n".join(lines) + "\n\n" + status, buttons.pager("friends", page, pages, claim)
+    return "\n".join(lines) + "\n\n" + status, buttons.pager("friends", page, pages, claim, remove_friends=True)
+
+
+def friend_name(f_user):
+    return f_user.name or f_user.username or str(f_user.external_id)
+
+
+def remove_friend_view(user, page):
+    """List of friends with a remove button each (REMOVE_FRIENDS_PAGE_SIZE per page)."""
+    ids = game.throws.friend_ids(user.id)
+    if not ids:
+        return templator.get('no_followers'), buttons.throws_status(0, shop=False)
+    pages = pages_count(len(ids), REMOVE_FRIENDS_PAGE_SIZE)
+    page = min(max(0, page), pages - 1)
+    offset = page * REMOVE_FRIENDS_PAGE_SIZE
+    friends = [(f_user.id, friend_name(f_user)) for f_user in game.get_users_by_ids(ids[offset:offset + REMOVE_FRIENDS_PAGE_SIZE])]
+    return templator.get('remove_friend_choose'), buttons.remove_friend_list(friends, page, pages)
+
+
+def remove_friend_confirm_view(user, friend_id, page=0):
+    """Confirmation for removing a friend, or the list again when the player is no longer a friend."""
+    friend = game.users.get(friend_id) if friend_id in game.throws.friend_ids(user.id) else None
+    if friend is None:
+        return remove_friend_view(user, page)
+    return templator.get('remove_friend_confirm', escape(friend_name(friend))), buttons.remove_friend_confirm(friend_id, page)
+
+
+def find_friend(user, query):
+    """A friend by @username (case-insensitive) or by the shown name, or None."""
+    query = query.strip()
+    username = query.lstrip('@').lower()
+    friends = game.get_users_by_ids(game.throws.friend_ids(user.id))
+    for f_user in friends:
+        if f_user.username and f_user.username.lower() == username:
+            return f_user
+    lowered = query.lower()
+    for f_user in friends:
+        if friend_name(f_user).lower() == lowered:
+            return f_user
+    return None
+
+
+async def remove_friend(callback, friend_id):
+    """Confirmed removal: the friendship disappears for both players (throws.remove_friend)."""
+    await callback.answer()
+    user = game.get_user(callback.from_user.id, False)
+    if not user:
+        return
+    friend = game.users.get(friend_id)
+    removed = friend is not None and game.throws.remove_friend(user.id, friend_id)
+    text, markup = friends_view(user, 0)
+    if removed:
+        text = templator.get('friend_removed', escape(friend_name(friend))) + "\n\n" + text
+    try:
+        await bot.edit_message_text(text, callback.message.chat.id, callback.message.message_id,
+                                    reply_markup=markup, disable_web_page_preview=True)
+    except Exception as e:
+        print(f".remove_friend edit <{e}>")
+
+
+# chat_id -> message_id of the last message with the player's balance and the shop buttons.
+# Kept in memory: after a restart the message sent before it stays in the chat.
+info_messages = {}
+
+
+async def send_info_message(chat_id, text, reply_markup=None):
+    """Sends a message with the player's info and the shop, then deletes the previous such message."""
+    sent = await bot.send_message(chat_id, text, reply_markup=reply_markup, disable_web_page_preview=True)
+    previous = info_messages.get(chat_id)
+    info_messages[chat_id] = sent.message_id
+    if previous is not None and previous != sent.message_id:
+        try:
+            await bot.delete_message(chat_id, previous)
+        except Exception as e:
+            # Already deleted by the player or older than 48 hours.
+            print(f".send_info_message delete <{previous}> error <{e}>")
+    return sent
 
 
 async def send_view(chat_id, external_id, make_view, page=0):
@@ -117,7 +195,7 @@ async def send_view(chat_id, external_id, make_view, page=0):
         await bot.send_message(chat_id, templator.get("error_no_user", external_id))
         return
     text, markup = make_view(user, page)
-    await bot.send_message(chat_id, text, reply_markup=markup, disable_web_page_preview=True)
+    await send_info_message(chat_id, text, markup)
 
 
 async def edit_view(callback, make_view, page):
@@ -207,9 +285,9 @@ async def show_daily(chat_id, external_id):
     text = daily_text(daily)
     if daily["claimed"]:
         text += "\n\n" + templator.get("daily_already_claimed", convert_seconds_to_hm(daily["next_in"]))
-        await bot.send_message(chat_id, text, reply_markup=buttons.throws_status(0))
+        await send_info_message(chat_id, text, buttons.throws_status(0))
     else:
-        await bot.send_message(chat_id, text, reply_markup=buttons.daily_claim(daily["amount"]))
+        await send_info_message(chat_id, text, buttons.daily_claim(daily["amount"]))
 
 
 async def claim_daily(callback):
@@ -225,7 +303,7 @@ async def claim_daily(callback):
         result = templator.get("daily_already_claimed", next_in)
     await callback.answer()
     if callback.data.endswith("|new"):
-        await bot.send_message(callback.message.chat.id, result, reply_markup=buttons.throws_status(0))
+        await send_info_message(callback.message.chat.id, result, buttons.throws_status(0))
         return
     try:
         await bot.edit_message_text(daily_text(daily) + "\n\n" + result, callback.message.chat.id, callback.message.message_id,
@@ -413,6 +491,9 @@ async def chosen_inline_result(result: types.ChosenInlineResult):
         player = result.from_user
         user = game.get_user(player.id, False) or game.register_user(player.id, player.username or "", player.first_name, 0)
         game.throws.record_share(result.inline_message_id, user.id)
+        # Temporary diagnostics for the shareScore() check, see routers/callbacks.py log_game_callback.
+        print(f"{utils.convert_unix_timestamp_to_readable(utils.now_unix_time())}| [share-debug] chosen_inline_result "
+              f"from={player.id}/@{player.username or ''} inline_message_id={result.inline_message_id}", flush=True)
     except Exception as e:
         traceback.print_exc()
         utils.log_error(f".chosen_inline_result error <{e}>")

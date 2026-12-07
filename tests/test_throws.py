@@ -316,6 +316,56 @@ class FriendsTest(ServiceCase):
         self.assertEqual([(row["user_id"], row["score"]) for row in rows], [(2, 180), (4, 50), (1, 0)])
 
 
+class RemoveFriendTest(ServiceCase):
+    def test_remove_hides_every_source_for_both(self):
+        follow(self.db, 1, 2)
+        follow(self.db, 2, 1)
+        self.service.apply_referral(1, 3, "1003", True)
+        self.service.record_share("msg", 1)
+        self.service.join_share("msg", 4, True)
+        self.assertEqual(self.service.friend_ids(1), [2, 3, 4])
+        for friend in (2, 3, 4):
+            self.assertTrue(self.service.remove_friend(1, friend))
+        self.assertEqual(self.service.friend_ids(1), [])
+        for friend in (2, 3, 4):
+            self.assertEqual(self.service.friend_ids(friend), [])
+            self.assertTrue(self.service.friendship_blocked(friend, 1))
+        with sqlite3.connect(self.db) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM user_followers").fetchone()[0], 0)
+        # The removed friend cannot remove again, nor can a stranger or the player himself.
+        self.assertFalse(self.service.remove_friend(2, 1))
+        self.assertFalse(self.service.remove_friend(1, 5))
+        self.assertFalse(self.service.remove_friend(1, 1))
+        _, _, rows = self.service.friends_week(1)
+        self.assertEqual([row["user_id"] for row in rows], [1])
+
+    def test_share_and_followers_do_not_restore(self):
+        self.service.record_share("msg1", 1)
+        self.service.join_share("msg1", 2, True)
+        self.assertTrue(self.service.remove_friend(2, 1))
+        self.service.record_share("msg2", 1)
+        self.assertEqual(self.service.join_share("msg2", 2, False), (None, False))
+        self.assertIsNone(self.service.take_pending_referral(2))
+        follow(self.db, 1, 2)  # a follower row added later stays hidden
+        self.assertEqual(self.service.friend_ids(1), [])
+
+    def test_only_remover_lifts_by_invite(self):
+        follow(self.db, 1, 2)
+        self.assertTrue(self.service.remove_friend(1, 2))
+        self.assertFalse(self.service.restore_removed_friend(2, 1))  # the removed friend cannot lift it
+        self.assertTrue(self.service.friendship_blocked(1, 2))
+        self.assertTrue(self.service.restore_removed_friend(1, 2))
+        self.assertFalse(self.service.friendship_blocked(2, 1))
+        follow(self.db, 1, 2)
+        self.assertEqual(self.service.friend_ids(2), [1])
+
+    def test_pending_inviter_dropped(self):
+        self.service.record_share("msg", 1)
+        self.service.join_share("msg", 2, False)
+        self.assertTrue(self.service.remove_friend(2, 1))
+        self.assertIsNone(self.service.take_pending_referral(2))
+
+
 class InviteTest(ServiceCase):
     def test_code_stable_and_resolves(self):
         code = self.service.referral_code(1)
@@ -703,6 +753,12 @@ class GameApiMethodsTest(GameApiTest):
         self.assertFalse(self.call("session.get", token="333")["r"]["bot_chat"])
         self.assertFalse(self.call("session.get", token="333")["r"]["admin"])  # no username
 
+    def test_bot_get_without_token(self):
+        response = self.call("bot.get", token=None)
+        self.assertEqual(response["r"], {"bot_url": "https://t.me/rubber_bot", "username": "rubber_bot"})
+        self.assertEqual(self.call("bot.get", token="expired")["r"]["username"], "rubber_bot")
+        self.assertEqual(self.call("throws.get", token=None)["e"], "unauthorized")
+
     def test_session_get_admin(self):
         from data.game_config import GameConfig
         GameConfig.app_config["application"]["admins"] = ["boris"]
@@ -834,6 +890,193 @@ class GameApiMethodsTest(GameApiTest):
 
     def test_score_submit_allowed(self):
         self.assertEqual(self.call("score.submit", {"score": 10})["r"], {"best": 10, "telegram_updated": True})
+
+
+class FakeChat:
+    def __init__(self, chat_id, chat_type="private"):
+        self.id = chat_id
+        self.type = chat_type
+
+
+class FakeFrom:
+    def __init__(self, user_id, username=""):
+        self.id = user_id
+        self.username = username
+        self.first_name = username
+        self.is_bot = False
+
+
+class FakeMessage:
+    """aiogram Message stand-in for the command handlers: records message.answer()."""
+
+    def __init__(self, user_id, text, username=""):
+        self.from_user = FakeFrom(user_id, username)
+        self.chat = FakeChat(user_id)
+        self.message_id = 50
+        self.text = text
+        self.answers = []
+
+    async def answer(self, text, reply_markup=None, **_kwargs):
+        self.answers.append((text, reply_markup))
+
+
+class FakeCallback:
+    def __init__(self, user_id, data):
+        self.from_user = FakeFrom(user_id)
+        self.data = data
+        self.message = FakeMessage(user_id, "")
+        self.inline_message_id = None
+        self.game_short_name = None
+        self.id = "cb"
+
+    async def answer(self, *args, **kwargs):
+        pass
+
+
+class FakeTelegram:
+    """Bot stand-in for bot_main: records sent and edited messages."""
+    id = 7
+
+    def __init__(self):
+        self.sent = []
+        self.edited = []
+
+    async def send_message(self, chat_id, text, reply_markup=None, **_kwargs):
+        self.sent.append((chat_id, text, reply_markup))
+        return FakeMessage(chat_id, text)
+
+    async def edit_message_text(self, text, chat_id, message_id, reply_markup=None, **_kwargs):
+        self.edited.append((chat_id, message_id, text, reply_markup))
+
+    async def delete_message(self, chat_id, message_id):
+        pass
+
+    async def get_me(self):
+        return FakeMe()
+
+
+def callback_data(markup):
+    return [button.callback_data for row in markup.inline_keyboard for button in row] if markup else []
+
+
+@unittest.skipUnless(HAS_AIOGRAM, "aiogram is not installed")
+class RemoveFriendBotTest(unittest.TestCase):
+    """/remove_friend, the unfriend buttons and the invite link that lifts a removal (routers + bot_main)."""
+
+    @classmethod
+    def setUpClass(cls):
+        from data.game_config import GameConfig
+        cls.saved_config = GameConfig.app_config
+        cls.class_tmp = tempfile.TemporaryDirectory()
+        os.environ.setdefault("MPLCONFIGDIR", cls.class_tmp.name)
+        config = copy.deepcopy(GameConfig.app_config)
+        config["application"]["token"] = "123456:TEST-token"
+        for key in ("db_uri", "db_resources_uri", "db_analytic_uri"):
+            config["application"][key] = os.path.join(cls.class_tmp.name, key + ".db")
+        GameConfig.app_config = config
+        import bot_main
+        cls.bot_main = bot_main
+
+    @classmethod
+    def tearDownClass(cls):
+        from data.game_config import GameConfig
+        GameConfig.app_config = cls.saved_config
+        cls.class_tmp.cleanup()
+
+    def setUp(self):
+        from data.game_config import GameConfig
+        from keyboards import Keyboards
+        import utils
+
+        self.config = GameConfig.app_config
+        self.tmp = tempfile.TemporaryDirectory()
+        self.game = make_game(self.tmp.name)
+        utils._bot_usernames.clear()
+        self.telegram = FakeTelegram()
+        bm = self.bot_main
+        self.saved = (bm.game, bm.bot, bm.buttons)
+        bm.game, bm.bot = self.game, self.telegram
+        bm.buttons = Keyboards(self.game, bm.templator)
+        self.anna = self.game.register_user(111, "anna", "Anna", 111)
+        self.boris = self.game.register_user(222, "boris", "Boris", 222)
+        self.clara = self.game.register_user(333, "clara", "Clara", 333)
+        self.game.add_user_to_followers(self.anna, self.boris)
+        self.game.add_user_to_followers(self.boris, self.anna)
+        self.game.add_user_to_followers(self.anna, self.clara)
+
+    def tearDown(self):
+        from data.game_config import GameConfig
+        bm = self.bot_main
+        bm.game, bm.bot, bm.buttons = self.saved
+        GameConfig.app_config = self.config
+        self.tmp.cleanup()
+
+    def text(self, key, *args):
+        return self.bot_main.templator.get(key, *args)
+
+    def command(self, text, user_id=111):
+        from routers import commands
+        message = FakeMessage(user_id, text)
+        asyncio.run(commands.remove_friend_command(message))
+        return message.answers
+
+    def press(self, data, user_id=111):
+        from routers import callbacks
+        asyncio.run(callbacks.callback_message(FakeCallback(user_id, data)))
+        return self.telegram.edited[-1]
+
+    def test_command_lists_friends(self):
+        [(text, markup)] = self.command("/remove_friend")
+        self.assertEqual(text, self.text("remove_friend_choose"))
+        self.assertEqual(callback_data(markup),
+                         [f"unfriend|{self.boris.id}|0", f"unfriend|{self.clara.id}|0", "friends|0"])
+
+    def test_command_by_name_asks_to_confirm(self):
+        for query in ("@boris", "BORIS", "Boris"):
+            [(text, markup)] = self.command(f"/remove_friend {query}")
+            self.assertEqual(text, self.text("remove_friend_confirm", "Boris"))
+            self.assertEqual(callback_data(markup), [f"unfriend_yes|{self.boris.id}", "unfriend_list|0"])
+        [(text, _)] = self.command("/remove_friend @nobody")
+        self.assertEqual(text, self.text("friend_not_found", "@nobody"))
+
+    def test_buttons_remove_for_both(self):
+        _, _, text, markup = self.press("friends|0")
+        self.assertIn("unfriend_list|0", callback_data(markup))
+        _, _, text, markup = self.press("unfriend_list|0")
+        self.assertEqual(text, self.text("remove_friend_choose"))
+        _, _, text, markup = self.press(f"unfriend|{self.boris.id}|0")
+        self.assertEqual(callback_data(markup), [f"unfriend_yes|{self.boris.id}", "unfriend_list|0"])
+        _, _, text, _ = self.press(f"unfriend_yes|{self.boris.id}")
+        self.assertTrue(text.startswith(self.text("friend_removed", "Boris")))
+        self.assertEqual(self.game.throws.friend_ids(self.anna.id), [self.clara.id])
+        self.assertEqual(self.game.throws.friend_ids(self.boris.id), [])
+        # A stale confirmation of a removed friend shows the list again and removes nothing.
+        _, _, text, _ = self.press(f"unfriend|{self.boris.id}|0")
+        self.assertEqual(text, self.text("remove_friend_choose"))
+        _, _, text, _ = self.press(f"unfriend_yes|{self.boris.id}")
+        self.assertFalse(text.startswith(self.text("friend_removed", "Boris")))
+
+    def test_only_remover_restores_by_invite_link(self):
+        from routers import commands
+        self.press(f"unfriend_yes|{self.boris.id}")
+        anna_code = self.game.throws.referral_code(self.anna.id)
+        boris_code = self.game.throws.referral_code(self.boris.id)
+
+        # The removed friend opens the remover's link, sends /add_follower or shares a game: no friendship.
+        asyncio.run(commands.apply_invite(222, self.boris, anna_code, False))
+        self.assertEqual(self.telegram.sent[-1][1], self.text("friend_add_blocked", "Anna"))
+        asyncio.run(commands.add_follower(222, self.boris, self.anna.id))
+        self.game.throws.record_share("msg", self.anna.id)
+        sent = len(self.telegram.sent)
+        asyncio.run(self.bot_main.join_shared_game(self.boris, "msg"))
+        self.assertEqual(len(self.telegram.sent), sent)  # no "now your friend" notice
+        self.assertEqual(self.game.throws.friend_ids(self.anna.id), [self.clara.id])
+
+        # The remover opens the removed friend's link: friends again.
+        asyncio.run(commands.apply_invite(111, self.anna, boris_code, False))
+        self.assertIn((111, self.text("friend_restored", "Boris"), None), self.telegram.sent)
+        self.assertEqual(self.game.throws.friend_ids(self.anna.id), [self.boris.id, self.clara.id])
+        self.assertEqual(self.game.throws.friend_ids(self.boris.id), [self.anna.id])
 
 
 class GameApiRequireAttemptsTest(GameApiTest):

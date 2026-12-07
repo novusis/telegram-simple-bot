@@ -294,5 +294,49 @@
   "records_self_none": {
     "en": "You have no record yet",
     "ru": "У вас пока нет рекорда"
+  },
+  "button_remove_friend": {
+    "en": "❌ Remove a friend",
+    "ru": "❌ Удалить друга"
+  },
+  "button_back": {
+    "en": "◀️ Back",
+    "ru": "◀️ Назад"
+  },
+  "remove_friend_choose": {
+    "en": "Whom to remove from friends? The friendship disappears for both of you.",
+    "ru": "Кого удалить из друзей? Дружба пропадёт у вас обоих."
+  },
+  "remove_friend_item": {
+    "en": "❌ {0}",
+    "ru": "❌ {0}"
+  },
+  "remove_friend_confirm": {
+    "en": "Remove <b>{0}</b> from friends?\nThe friendship disappears for both of you. Only the invite link of <b>{0}</b> brings it back: open it if you change your mind.",
+    "ru": "Удалить <b>{0}</b> из друзей?\nДружба пропадёт у вас обоих. Вернуть её можно только по ссылке-приглашению <b>{0}</b>: откройте её, если передумаете."
+  },
+  "remove_friend_yes": {
+    "en": "Yes, remove",
+    "ru": "Да, удалить"
+  },
+  "remove_friend_no": {
+    "en": "Cancel",
+    "ru": "Отмена"
+  },
+  "friend_removed": {
+    "en": "<b>{0}</b> is removed from friends.",
+    "ru": "<b>{0}</b> удалён из друзей."
+  },
+  "friend_not_found": {
+    "en": "No friend <b>{0}</b>. Send /remove_friend without a name to choose from the list.",
+    "ru": "Друга <b>{0}</b> нет в списке. Отправьте /remove_friend без имени, чтобы выбрать из списка."
+  },
+  "friend_add_blocked": {
+    "en": "<b>{0}</b> can't be added to friends right now.",
+    "ru": "<b>{0}</b> сейчас нельзя добавить в друзья."
+  },
+  "friend_restored": {
+    "en": "🤝 You opened the invite of <b>{0}</b>: you are friends again.",
+    "ru": "🤝 Вы открыли приглашение <b>{0}</b>: вы снова друзья."
   }
 }

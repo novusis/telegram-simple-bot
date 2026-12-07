@@ -46,7 +46,10 @@ class GameApi:
             "invite.get": self.invite_get,
             "purchase.create": self.purchase_create,
             "purchase.send": self.purchase_send,
+            "bot.get": self.bot_get,
         }
+        # Methods without the launch token: a page opened outside Telegram shows the bot contact.
+        self.public_methods = {"bot.get"}
 
     async def handle_message(self, message):
         request_id = message.get("id")
@@ -65,9 +68,12 @@ class GameApi:
             if self.game is None or self.bot is None:
                 raise ApiError("unavailable")
 
-            context = verify_game_launch(message.get("a"), self.bot.token)
-            if context is None:
-                raise ApiError("unauthorized")
+            if message.get("m") in self.public_methods:
+                context = None
+            else:
+                context = verify_game_launch(message.get("a"), self.bot.token)
+                if context is None:
+                    raise ApiError("unauthorized")
 
             result = await handler(context, params)
         except ThrowsError as error:
@@ -108,6 +114,17 @@ class GameApi:
             "bot_url": f"https://t.me/{username}" if username else "",
             "admin": self._is_admin(user),
         }
+
+    async def bot_get(self, _context, _params):
+        """Bot contact for a client without the launch token (docs/API.md, bot.get)."""
+        try:
+            username = await utils.bot_username(self.bot)
+        except TelegramAPIError as error:
+            logging.warning("Telegram getMe failed (%s)", type(error).__name__)
+            raise ApiError("telegram_unavailable")
+        if not username:
+            raise ApiError("telegram_unavailable")
+        return {"bot_url": f"https://t.me/{username}", "username": username}
 
     @staticmethod
     def _is_admin(user):

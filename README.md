@@ -29,7 +29,8 @@ docker build -t simple-bot-1 .
 #docker run -d -p 8080:8080 -v ttdb:/app/db novusis/treasure-trip:v0.4
 make run
 #or
-docker run -d --name python-container-for-simple-bot -v simple-bot-data:/app/db simple-bot-1
+# конфиг монтируется: data/app_config_*.json не попадает в образ (.dockerignore)
+docker run -d --name python-container-for-simple-bot -v simple-bot-data:/app/db -v $(pwd)/data/app_config_prod.json:/app/data/app_config_prod.json:ro simple-bot-1
 
 ## Локальное тестирование в LAN без HTTPS
 

@@ -237,6 +237,15 @@ SCHEMA = (
         inviter_id INTEGER NOT NULL,
         created_at INTEGER NOT NULL
     )""",
+    # Friendships removed by a player: the pair stays hidden in every friendship source until the remover
+    # opens the removed friend's invite link (ref_), see docs/API.md 3.2.
+    """CREATE TABLE IF NOT EXISTS friend_removals (
+        remover_id INTEGER NOT NULL,
+        removed_id INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (remover_id, removed_id)
+    )""",
+    "CREATE INDEX IF NOT EXISTS friend_removals_removed ON friend_removals (removed_id)",
     """CREATE TABLE IF NOT EXISTS bot_activity (
         user_id INTEGER NOT NULL,
         day TEXT NOT NULL,
@@ -542,7 +551,66 @@ class ThrowsService:
                UNION SELECT user_id FROM game_share_joins WHERE sharer_id = ?""",
             (user_id, user_id, user_id, user_id, user_id, user_id),
         ).fetchall()
-        return sorted({row[0] for row in rows if row[0] is not None and row[0] != user_id})
+        removed = ThrowsService._removed_ids(conn, user_id)
+        return sorted({row[0] for row in rows if row[0] is not None and row[0] != user_id and row[0] not in removed})
+
+    @staticmethod
+    def _removed_ids(conn, user_id):
+        """Players in a removed friendship with user_id, whoever removed it."""
+        rows = conn.execute(
+            """SELECT removed_id FROM friend_removals WHERE remover_id = ?
+               UNION SELECT remover_id FROM friend_removals WHERE removed_id = ?""",
+            (user_id, user_id),
+        ).fetchall()
+        return {row[0] for row in rows}
+
+    @staticmethod
+    def _blocked(conn, user_id, other_id):
+        return conn.execute(
+            """SELECT 1 FROM friend_removals
+               WHERE (remover_id = ? AND removed_id = ?) OR (remover_id = ? AND removed_id = ?)""",
+            (user_id, other_id, other_id, user_id),
+        ).fetchone() is not None
+
+    def friendship_blocked(self, user_id, other_id):
+        """True when one of the players removed the other from friends and the removal is not lifted."""
+        with self._read() as conn:
+            return self._blocked(conn, user_id, other_id)
+
+    def remove_friend(self, user_id, friend_id):
+        """Removes the friendship for both players. Returns False when they are not friends.
+
+        The follower rows are deleted. Referral and shared-game rows stay (they keep the invite bonus
+        and the share limit counted once) and are hidden by friend_removals. A pending inviter between
+        the two is dropped, so the first bot start credits nothing for a removed friend.
+        """
+        if friend_id == user_id:
+            return False
+        with self._transaction() as conn:
+            if not self._table_exists(conn, "user_followers") or friend_id not in self._friend_ids(conn, user_id):
+                return False
+            conn.execute(
+                """DELETE FROM user_followers
+                   WHERE (user_id = ? AND user_to_follow_id = ?) OR (user_id = ? AND user_to_follow_id = ?)""",
+                (user_id, friend_id, friend_id, user_id),
+            )
+            conn.execute(
+                """DELETE FROM pending_referrals
+                   WHERE (invitee_id = ? AND inviter_id = ?) OR (invitee_id = ? AND inviter_id = ?)""",
+                (user_id, friend_id, friend_id, user_id),
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO friend_removals (remover_id, removed_id, created_at) VALUES (?, ?, ?)",
+                (user_id, friend_id, self.now()),
+            )
+        return True
+
+    def restore_removed_friend(self, remover_id, removed_id):
+        """Lifts the removal when the remover opens the removed friend's invite link. Returns True if lifted."""
+        with self._transaction() as conn:
+            cursor = conn.execute("DELETE FROM friend_removals WHERE remover_id = ? AND removed_id = ?",
+                                  (remover_id, removed_id))
+            return cursor.rowcount > 0
 
     def friend_ids(self, user_id):
         with self._read() as conn:
@@ -654,7 +722,7 @@ class ThrowsService:
         """Links a player who pressed Play on a shared game message with its sharer.
 
         Returns (sharer_id, new_friend): sharer_id is None when nothing was linked (unknown message,
-        own message, repeated press, limit reached). new_friend is False when they were friends before.
+        own message, repeated press, limit reached, removed friendship). new_friend is False when they were friends before.
         A player without a private chat with the bot also gets the sharer as a pending inviter.
         """
         if not inline_message_id or self.config.share_friends_limit <= 0:
@@ -666,6 +734,9 @@ class ThrowsService:
             if not row or row[0] == user_id:
                 return None, False
             sharer_id = row[0]
+            # A removed friendship comes back only through the invite link, not through a shared game.
+            if self._blocked(conn, user_id, sharer_id):
+                return None, False
             if conn.execute("SELECT 1 FROM game_share_joins WHERE inline_message_id = ? AND user_id = ?",
                             (message_id, user_id)).fetchone():
                 return None, False

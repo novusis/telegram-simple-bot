@@ -37,16 +37,40 @@ class Keyboards:
         self._claim_and_shop(builder, claim_amount, shop)
         return builder.as_markup()
 
-    def pager(self, action, page, pages, claim_amount=0):
-        """Page buttons (callback ``<action>|<page>``) plus the daily claim button when available."""
-        builder = InlineKeyboardBuilder()
+    def _pages_row(self, builder, action, page, pages):
         if pages > 1:
             builder.row(
                 InlineKeyboardButton(text=self.templator.get('page_prev'), callback_data=f'{action}|{max(0, page - 1)}'),
                 InlineKeyboardButton(text=self.templator.get('page_label', page + 1, pages), callback_data='noop'),
                 InlineKeyboardButton(text=self.templator.get('page_next'), callback_data=f'{action}|{min(pages - 1, page + 1)}'),
             )
+
+    def pager(self, action, page, pages, claim_amount=0, remove_friends=False):
+        """Page buttons (callback ``<action>|<page>``) plus the daily claim button when available.
+        remove_friends adds the button that opens the list for removing a friend."""
+        builder = InlineKeyboardBuilder()
+        self._pages_row(builder, action, page, pages)
+        if remove_friends:
+            builder.row(InlineKeyboardButton(text=self.templator.get('button_remove_friend'), callback_data='unfriend_list|0'))
         self._claim_and_shop(builder, claim_amount, False)
+        return builder.as_markup()
+
+    def remove_friend_list(self, friends, page, pages):
+        """friends: [(user_id, name)] of the page. A button asks to confirm removing that friend."""
+        builder = InlineKeyboardBuilder()
+        for friend_id, name in friends:
+            builder.row(InlineKeyboardButton(text=self.templator.get('remove_friend_item', name),
+                                             callback_data=f'unfriend|{friend_id}|{page}'))
+        self._pages_row(builder, 'unfriend_list', page, pages)
+        builder.row(InlineKeyboardButton(text=self.templator.get('button_back'), callback_data='friends|0'))
+        return builder.as_markup()
+
+    def remove_friend_confirm(self, friend_id, page):
+        builder = InlineKeyboardBuilder()
+        builder.row(
+            InlineKeyboardButton(text=self.templator.get('remove_friend_yes'), callback_data=f'unfriend_yes|{friend_id}'),
+            InlineKeyboardButton(text=self.templator.get('remove_friend_no'), callback_data=f'unfriend_list|{page}'),
+        )
         return builder.as_markup()
 
     def collect_bonus(self, coins):
