@@ -1079,6 +1079,51 @@ class RemoveFriendBotTest(unittest.TestCase):
         self.assertEqual(self.game.throws.friend_ids(self.boris.id), [self.anna.id])
 
 
+@unittest.skipUnless(HAS_AIOGRAM, "aiogram is not installed")
+class StaticFilesTest(unittest.TestCase):
+    """Unity WebGL files compressed at build time: rubber.framework.js.gz and the like."""
+
+    def test_precompressed_build_files(self):
+        import gzip
+        from aiohttp.test_utils import TestClient, TestServer
+        from web.web_server import WebServer
+
+        with tempfile.TemporaryDirectory() as root:
+            build = Path(root, "rubber", "Build")
+            build.mkdir(parents=True)
+            files = {"rubber.framework.js": b"var unityFramework = 1;", "rubber.wasm": b"\0asm\1\0\0\0",
+                     "rubber.data": b"DATA" * 100}
+            for name, body in files.items():
+                (build / (name + ".gz")).write_bytes(gzip.compress(body))
+            (build / "rubber.loader.js").write_bytes(b"createUnityInstance")
+            (build / "plain.br").write_bytes(b"brotli bytes")
+            server = WebServer(game=None, config={"enabled": True, "webroot": root})
+
+            async def run():
+                client = TestClient(TestServer(server.create_app()))
+                await client.start_server()
+                try:
+                    result = {}
+                    for name in [*files, "rubber.loader.js"]:
+                        path = f"/rubber/Build/{name}" + (".gz" if name in files else "")
+                        response = await client.get(path, headers={"Accept-Encoding": "gzip"})
+                        result[name] = (response.status, response.headers.get("Content-Encoding"),
+                                        response.headers.get("Content-Type"), await response.read())
+                    response = await client.get("/rubber/Build/plain.br", auto_decompress=False)
+                    result["plain.br"] = (response.headers.get("Content-Encoding"), response.headers.get("Content-Type"))
+                    return result
+                finally:
+                    await client.close()
+
+            result = asyncio.run(run())
+        self.assertEqual(result["rubber.framework.js"],
+                         (200, "gzip", "text/javascript", files["rubber.framework.js"]))
+        self.assertEqual(result["rubber.wasm"], (200, "gzip", "application/wasm", files["rubber.wasm"]))
+        self.assertEqual(result["rubber.data"], (200, "gzip", "application/octet-stream", files["rubber.data"]))
+        self.assertEqual(result["rubber.loader.js"], (200, None, "text/javascript", b"createUnityInstance"))
+        self.assertEqual(result["plain.br"], ("br", "application/octet-stream"))
+
+
 class GameApiRequireAttemptsTest(GameApiTest):
     throws_config = {"require_attempts": True, "products": {"throws_10": {"count": 10, "stars": 5, "enabled": False}}}
 

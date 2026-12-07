@@ -9,9 +9,24 @@ from web.certificates import CertificateManager
 from web.game_api import VERSION, GameApi
 
 MAX_API_REQUEST_SIZE = 16 * 1024
+WEB_SERVER_KEY = web.AppKey("web_server", object)
 
 
 mimetypes.add_type("application/wasm", ".wasm")
+
+# Unity WebGL builds compressed without the decompression fallback reference rubber.framework.js.gz,
+# rubber.wasm.gz and so on directly. The browser unpacks them only with Content-Encoding and the type of
+# the inner file. aiohttp 3.10+ serves a requested *.gz as application/gzip without Content-Encoding.
+PRECOMPRESSED_ENCODINGS = {".gz": "gzip", ".br": "br"}
+
+
+def precompressed_headers(file_path):
+    """Headers for a precompressed static file (name.ext.gz / name.ext.br), or None for other files."""
+    encoding = PRECOMPRESSED_ENCODINGS.get(file_path.suffix.lower())
+    if encoding is None:
+        return None
+    content_type = mimetypes.guess_type(file_path.stem)[0] or "application/octet-stream"
+    return {"Content-Encoding": encoding, "Content-Type": content_type}
 
 
 class WebServer:
@@ -39,7 +54,7 @@ class WebServer:
 
     def create_app(self):
         app = web.Application(client_max_size=MAX_API_REQUEST_SIZE)
-        app["web_server"] = self
+        app[WEB_SERVER_KEY] = self
         app.router.add_get("/api/health", self.handle_health)
         app.router.add_get("/api/me", self.handle_me)
         app.router.add_post("/api/v1/rpc", self.handle_rpc)
@@ -135,7 +150,7 @@ class WebServer:
         if not file_path:
             raise web.HTTPNotFound()
 
-        return web.FileResponse(file_path)
+        return web.FileResponse(file_path, headers=precompressed_headers(file_path))
 
     def _site_for_request(self, request):
         host = self._normalize_host(request.headers.get("Host", ""))
