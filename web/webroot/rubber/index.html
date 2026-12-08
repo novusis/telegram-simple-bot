@@ -24,10 +24,10 @@
 
         #unity-container {
             position: fixed;
-            inset: 0;
-            width: 100vw;
-            height: 100vh;
-            height: 100dvh;
+            top: var(--tg-inset-top, 0px);
+            right: var(--tg-inset-right, 0px);
+            bottom: var(--tg-inset-bottom, 0px);
+            left: var(--tg-inset-left, 0px);
             background: #231f20;
         }
 
@@ -143,6 +143,11 @@
             }
 
             if (typeof TelegramGameProxy.onEvent === "function") {
+                TELEGRAM_EVENTS.forEach(function (eventType) {
+                    TelegramGameProxy.onEvent(eventType, function (type, eventData) {
+                        onTelegramEvent(eventType, eventData);
+                    });
+                });
                 TelegramGameProxy.onEvent("eventType", (eventType, eventData) => {
                     console_log("Event received: " + eventType + ", Data: " + JSON.stringify(eventData));
                 });
@@ -154,12 +159,123 @@
         }
     };
 
+    // Telegram fullscreen. The game page gets the same webview bridge as Mini Apps, so the Mini App
+    // events (Bot API 7.7 / 8.0) are sent straight through it. Clients that do not support them ignore the events.
+    const isIframe = window.parent != null && window.parent !== window;
+    const telegramInsets = { safe: null, content: null };
+    const TELEGRAM_EVENTS = ["fullscreen_changed", "fullscreen_failed", "safe_area_changed", "content_safe_area_changed"];
+    let telegramFullscreen = false;
+
+    function hasTelegramBridge() {
+        return typeof window.TelegramWebviewProxy !== "undefined" ||
+            (window.external && "notify" in window.external) ||
+            isIframe;
+    }
+
+    function postTelegramEvent(eventType, eventData) {
+        const data = eventData || {};
+        try {
+            if (typeof window.TelegramWebviewProxy !== "undefined") {
+                window.TelegramWebviewProxy.postEvent(eventType, JSON.stringify(data));
+            } else if (window.external && "notify" in window.external) {
+                window.external.notify(JSON.stringify({ eventType: eventType, eventData: data }));
+            } else if (isIframe) {
+                window.parent.postMessage(JSON.stringify({ eventType: eventType, eventData: data }), "*");
+            } else {
+                return false;
+            }
+            return true;
+        } catch (e) {
+            console_log("Telegram postEvent " + eventType + " failed: " + e);
+            return false;
+        }
+    }
+
+    function applyTelegramInsets() {
+        const safe = telegramFullscreen && telegramInsets.safe || {};
+        const content = telegramFullscreen && telegramInsets.content || {};
+        const style = document.documentElement.style;
+        ["top", "right", "bottom", "left"].forEach(function (side) {
+            const value = (Number(safe[side]) || 0) + (Number(content[side]) || 0);
+            style.setProperty("--tg-inset-" + side, value + "px");
+        });
+        resizeCanvasToViewport(document.querySelector("#unity-canvas"));
+    }
+
+    function onTelegramEvent(eventType, eventData) {
+        const data = eventData || {};
+        switch (eventType) {
+            case "fullscreen_changed":
+                telegramFullscreen = !!data.is_fullscreen;
+                if (telegramFullscreen) {
+                    postTelegramEvent("web_app_request_safe_area");
+                    postTelegramEvent("web_app_request_content_safe_area");
+                }
+                applyTelegramInsets();
+                break;
+            case "fullscreen_failed":
+                console_log("Telegram fullscreen failed: " + data.error);
+                // ALREADY_FULLSCREEN: the client is already in fullscreen mode.
+                if (data.error === "ALREADY_FULLSCREEN") {
+                    onTelegramEvent("fullscreen_changed", { is_fullscreen: true });
+                }
+                break;
+            case "safe_area_changed":
+                telegramInsets.safe = data;
+                applyTelegramInsets();
+                break;
+            case "content_safe_area_changed":
+                telegramInsets.content = data;
+                applyTelegramInsets();
+                break;
+        }
+    }
+
+    function listenTelegramEvents() {
+        // Mobile clients deliver events to Telegram.WebView.receiveEvent (Mini Apps) or to
+        // TelegramGameProxy.receiveEvent (games.js, subscribed in telegramScript.onload); Telegram Web posts a message.
+        window.Telegram = window.Telegram || {};
+        const webView = window.Telegram.WebView = window.Telegram.WebView || {};
+        const previous = webView.receiveEvent;
+        webView.receiveEvent = function (eventType, eventData) {
+            onTelegramEvent(eventType, eventData);
+            if (typeof previous === "function") {
+                previous.apply(this, arguments);
+            }
+        };
+        window.addEventListener("message", function (event) {
+            let message = event.data;
+            if (typeof message === "string") {
+                try { message = JSON.parse(message); } catch (e) { return; }
+            }
+            if (message && typeof message.eventType === "string") {
+                onTelegramEvent(message.eventType, message.eventData);
+            }
+        });
+    }
+
+    function requestTelegramFullscreen() {
+        postTelegramEvent("web_app_expand");
+        postTelegramEvent("web_app_setup_swipe_behavior", { allow_vertical_swipe: false });
+        postTelegramEvent("web_app_request_fullscreen");
+    }
+
     function requestBrowserFullscreen() {
         if (fullscreenRequested || document.fullscreenElement) {
             return;
         }
 
         fullscreenRequested = true;
+
+        if (hasTelegramBridge() && !isIframe) {
+            // Inside the Telegram app the browser Fullscreen API is not available; repeat the Telegram request
+            // after the first tap for clients that only allow it after a user gesture.
+            if (!telegramFullscreen) {
+                requestTelegramFullscreen();
+            }
+            return;
+        }
+
         const target = document.documentElement;
 
         if (target.requestFullscreen) {
@@ -170,9 +286,13 @@
     }
 
     function resizeCanvasToViewport(canvas) {
-        canvas.style.width = window.innerWidth + "px";
-        canvas.style.height = window.innerHeight + "px";
+        const container = document.querySelector("#unity-container");
+        canvas.style.width = container.clientWidth + "px";
+        canvas.style.height = container.clientHeight + "px";
     }
+
+    listenTelegramEvents();
+    requestTelegramFullscreen();
 
     window.addEventListener("load", () => {
         const canvas = document.querySelector("#unity-canvas");
