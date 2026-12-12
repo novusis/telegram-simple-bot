@@ -45,33 +45,57 @@ class Keyboards:
                 InlineKeyboardButton(text=self.templator.get('page_next'), callback_data=f'{action}|{min(pages - 1, page + 1)}'),
             )
 
-    def pager(self, action, page, pages, claim_amount=0, remove_friends=False):
+    def pager(self, action, page, pages, claim_amount=0, friend_actions=None):
         """Page buttons (callback ``<action>|<page>``) plus the daily claim button when available.
-        remove_friends adds the button that opens the list for removing a friend."""
+        friend_actions: (can_remove, has_removed) adds the row "Add a friend / Not friends / Remove"
+        under the friends list; "Not friends" only when the player removed someone, "Remove" only with friends."""
         builder = InlineKeyboardBuilder()
         self._pages_row(builder, action, page, pages)
-        if remove_friends:
-            builder.row(InlineKeyboardButton(text=self.templator.get('button_remove_friend'), callback_data='unfriend_list|0'))
+        if friend_actions is not None:
+            self._friend_actions_row(builder, *friend_actions)
         self._claim_and_shop(builder, claim_amount, False)
         return builder.as_markup()
 
-    def remove_friend_list(self, friends, page, pages):
-        """friends: [(user_id, name)] of the page. A button asks to confirm removing that friend."""
+    def _friend_actions_row(self, builder, can_remove, has_removed):
+        row = [InlineKeyboardButton(text=self.templator.get('button_add_friend'), callback_data='friend_add')]
+        if has_removed:
+            row.append(InlineKeyboardButton(text=self.templator.get('button_not_friends'), callback_data='nofriends_list|0'))
+        if can_remove:
+            row.append(InlineKeyboardButton(text=self.templator.get('button_remove_friend'), callback_data='unfriend_list|0'))
+        builder.row(*row)
+
+    def user_list(self, items, item_action, list_action, page, pages, back='friends|0'):
+        """One list component for the friends screens: a button per player (callback
+        ``<item_action>|<user_id>|<page>``), page buttons (``<list_action>|<page>``) and Back.
+        items: [(user_id, button text)] of the page."""
         builder = InlineKeyboardBuilder()
-        for friend_id, name in friends:
-            builder.row(InlineKeyboardButton(text=self.templator.get('remove_friend_item', name),
-                                             callback_data=f'unfriend|{friend_id}|{page}'))
-        self._pages_row(builder, 'unfriend_list', page, pages)
-        builder.row(InlineKeyboardButton(text=self.templator.get('button_back'), callback_data='friends|0'))
+        for user_id, text in items:
+            builder.row(InlineKeyboardButton(text=text, callback_data=f'{item_action}|{user_id}|{page}'))
+        self._pages_row(builder, list_action, page, pages)
+        builder.row(InlineKeyboardButton(text=self.templator.get('button_back'), callback_data=back))
+        return builder.as_markup()
+
+    def confirm(self, yes_text, yes_data, no_text, no_data):
+        """Confirmation row of a list item: yes runs the action, no returns to the list."""
+        builder = InlineKeyboardBuilder()
+        builder.row(
+            InlineKeyboardButton(text=yes_text, callback_data=yes_data),
+            InlineKeyboardButton(text=no_text, callback_data=no_data),
+        )
         return builder.as_markup()
 
     def remove_friend_confirm(self, friend_id, page):
-        builder = InlineKeyboardBuilder()
-        builder.row(
-            InlineKeyboardButton(text=self.templator.get('remove_friend_yes'), callback_data=f'unfriend_yes|{friend_id}'),
-            InlineKeyboardButton(text=self.templator.get('remove_friend_no'), callback_data=f'unfriend_list|{page}'),
-        )
-        return builder.as_markup()
+        return self.confirm(self.templator.get('remove_friend_yes'), f'unfriend_yes|{friend_id}',
+                            self.templator.get('remove_friend_no'), f'unfriend_list|{page}')
+
+    def return_friend_confirm(self, friend_id, page):
+        return self.confirm(self.templator.get('return_friend_yes'), f'nofriend_yes|{friend_id}',
+                            self.templator.get('remove_friend_no'), f'nofriends_list|{page}')
+
+    def friend_request(self, requester_id):
+        """Accept / Decline in the message "<name> wants to be friends again" sent to the remover."""
+        return self.confirm(self.templator.get('friend_request_accept'), f'friend_req_yes|{requester_id}',
+                            self.templator.get('friend_request_decline'), f'friend_req_no|{requester_id}')
 
     def collect_bonus(self, coins):
         builder = InlineKeyboardBuilder()

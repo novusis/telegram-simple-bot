@@ -296,8 +296,8 @@
     "ru": "У вас пока нет рекорда"
   },
   "button_remove_friend": {
-    "en": "❌ Remove a friend",
-    "ru": "❌ Удалить друга"
+    "en": "❌ Remove",
+    "ru": "❌ Удалить"
   },
   "button_back": {
     "en": "◀️ Back",
@@ -312,8 +312,8 @@
     "ru": "❌ {0}"
   },
   "remove_friend_confirm": {
-    "en": "Remove <b>{0}</b> from friends?\nThe friendship disappears for both of you. Only the invite link of <b>{0}</b> brings it back: open it if you change your mind.",
-    "ru": "Удалить <b>{0}</b> из друзей?\nДружба пропадёт у вас обоих. Вернуть её можно только по ссылке-приглашению <b>{0}</b>: откройте её, если передумаете."
+    "en": "Remove <b>{0}</b> from friends?\nThe friendship disappears for both of you. You can bring it back in «🚫 Not friends».",
+    "ru": "Удалить <b>{0}</b> из друзей?\nДружба пропадёт у вас обоих. Вернуть её можно в разделе «🚫 Не друзья»."
   },
   "remove_friend_yes": {
     "en": "Yes, remove",
@@ -338,5 +338,85 @@
   "friend_restored": {
     "en": "🤝 You opened the invite of <b>{0}</b>: you are friends again.",
     "ru": "🤝 Вы открыли приглашение <b>{0}</b>: вы снова друзья."
+  },
+  "button_add_friend": {
+    "en": "➕ Add",
+    "ru": "➕ Добавить"
+  },
+  "button_not_friends": {
+    "en": "🚫 Not friends",
+    "ru": "🚫 Не друзья"
+  },
+  "not_friends_choose": {
+    "en": "Players you removed from friends. Tap a player to make friends again.\n📩 asks to be friends again, 🚫 request declined.",
+    "ru": "Игроки, которых вы удалили из друзей. Нажмите на игрока, чтобы снова подружиться.\n📩 просит снова дружить, 🚫 запрос отклонён."
+  },
+  "not_friend_item": {
+    "en": "👤 {0}",
+    "ru": "👤 {0}"
+  },
+  "not_friend_item_request": {
+    "en": "📩 {0}",
+    "ru": "📩 {0}"
+  },
+  "not_friend_item_declined": {
+    "en": "🚫 {0}",
+    "ru": "🚫 {0}"
+  },
+  "return_friend_confirm": {
+    "en": "Make friends with <b>{0}</b> again?",
+    "ru": "Снова подружиться с <b>{0}</b>?"
+  },
+  "return_friend_confirm_declined": {
+    "en": "You declined the request of <b>{0}</b>. Make friends again?",
+    "ru": "Вы отклонили запрос <b>{0}</b>. Снова подружиться?"
+  },
+  "return_friend_yes": {
+    "en": "Yes, make friends",
+    "ru": "Да, подружиться"
+  },
+  "friend_returned": {
+    "en": "🤝 <b>{0}</b> is your friend again.",
+    "ru": "🤝 <b>{0}</b> снова у вас в друзьях."
+  },
+  "friend_returned_notice": {
+    "en": "🤝 <b>{0}</b> added you to friends again.",
+    "ru": "🤝 <b>{0}</b> снова добавил(а) вас в друзья."
+  },
+  "friend_request": {
+    "en": "🤝 <b>{0}</b> wants to be friends again.",
+    "ru": "🤝 <b>{0}</b> хочет снова дружить."
+  },
+  "friend_request_accept": {
+    "en": "✅ Accept",
+    "ru": "✅ Принять"
+  },
+  "friend_request_decline": {
+    "en": "✖️ Decline",
+    "ru": "✖️ Отклонить"
+  },
+  "friend_request_sent": {
+    "en": "📩 <b>{0}</b> removed you from friends earlier. We asked <b>{0}</b> to be friends again: you will get a message if the request is accepted.",
+    "ru": "📩 <b>{0}</b> ранее удалил(а) вас из друзей. Мы спросили, хочет ли <b>{0}</b> снова дружить: если запрос примут, придёт сообщение."
+  },
+  "friend_request_accepted": {
+    "en": "🤝 You are friends with <b>{0}</b> again.",
+    "ru": "🤝 Вы снова друзья с <b>{0}</b>."
+  },
+  "friend_request_accepted_notice": {
+    "en": "🤝 <b>{0}</b> accepted your request: you are friends again.",
+    "ru": "🤝 <b>{0}</b> принял(а) ваш запрос: вы снова друзья."
+  },
+  "friend_request_declined": {
+    "en": "Request of <b>{0}</b> declined. New requests from <b>{0}</b> won't come. You can make friends again in «🚫 Not friends».",
+    "ru": "Запрос <b>{0}</b> отклонён. Новые запросы от <b>{0}</b> приходить не будут. Снова подружиться можно в разделе «🚫 Не друзья»."
+  },
+  "friend_request_stale": {
+    "en": "The request of <b>{0}</b> is no longer active.",
+    "ru": "Запрос <b>{0}</b> уже неактуален."
+  },
+  "friend_add_removed_by_you": {
+    "en": "You removed <b>{0}</b> from friends. To make friends again, open «🚫 Not friends» under the friends list.",
+    "ru": "Вы удалили <b>{0}</b> из друзей. Чтобы снова подружиться, откройте «🚫 Не друзья» под списком друзей."
   }
 }

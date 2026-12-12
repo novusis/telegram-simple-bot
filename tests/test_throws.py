@@ -359,6 +359,51 @@ class RemoveFriendTest(ServiceCase):
         follow(self.db, 1, 2)
         self.assertEqual(self.service.friend_ids(2), [1])
 
+    def test_friend_request_accept_and_decline(self):
+        follow(self.db, 1, 2)
+        follow(self.db, 1, 3)
+        self.assertTrue(self.service.remove_friend(1, 2))
+        self.assertTrue(self.service.remove_friend(1, 3))
+        self.assertTrue(self.service.friendship_blocked_by(1, 2))
+        self.assertFalse(self.service.friendship_blocked_by(2, 1))
+        self.assertIsNone(self.service.request_friendship(1, 2))  # the remover does not send requests
+        self.assertEqual(self.service.request_friendship(2, 1), "requested")
+        self.assertEqual(self.service.request_friendship(2, 1), "pending")
+        self.assertEqual(dict(self.service.removed_friends(1)), {2: "request", 3: "removed"})
+        self.assertFalse(self.service.accept_friend_request(1, 3))  # no request from 3
+        self.assertTrue(self.service.accept_friend_request(1, 2))
+        self.assertFalse(self.service.friendship_blocked(1, 2))
+        self.assertFalse(self.service.accept_friend_request(1, 2))  # answered already
+
+        self.assertEqual(self.service.request_friendship(3, 1), "requested")
+        self.assertTrue(self.service.decline_friend_request(1, 3))
+        self.assertFalse(self.service.decline_friend_request(1, 3))
+        self.assertEqual(self.service.request_friendship(3, 1), "declined")
+        self.assertFalse(self.service.accept_friend_request(1, 3))  # a stale Accept after Decline
+        self.assertEqual(self.service.removed_friends(1), [(3, "declined")])
+        # Only the remover lifts a declined request, and only in "Not friends", not by the invite link.
+        self.assertFalse(self.service.restore_removed_friend(3, 1, include_declined=True))
+        self.assertFalse(self.service.restore_removed_friend(1, 3))
+        self.assertTrue(self.service.restore_removed_friend(1, 3, include_declined=True))
+        self.assertEqual(self.service.removed_friends(1), [])
+
+    def test_cancelled_request_can_be_sent_again(self):
+        follow(self.db, 1, 2)
+        self.assertTrue(self.service.remove_friend(1, 2))
+        self.assertEqual(self.service.request_friendship(2, 1), "requested")
+        self.service.cancel_friend_request(1, 2)
+        self.assertEqual(self.service.request_friendship(2, 1), "requested")
+
+    def test_old_removals_table_gets_request_columns(self):
+        with sqlite3.connect(self.db) as conn:
+            conn.execute("DROP TABLE friend_removals")
+            conn.execute("""CREATE TABLE friend_removals (remover_id INTEGER NOT NULL, removed_id INTEGER NOT NULL,
+                            created_at INTEGER NOT NULL, PRIMARY KEY (remover_id, removed_id))""")
+            conn.execute("INSERT INTO friend_removals VALUES (1, 2, 5)")
+        self.service.init_tables()
+        self.assertEqual(self.service.removed_friends(1), [(2, "removed")])
+        self.assertEqual(self.service.request_friendship(2, 1), "requested")
+
     def test_pending_inviter_dropped(self):
         self.service.record_share("msg", 1)
         self.service.join_share("msg", 2, False)
@@ -1073,17 +1118,15 @@ class RemoveFriendBotTest(unittest.TestCase):
     def test_only_remover_restores_by_invite_link(self):
         from routers import commands
         self.press(f"unfriend_yes|{self.boris.id}")
-        anna_code = self.game.throws.referral_code(self.anna.id)
         boris_code = self.game.throws.referral_code(self.boris.id)
 
-        # The removed friend opens the remover's link, sends /add_follower or shares a game: no friendship.
-        asyncio.run(commands.apply_invite(222, self.boris, anna_code, False))
-        self.assertEqual(self.telegram.sent[-1][1], self.text("friend_add_blocked", "Anna"))
-        asyncio.run(commands.add_follower(222, self.boris, self.anna.id))
+        # Shares and /add_follower of the remover do not restore the friendship.
         self.game.throws.record_share("msg", self.anna.id)
         sent = len(self.telegram.sent)
         asyncio.run(self.bot_main.join_shared_game(self.boris, "msg"))
         self.assertEqual(len(self.telegram.sent), sent)  # no "now your friend" notice
+        asyncio.run(commands.add_follower(111, self.anna, self.boris.id))
+        self.assertEqual(self.telegram.sent[-1][1], self.text("friend_add_removed_by_you", "Boris"))
         self.assertEqual(self.game.throws.friend_ids(self.anna.id), [self.clara.id])
 
         # The remover opens the removed friend's link: friends again.
@@ -1091,6 +1134,111 @@ class RemoveFriendBotTest(unittest.TestCase):
         self.assertIn((111, self.text("friend_restored", "Boris"), None), self.telegram.sent)
         self.assertEqual(self.game.throws.friend_ids(self.anna.id), [self.boris.id, self.clara.id])
         self.assertEqual(self.game.throws.friend_ids(self.boris.id), [self.anna.id])
+
+    def request_from_boris(self):
+        """Anna removed Boris, Boris opens Anna's invite link (QR or link)."""
+        from routers import commands
+        anna_code = self.game.throws.referral_code(self.anna.id)
+        asyncio.run(commands.apply_invite(222, self.boris, anna_code, False))
+
+    def test_invite_of_remover_sends_request_accept(self):
+        self.press(f"unfriend_yes|{self.boris.id}")
+        self.request_from_boris()
+        self.assertEqual(self.telegram.sent[-2][:2], (111, self.text("friend_request", "Boris")))
+        self.assertEqual(callback_data(self.telegram.sent[-2][2]),
+                         [f"friend_req_yes|{self.boris.id}", f"friend_req_no|{self.boris.id}"])
+        self.assertEqual(self.telegram.sent[-1], (222, self.text("friend_request_sent", "Anna"), None))
+        # A repeated link does not send the request again.
+        sent = len(self.telegram.sent)
+        self.request_from_boris()
+        self.assertEqual(self.telegram.sent[sent:], [(222, self.text("friend_request_sent", "Anna"), None)])
+        # The request is visible in "Not friends".
+        _, _, text, markup = self.press("nofriends_list|0")
+        self.assertEqual(markup.inline_keyboard[0][0].text, self.text("not_friend_item_request", "Boris"))
+
+        _, _, text, markup = self.press(f"friend_req_yes|{self.boris.id}")
+        self.assertEqual((text, markup), (self.text("friend_request_accepted", "Boris"), None))
+        self.assertIn((222, self.text("friend_request_accepted_notice", "Anna"), None), self.telegram.sent)
+        self.assertEqual(self.game.throws.friend_ids(self.boris.id), [self.anna.id])
+        _, _, text, _ = self.press(f"friend_req_no|{self.boris.id}")  # a stale button
+        self.assertEqual(text, self.text("friend_request_stale", "Boris"))
+        self.assertEqual(self.game.throws.friend_ids(self.boris.id), [self.anna.id])
+
+    def test_declined_request_is_remembered_until_not_friends(self):
+        self.press(f"unfriend_yes|{self.boris.id}")
+        self.request_from_boris()
+        _, _, text, _ = self.press(f"friend_req_no|{self.boris.id}")
+        self.assertEqual(text, self.text("friend_request_declined", "Boris"))
+        sent = len(self.telegram.sent)
+        self.request_from_boris()
+        self.assertEqual(self.telegram.sent[sent:], [(222, self.text("friend_add_blocked", "Anna"), None)])
+
+        # The remover opening the declined player's link does not lift the decline: it points to "Not friends".
+        from routers import commands
+        sent = len(self.telegram.sent)
+        asyncio.run(commands.apply_invite(111, self.anna, self.game.throws.referral_code(self.boris.id), False))
+        self.assertEqual(self.telegram.sent[sent:], [(111, self.text("friend_add_removed_by_you", "Boris"), None)])
+        self.assertEqual(self.game.throws.removed_friends(self.anna.id), [(self.boris.id, "declined")])
+
+        _, _, text, markup = self.press("nofriends_list|0")
+        self.assertEqual(text, self.text("not_friends_choose"))
+        self.assertEqual(markup.inline_keyboard[0][0].text, self.text("not_friend_item_declined", "Boris"))
+        self.assertEqual(callback_data(markup), [f"nofriend|{self.boris.id}|0", "friends|0"])
+        _, _, text, markup = self.press(f"nofriend|{self.boris.id}|0")
+        self.assertEqual(text, self.text("return_friend_confirm_declined", "Boris"))
+        self.assertEqual(callback_data(markup), [f"nofriend_yes|{self.boris.id}", "nofriends_list|0"])
+        _, _, text, markup = self.press(f"nofriend_yes|{self.boris.id}")
+        self.assertTrue(text.startswith(self.text("friend_returned", "Boris")))
+        self.assertIn((222, self.text("friend_returned_notice", "Anna"), None), self.telegram.sent)
+        self.assertEqual(self.game.throws.friend_ids(self.boris.id), [self.anna.id])
+        # Nobody is removed any more: no "Not friends" button.
+        self.assertNotIn("nofriends_list|0", callback_data(markup))
+
+    def test_request_needs_remover_chat(self):
+        self.press(f"unfriend_yes|{self.boris.id}")
+        self.anna.chat_id = 0
+        self.game.users.set(self.anna)
+        self.request_from_boris()
+        self.assertEqual(self.telegram.sent[-1], (222, self.text("friend_add_blocked", "Anna"), None))
+        self.assertEqual(self.game.throws.removed_friends(self.anna.id), [(self.boris.id, "removed")])
+
+    def test_friends_actions_row(self):
+        _, _, _, markup = self.press("friends|0")
+        row = [button.callback_data for button in markup.inline_keyboard[0]]
+        self.assertEqual(row, ["friend_add", "unfriend_list|0"])
+        self.assertEqual([button.text for button in markup.inline_keyboard[0]],
+                         [self.text("button_add_friend"), self.text("button_remove_friend")])
+        self.press(f"unfriend_yes|{self.boris.id}")
+        _, _, _, markup = self.press("friends|0")
+        self.assertEqual([button.callback_data for button in markup.inline_keyboard[0]],
+                         ["friend_add", "nofriends_list|0", "unfriend_list|0"])
+        self.press(f"unfriend_yes|{self.clara.id}")
+        # Without friends: Add and Not friends only.
+        _, _, text, markup = self.press("friends|0")
+        self.assertTrue(text.startswith(self.text("no_followers")))
+        self.assertEqual([button.callback_data for button in markup.inline_keyboard[0]], ["friend_add", "nofriends_list|0"])
+        # Add a friend sends the invite link.
+        from routers import callbacks
+        asyncio.run(callbacks.callback_message(FakeCallback(111, "friend_add")))
+        self.assertEqual(self.telegram.sent[-1][0], 111)
+        self.assertIn("ref_", self.telegram.sent[-1][1])
+
+    def test_lists_page_by_20(self):
+        for i in range(25):
+            other = self.game.register_user(1000 + i, f"u{i}", f"U{i}", 1000 + i)
+            self.game.add_user_to_followers(self.anna, other)
+        _, _, _, markup = self.press("unfriend_list|0")
+        data = callback_data(markup)
+        self.assertEqual(len([d for d in data if d.startswith("unfriend|")]), 20)
+        self.assertEqual(data[-4:], ["unfriend_list|0", "noop", "unfriend_list|1", "friends|0"])
+        _, _, _, markup = self.press("unfriend_list|1")
+        self.assertEqual(len([d for d in callback_data(markup) if d.startswith("unfriend|")]), 7)
+        for friend_id in self.game.throws.friend_ids(self.anna.id):
+            self.game.throws.remove_friend(self.anna.id, friend_id)
+        _, _, _, markup = self.press("nofriends_list|1")
+        data = callback_data(markup)
+        self.assertEqual(len([d for d in data if d.startswith("nofriend|")]), 7)
+        self.assertEqual(data[-4:], ["nofriends_list|0", "noop", "nofriends_list|1", "friends|0"])
 
 
 @unittest.skipUnless(HAS_AIOGRAM, "aiogram is not installed")

@@ -306,6 +306,13 @@
         window.addEventListener("pointerdown", requestBrowserFullscreen, { once: true });
         window.addEventListener("touchstart", requestBrowserFullscreen, { once: true, passive: true });
 
+        window.rubberHideLoader = () => {
+            const loading = document.getElementById("loading-screen");
+            if (loading)
+                loading.remove();
+            window.rubberHideLoader = null;
+        };
+
         const script = document.createElement("script");
         script.src = loaderUrl;
         script.onload = () => {
@@ -316,7 +323,7 @@
                 streamingAssetsUrl: "StreamingAssets",
                 companyName: "DefaultCompany",
                 productName: "Rubber",
-                productVersion: "0.2.9",
+                productVersion: "0.2.10",
                 matchWebGLToCanvasSize: true,
             }, (progress) => {
                 const progressPercent = Math.floor(progress * 100);
@@ -324,8 +331,17 @@
                 document.getElementById("loading-bar-fill").style.width = progressPercent + "%";
             }).then(() => {
                 console_log("load unity player complete!");
-                document.getElementById("loading-screen").remove();
                 resizeCanvasToViewport(canvas);
+                // The scene's first frame can take a while (pools, LOD atlas); the page loader stays at 100%
+                // until the game calls RubberHideHtmlLoader from its own loading screen. The timeout covers
+                // a build without that call.
+                const text = document.getElementById("loading-text");
+                const fill = document.getElementById("loading-bar-fill");
+                if (text)
+                    text.textContent = "100%";
+                if (fill)
+                    fill.style.width = "100%";
+                setTimeout(() => window.rubberHideLoader && window.rubberHideLoader(), 20000);
             }).catch((err) => {
                 console.error(err);
                 console_log("Unity load error: " + err);

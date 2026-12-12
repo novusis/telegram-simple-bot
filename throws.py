@@ -238,11 +238,15 @@ SCHEMA = (
         created_at INTEGER NOT NULL
     )""",
     # Friendships removed by a player: the pair stays hidden in every friendship source until the remover
-    # opens the removed friend's invite link (ref_), see docs/API.md 3.2.
+    # brings it back ("Not friends" list, the removed friend's invite link or an accepted request), see docs/API.md 3.2.
+    # requested_at: the removed player asked to be friends again and the remover has not answered (0 = no request).
+    # declined: the remover declined a request; new requests are not sent until the remover lifts the removal.
     """CREATE TABLE IF NOT EXISTS friend_removals (
         remover_id INTEGER NOT NULL,
         removed_id INTEGER NOT NULL,
         created_at INTEGER NOT NULL,
+        requested_at INTEGER NOT NULL DEFAULT 0,
+        declined INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (remover_id, removed_id)
     )""",
     "CREATE INDEX IF NOT EXISTS friend_removals_removed ON friend_removals (removed_id)",
@@ -302,6 +306,11 @@ class ThrowsService:
             columns = {row[1] for row in conn.execute("PRAGMA table_info(throw_wallets)").fetchall()}
             if "restore_notify" not in columns:
                 conn.execute("ALTER TABLE throw_wallets ADD COLUMN restore_notify INTEGER NOT NULL DEFAULT 0")
+            # Databases created before friend requests have no requested_at and declined columns.
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(friend_removals)").fetchall()}
+            for column in ("requested_at", "declined"):
+                if column not in columns:
+                    conn.execute(f"ALTER TABLE friend_removals ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0")
 
     # ------------------------------------------------------------------ wallet
 
@@ -577,6 +586,12 @@ class ThrowsService:
         with self._read() as conn:
             return self._blocked(conn, user_id, other_id)
 
+    def friendship_blocked_by(self, remover_id, removed_id):
+        """True when remover_id removed removed_id from friends and the removal is not lifted."""
+        with self._read() as conn:
+            return conn.execute("SELECT 1 FROM friend_removals WHERE remover_id = ? AND removed_id = ?",
+                                (remover_id, removed_id)).fetchone() is not None
+
     def remove_friend(self, user_id, friend_id):
         """Removes the friendship for both players. Returns False when they are not friends.
 
@@ -605,11 +620,74 @@ class ThrowsService:
             )
         return True
 
-    def restore_removed_friend(self, remover_id, removed_id):
-        """Lifts the removal when the remover opens the removed friend's invite link. Returns True if lifted."""
+    def restore_removed_friend(self, remover_id, removed_id, include_declined=False):
+        """Lifts the removal by the remover. Returns True if lifted.
+
+        The removed friend's invite link lifts it only when no request was declined; a declined request
+        is lifted only in the "Not friends" list (include_declined=True)."""
         with self._transaction() as conn:
-            cursor = conn.execute("DELETE FROM friend_removals WHERE remover_id = ? AND removed_id = ?",
-                                  (remover_id, removed_id))
+            cursor = conn.execute(
+                "DELETE FROM friend_removals WHERE remover_id = ? AND removed_id = ? AND (declined = 0 OR ?)",
+                (remover_id, removed_id, 1 if include_declined else 0))
+            return cursor.rowcount > 0
+
+    def removed_friends(self, remover_id):
+        """[(removed_id, state)] removed by the player, newest first. state: "request" (waiting for an
+        answer), "declined" or "removed"."""
+        with self._read() as conn:
+            rows = conn.execute(
+                """SELECT removed_id, requested_at, declined FROM friend_removals
+                   WHERE remover_id = ? ORDER BY created_at DESC, removed_id""",
+                (remover_id,),
+            ).fetchall()
+        return [(row[0], "declined" if row[2] else "request" if row[1] else "removed") for row in rows]
+
+    def request_friendship(self, requester_id, remover_id):
+        """The removed player asks the remover to be friends again.
+
+        Returns "requested" (new request: notify the remover), "pending" (already asked, no answer yet),
+        "declined" (the remover declined, nothing is sent) or None (the remover did not remove the requester).
+        """
+        with self._transaction() as conn:
+            row = conn.execute(
+                "SELECT requested_at, declined FROM friend_removals WHERE remover_id = ? AND removed_id = ?",
+                (remover_id, requester_id),
+            ).fetchone()
+            if row is None:
+                return None
+            if row[1]:
+                return "declined"
+            if row[0]:
+                return "pending"
+            conn.execute("UPDATE friend_removals SET requested_at = ? WHERE remover_id = ? AND removed_id = ?",
+                         (self.now(), remover_id, requester_id))
+            return "requested"
+
+    def cancel_friend_request(self, remover_id, requester_id):
+        """Forgets an unanswered request, e.g. when the message to the remover was not delivered."""
+        with self._transaction() as conn:
+            conn.execute("""UPDATE friend_removals SET requested_at = 0
+                            WHERE remover_id = ? AND removed_id = ? AND declined = 0""", (remover_id, requester_id))
+
+    def accept_friend_request(self, remover_id, requester_id):
+        """Accept in the request message: lifts the removal. Returns False when there is no open request."""
+        with self._transaction() as conn:
+            cursor = conn.execute(
+                """DELETE FROM friend_removals
+                   WHERE remover_id = ? AND removed_id = ? AND requested_at > 0 AND declined = 0""",
+                (remover_id, requester_id),
+            )
+            return cursor.rowcount > 0
+
+    def decline_friend_request(self, remover_id, requester_id):
+        """Decline in the request message: the removal stays and later requests are not sent.
+        Only the remover lifts it, in the "Not friends" list. Returns False when there is no open request."""
+        with self._transaction() as conn:
+            cursor = conn.execute(
+                """UPDATE friend_removals SET declined = 1, requested_at = 0
+                   WHERE remover_id = ? AND removed_id = ? AND requested_at > 0 AND declined = 0""",
+                (remover_id, requester_id),
+            )
             return cursor.rowcount > 0
 
     def friend_ids(self, user_id):

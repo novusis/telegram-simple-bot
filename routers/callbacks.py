@@ -128,17 +128,38 @@ async def callback_message(callback: types.CallbackQuery):
         await bot_main.edit_view(callback, make_view, page)
         return
 
-    if action in ("unfriend_list", "unfriend", "unfriend_yes"):
+    if action == "friend_add":
+        # "Add a friend" under the friends list: the invite link and the share button in a new message.
+        await callback.answer()
+        await bot_main.show_invite(chat_id, user)
+        return
+
+    # The button lists of the friends screens share one flow: <list>|<page> shows a page,
+    # <item>|<user_id>|<page> asks to confirm, <item>_yes|<user_id> runs the action.
+    lists = {
+        "unfriend": (bot_main.remove_friend_view, bot_main.remove_friend_confirm_view, bot_main.remove_friend),
+        "nofriend": (bot_main.not_friends_view, bot_main.return_friend_confirm_view, bot_main.return_friend),
+    }
+    list_actions = {"unfriend_list": "unfriend", "nofriends_list": "nofriend"}
+    item = list_actions.get(action, action[:-len("_yes")] if action.endswith("_yes") else action)
+    if item in lists:
+        make_list, make_confirm, run = lists[item]
         parts = callback.data.split('|')
         numbers = [int(part) if part.isdigit() else 0 for part in parts[1:]]
-        if action == "unfriend_list":
-            await bot_main.edit_view(callback, bot_main.remove_friend_view, numbers[0] if numbers else 0)
-        elif action == "unfriend":
-            friend_id = numbers[0] if numbers else 0
+        if action in list_actions:
+            await bot_main.edit_view(callback, make_list, numbers[0] if numbers else 0)
+        elif action == item:
+            target_id = numbers[0] if numbers else 0
             page = numbers[1] if len(numbers) > 1 else 0
-            await bot_main.edit_view(callback, lambda u, p: bot_main.remove_friend_confirm_view(u, friend_id, p), page)
+            await bot_main.edit_view(callback, lambda u, p: make_confirm(u, target_id, p), page)
         else:
-            await bot_main.remove_friend(callback, numbers[0] if numbers else 0)
+            await run(callback, numbers[0] if numbers else 0)
+        return
+
+    if action in ("friend_req_yes", "friend_req_no"):
+        parts = callback.data.split('|')
+        requester_id = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
+        await bot_main.answer_friend_request(callback, requester_id, action == "friend_req_yes")
         return
 
     if action == "collect_bonus":

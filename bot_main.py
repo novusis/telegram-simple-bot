@@ -48,8 +48,8 @@ buttons = Keyboards(game, templator)
 top_count = 15
 RECORDS_PAGE_SIZE = 15
 FRIENDS_PAGE_SIZE = 30
-# Friends per page of the list for removing a friend: one button per friend.
-REMOVE_FRIENDS_PAGE_SIZE = 10
+# Players per page of the button lists (removing a friend, "Not friends"): one button per player.
+USER_LIST_PAGE_SIZE = 20
 
 START_GAME = templator.get('button_start_game')
 BONUSES = templator.get('button_bonuses')
@@ -96,12 +96,14 @@ def records_view(user, page):
 
 
 def friends_view(user, page):
-    """Friends page (FRIENDS_PAGE_SIZE per page) with activity in the bot yesterday (UTC)."""
+    """Friends page (FRIENDS_PAGE_SIZE per page) with activity in the bot yesterday (UTC)
+    and the row "Add a friend / Not friends / Remove"."""
     daily = game.throws.daily_preview(user.id)
     status, claim = throws_status(user, daily)
     ids = daily["friends"]
+    actions = (bool(ids), bool(game.throws.removed_friends(user.id)))
     if not ids:
-        return templator.get('no_followers') + "\n\n" + status, buttons.throws_status(claim, shop=False)
+        return templator.get('no_followers') + "\n\n" + status, buttons.pager("friends", 0, 1, claim, actions)
     pages = pages_count(len(ids), FRIENDS_PAGE_SIZE)
     page = min(max(0, page), pages - 1)
     offset = page * FRIENDS_PAGE_SIZE
@@ -110,23 +112,40 @@ def friends_view(user, page):
     for i, f_user in enumerate(game.get_users_by_ids(ids[offset:offset + FRIENDS_PAGE_SIZE]), start=offset + 1):
         mark = "✅" if f_user.id in active else "▫️"
         lines.append(f"{i}. {mark} <b>{escape(f_user.name or f_user.username or str(f_user.external_id))}</b>")
-    return "\n".join(lines) + "\n\n" + status, buttons.pager("friends", page, pages, claim, remove_friends=True)
+    return "\n".join(lines) + "\n\n" + status, buttons.pager("friends", page, pages, claim, actions)
 
 
 def friend_name(f_user):
     return f_user.name or f_user.username or str(f_user.external_id)
 
 
-def remove_friend_view(user, page):
-    """List of friends with a remove button each (REMOVE_FRIENDS_PAGE_SIZE per page)."""
-    ids = game.throws.friend_ids(user.id)
-    if not ids:
-        return templator.get('no_followers'), buttons.throws_status(0, shop=False)
-    pages = pages_count(len(ids), REMOVE_FRIENDS_PAGE_SIZE)
+def user_list_view(user, page, entries, title, item_action, list_action):
+    """One flow for the button lists of the friends screens: USER_LIST_PAGE_SIZE players per page,
+    page buttons and Back to the friends list. An empty list shows the friends list.
+    entries: [(user_id, item template key)] in the shown order."""
+    if not entries:
+        return friends_view(user, 0)
+    pages = pages_count(len(entries), USER_LIST_PAGE_SIZE)
     page = min(max(0, page), pages - 1)
-    offset = page * REMOVE_FRIENDS_PAGE_SIZE
-    friends = [(f_user.id, friend_name(f_user)) for f_user in game.get_users_by_ids(ids[offset:offset + REMOVE_FRIENDS_PAGE_SIZE])]
-    return templator.get('remove_friend_choose'), buttons.remove_friend_list(friends, page, pages)
+    chunk = entries[page * USER_LIST_PAGE_SIZE:(page + 1) * USER_LIST_PAGE_SIZE]
+    users = {f_user.id: f_user for f_user in game.get_users_by_ids([user_id for user_id, _ in chunk])}
+    items = [(user_id, templator.get(key, friend_name(users[user_id]))) for user_id, key in chunk if user_id in users]
+    return title, buttons.user_list(items, item_action, list_action, page, pages)
+
+
+def remove_friend_view(user, page):
+    """Friends with a remove button each."""
+    entries = [(friend_id, 'remove_friend_item') for friend_id in game.throws.friend_ids(user.id)]
+    return user_list_view(user, page, entries, templator.get('remove_friend_choose'), 'unfriend', 'unfriend_list')
+
+
+NOT_FRIEND_ITEMS = {"removed": 'not_friend_item', "request": 'not_friend_item_request', "declined": 'not_friend_item_declined'}
+
+
+def not_friends_view(user, page):
+    """"Not friends": players removed by the user, newest first; a button offers to return the friendship."""
+    entries = [(removed_id, NOT_FRIEND_ITEMS[state]) for removed_id, state in game.throws.removed_friends(user.id)]
+    return user_list_view(user, page, entries, templator.get('not_friends_choose'), 'nofriend', 'nofriends_list')
 
 
 def remove_friend_confirm_view(user, friend_id, page=0):
@@ -135,6 +154,16 @@ def remove_friend_confirm_view(user, friend_id, page=0):
     if friend is None:
         return remove_friend_view(user, page)
     return templator.get('remove_friend_confirm', escape(friend_name(friend))), buttons.remove_friend_confirm(friend_id, page)
+
+
+def return_friend_confirm_view(user, removed_id, page=0):
+    """Confirmation for returning a removed player to friends, or the list again when nothing to return."""
+    removed = dict(game.throws.removed_friends(user.id))
+    other = game.users.get(removed_id) if removed_id in removed else None
+    if other is None:
+        return not_friends_view(user, page)
+    key = 'return_friend_confirm_declined' if removed[removed_id] == "declined" else 'return_friend_confirm'
+    return templator.get(key, escape(friend_name(other))), buttons.return_friend_confirm(removed_id, page)
 
 
 def find_friend(user, query):
@@ -152,6 +181,26 @@ def find_friend(user, query):
     return None
 
 
+async def edit_callback_message(callback, text, markup, where):
+    try:
+        await bot.edit_message_text(text=text, chat_id=callback.message.chat.id, message_id=callback.message.message_id,
+                                    reply_markup=markup, disable_web_page_preview=True)
+    except Exception as e:
+        print(f".{where} edit <{e}>")
+
+
+async def notify(user, text):
+    """Message to a player's private chat with the bot; False when there is none or it failed."""
+    if not user or not user.has_bot_chat():
+        return False
+    try:
+        await bot.send_message(user.chat_id, text)
+        return True
+    except Exception as e:
+        print(f".notify <{user.id}> error <{e}>")
+        return False
+
+
 async def remove_friend(callback, friend_id):
     """Confirmed removal: the friendship disappears for both players (throws.remove_friend)."""
     await callback.answer()
@@ -163,11 +212,72 @@ async def remove_friend(callback, friend_id):
     text, markup = friends_view(user, 0)
     if removed:
         text = templator.get('friend_removed', escape(friend_name(friend))) + "\n\n" + text
-    try:
-        await bot.edit_message_text(text=text, chat_id=callback.message.chat.id, message_id=callback.message.message_id,
-                                    reply_markup=markup, disable_web_page_preview=True)
-    except Exception as e:
-        print(f".remove_friend edit <{e}>")
+    await edit_callback_message(callback, text, markup, "remove_friend")
+
+
+def make_friends_again(user, other):
+    """Friendship in both directions after the removal is lifted."""
+    game.add_user_to_followers(user, other)
+    game.add_user_to_followers(other, user)
+
+
+async def return_friend(callback, removed_id):
+    """Confirmed in "Not friends": the remover lifts the removal (also a declined request) and the two are
+    friends again. The returned player gets a message."""
+    await callback.answer()
+    user = game.get_user(callback.from_user.id, False)
+    if not user:
+        return
+    other = game.users.get(removed_id)
+    returned = other is not None and game.throws.restore_removed_friend(user.id, removed_id, include_declined=True)
+    if returned:
+        make_friends_again(user, other)
+        await notify(other, templator.get('friend_returned_notice', escape(friend_name(user))))
+    text, markup = friends_view(user, 0)
+    if returned:
+        text = templator.get('friend_returned', escape(friend_name(other))) + "\n\n" + text
+    await edit_callback_message(callback, text, markup, "return_friend")
+
+
+async def send_friend_request(chat_id, user, remover):
+    """The removed player opened the remover's invite (or /add_follower, f=): asks the remover
+    "<name> wants to be friends again" with Accept / Decline. A declined player gets "can't be added"."""
+    status = game.throws.request_friendship(user.id, remover.id)
+    if status == "requested":
+        if not remover.has_bot_chat():
+            game.throws.cancel_friend_request(remover.id, user.id)
+            status = "declined"
+        else:
+            try:
+                await bot.send_message(remover.chat_id, templator.get('friend_request', escape(friend_name(user))),
+                                       reply_markup=buttons.friend_request(user.id))
+            except Exception as e:
+                print(f".send_friend_request <{remover.id}> error <{e}>")
+                game.throws.cancel_friend_request(remover.id, user.id)
+                status = "declined"
+    if status in ("requested", "pending"):
+        await bot.send_message(chat_id, templator.get('friend_request_sent', escape(friend_name(remover))))
+    else:
+        await bot.send_message(chat_id, templator.get('friend_add_blocked', escape(friend_name(remover))))
+
+
+async def answer_friend_request(callback, requester_id, accept):
+    """Accept / Decline in the request message. Decline is remembered: only "Not friends" returns the player."""
+    await callback.answer()
+    user = game.get_user(callback.from_user.id, False)
+    requester = game.users.get(requester_id)
+    if not user or not requester:
+        return
+    name = escape(friend_name(requester))
+    if accept and game.throws.accept_friend_request(user.id, requester_id):
+        make_friends_again(user, requester)
+        await notify(requester, templator.get('friend_request_accepted_notice', escape(friend_name(user))))
+        text = templator.get('friend_request_accepted', name)
+    elif not accept and game.throws.decline_friend_request(user.id, requester_id):
+        text = templator.get('friend_request_declined', name)
+    else:
+        text = templator.get('friend_request_stale', name)
+    await edit_callback_message(callback, text, None, "answer_friend_request")
 
 
 # chat_id -> message_id of the last message with the player's balance and the shop buttons.

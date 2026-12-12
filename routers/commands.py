@@ -72,7 +72,9 @@ async def apply_invite(chat_id, user, code, first_bot_start):
         await bot.send_message(chat_id, templator.get("follower_himself_error", await bot_main.invite_url_for(user)))
         return True
 
-    # A player who removed this friend makes friends again only by the friend's invite link.
+    # The remover opening the removed friend's link lifts the removal, unless the remover declined
+    # a request: that is lifted only in "Not friends" (add_follower then points there).
+    # The removed player opening the remover's link sends a friend request (add_follower).
     if game.throws.restore_removed_friend(user.id, inviter_id):
         inviter = game.users.get(inviter_id)
         if inviter:
@@ -257,9 +259,13 @@ async def add_follower(chat_id, user, user_to_follower_id, double=True):
             await bot.send_message(chat_id, templator.get("follower_himself_error", await bot_main.invite_url_for(user)))
             return True
         if game.throws.friendship_blocked(user.id, user_to_follow.id):
-            # Removed from friends (/remove_friend): only the remover can bring the friendship back,
-            # by the removed friend's invite link (apply_invite).
-            await bot.send_message(chat_id, templator.get("friend_add_blocked", bot_main.escape(bot_main.friend_name(user_to_follow))))
+            # Removed from friends: only the remover brings the friendship back ("Not friends",
+            # the removed friend's invite link or Accept in a request).
+            name = bot_main.escape(bot_main.friend_name(user_to_follow))
+            if game.throws.friendship_blocked_by(user.id, user_to_follow.id):
+                await bot.send_message(chat_id, templator.get("friend_add_removed_by_you", name))
+            else:
+                await bot_main.send_friend_request(chat_id, user, user_to_follow)
             return False
         if game.add_user_to_followers(user, user_to_follow):
             await bot.send_message(chat_id, templator.get("added_follower", user_to_follow.name))
