@@ -995,6 +995,7 @@ class FakeTelegram:
     def __init__(self):
         self.sent = []
         self.edited = []
+        self.photos = []
 
     async def send_message(self, *args, **kwargs):
         call = bot_call("send_message", args, kwargs)
@@ -1009,6 +1010,10 @@ class FakeTelegram:
 
     async def delete_message(self, *args, **kwargs):
         bot_call("delete_message", args, kwargs)
+
+    async def send_photo(self, *args, **kwargs):
+        call = bot_call("send_photo", args, kwargs)
+        self.photos.append((call["chat_id"], call["photo"], call["caption"]))
 
     async def get_me(self):
         return FakeMe()
@@ -1222,6 +1227,18 @@ class RemoveFriendBotTest(unittest.TestCase):
         asyncio.run(callbacks.callback_message(FakeCallback(111, "friend_add")))
         self.assertEqual(self.telegram.sent[-1][0], 111)
         self.assertIn("ref_", self.telegram.sent[-1][1])
+        # The share window gets the inviter's name, spaces as %20 (Telegram shows "+" literally).
+        from urllib.parse import parse_qs, urlsplit
+        share, qr = self.telegram.sent[-1][2].inline_keyboard[0]
+        self.assertNotIn("+", urlsplit(share.url).query)
+        self.assertEqual(parse_qs(urlsplit(share.url).query)["text"], [self.text("invite_share_text", "Anna")])
+        self.assertEqual(qr.callback_data, "invite_qr")
+        # QR button sends the invite link as a PNG photo.
+        asyncio.run(callbacks.callback_message(FakeCallback(111, "invite_qr")))
+        chat_id, photo, caption = self.telegram.photos[-1]
+        self.assertEqual(chat_id, 111)
+        self.assertTrue(photo.data.startswith(b"\x89PNG"))
+        self.assertIn("ref_", caption)
 
     def test_lists_page_by_20(self):
         for i in range(25):

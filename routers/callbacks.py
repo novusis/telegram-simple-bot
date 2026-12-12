@@ -134,6 +134,12 @@ async def callback_message(callback: types.CallbackQuery):
         await bot_main.show_invite(chat_id, user)
         return
 
+    if action == "invite_qr":
+        # QR button next to the share button: the invite link as a QR code photo.
+        await callback.answer()
+        await bot_main.show_invite_qr(chat_id, user)
+        return
+
     # The button lists of the friends screens share one flow: <list>|<page> shows a page,
     # <item>|<user_id>|<page> asks to confirm, <item>_yes|<user_id> runs the action.
     lists = {

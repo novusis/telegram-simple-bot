@@ -171,6 +171,18 @@
     "en": "Share invite link",
     "ru": "Поделиться приглашением"
   },
+  "button_invite_qr": {
+    "en": "QR code",
+    "ru": "QR-код"
+  },
+  "invite_share_text": {
+    "en": "{0} invites you to become friends! You will be able to compete in games together and get friendship bonuses.",
+    "ru": "{0} приглашает вас стать другом! Вы сможете вместе соревноваться в играх и получать бонусы за дружбу."
+  },
+  "invite_qr_caption": {
+    "en": "Show this QR code to a friend: scanning it with the phone camera opens the bot with your invite.\n<b>{0}</b>",
+    "ru": "Покажите этот QR-код другу: камера телефона откроет бота по вашему приглашению.\n<b>{0}</b>"
+  },
   "new_registration": {
     "en": "New registration!",
     "ru": "Новая регистрация!"

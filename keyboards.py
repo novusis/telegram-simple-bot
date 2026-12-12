@@ -1,4 +1,4 @@
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from aiogram import types
 from aiogram.types import InlineKeyboardButton, KeyboardButton
@@ -111,8 +111,13 @@ class Keyboards:
         return builder.as_markup()
 
     def bonus_invite(self, invite_url, text=""):
-        share_url = "https://t.me/share/url?" + urlencode({"url": invite_url, "text": text})
-        return types.InlineKeyboardMarkup(inline_keyboard=[[types.InlineKeyboardButton(text=self.templator.get("open_your_invite_url"), url=share_url)]])
+        """Share button (Telegram share window with the link and text) and the invite QR button.
+        quote, not quote_plus: the share window shows "+" literally instead of spaces."""
+        share_url = "https://t.me/share/url?" + urlencode({"url": invite_url, "text": text}, quote_via=quote)
+        return types.InlineKeyboardMarkup(inline_keyboard=[[
+            types.InlineKeyboardButton(text=self.templator.get("open_your_invite_url"), url=share_url),
+            types.InlineKeyboardButton(text=self.templator.get("button_invite_qr"), callback_data="invite_qr"),
+        ]])
 
     def sponsor(self, label, url):
         return types.InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=label, url=url)]])

@@ -427,8 +427,17 @@ async def claim_daily(callback):
 async def show_invite(chat_id, user):
     config = game.throws.config
     url = await invite_url_for(user)
+    # Plain text of the Telegram share window (not HTML), with the inviter's name.
+    share_text = templator.get('invite_share_text', friend_name(user))
     await bot.send_message(chat_id, templator.get('bonus_for_followers_invite', config.invite_bonus, config.daily_per_friend, config.daily_max_friends, url),
-                           reply_markup=buttons.bonus_invite(url, config.invite_text))
+                           reply_markup=buttons.bonus_invite(url, share_text))
+
+
+async def show_invite_qr(chat_id, user):
+    """The invite link as a QR code photo: a friend scans it and opens the bot with the ref_ link."""
+    url = await invite_url_for(user)
+    await bot.send_photo(chat_id, types.BufferedInputFile(utils.qr_png(url), filename="invite_qr.png"),
+                         caption=templator.get('invite_qr_caption', url))
 
 
 async def make_channel_post(chat_id, channel_message_id):

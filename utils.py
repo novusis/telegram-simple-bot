@@ -152,3 +152,11 @@ async def bot_username(bot):
 
 def invite_url(bot_username_value, code):
     return f"https://t.me/{bot_username_value}?start=ref_{code}"
+
+
+def qr_png(data, scale=12):
+    """PNG bytes of a QR code with data (segno, no image libraries needed)."""
+    import segno
+    buffer = io.BytesIO()
+    segno.make(data, error="m").save(buffer, kind="png", scale=scale, border=4)
+    return buffer.getvalue()
