@@ -96,6 +96,34 @@
                 0 10px 18px rgba(0, 0, 0, 0.38);
         }
 
+        #crash-screen {
+            position: fixed;
+            inset: 0;
+            z-index: 20;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 24px;
+            padding: 24px;
+            box-sizing: border-box;
+            color: #fff3d1;
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 20px;
+            text-align: center;
+            background: rgba(35, 31, 32, 0.94);
+        }
+
+        #crash-restart {
+            padding: 14px 32px;
+            border: 0;
+            border-radius: 999px;
+            color: white;
+            font-size: 20px;
+            font-weight: 900;
+            background: linear-gradient(90deg, #ff8b2a 0%, #f01f16 100%);
+        }
+
         @media (max-width: 480px) {
             #loading-text {
                 font-size: 24px;
@@ -114,6 +142,11 @@
         <div id="loading-bar-fill"></div>
     </div>
     <span id="loading-text">0%</span>
+</div>
+
+<div id="crash-screen">
+    <span id="crash-text"></span>
+    <button id="crash-restart" type="button"></button>
 </div>
 
 <script src="debug_console_log.js"></script>
@@ -305,6 +338,23 @@
 
         window.addEventListener("pointerdown", requestBrowserFullscreen, { once: true });
         window.addEventListener("touchstart", requestBrowserFullscreen, { once: true, passive: true });
+
+        // The browser drops the WebGL context when the GPU stalls (a mobile watchdog) or runs out of memory;
+        // Unity cannot restore it and the canvas freezes on its last frame, so the page offers a restart.
+        const showCrash = (reason) => {
+            console_log("Game stopped: " + reason);
+            const ru = (navigator.language || "").toLowerCase().startsWith("ru");
+            document.getElementById("crash-text").textContent = ru
+                ? "Игра остановилась. Перезапустите её."
+                : "The game has stopped. Please restart it.";
+            const restart = document.getElementById("crash-restart");
+            restart.textContent = ru ? "Перезапустить" : "Restart";
+            restart.onclick = () => window.location.reload();
+            document.getElementById("crash-screen").style.display = "flex";
+        };
+        canvas.addEventListener("webglcontextlost", () => showCrash("WebGL context lost"), false);
+        window.addEventListener("error", (e) => console_log("Error: " + (e.message || e)));
+        window.addEventListener("unhandledrejection", (e) => console_log("Unhandled rejection: " + (e.reason || e)));
 
         window.rubberHideLoader = () => {
             const loading = document.getElementById("loading-screen");
