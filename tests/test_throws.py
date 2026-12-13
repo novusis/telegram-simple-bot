@@ -898,6 +898,25 @@ class GameApiMethodsTest(GameApiTest):
         code = self.game.throws.referral_code(self.anna.id)
         self.assertEqual(response, {"url": f"https://t.me/rubber_bot?start=ref_{code}", "text": "Сыграем в Rubber?", "bonus": 10})
 
+    def test_daily_get_and_claim(self):
+        self.game.add_user_to_followers(self.boris, self.anna)
+        self.game.throws.record_activity(self.boris.id, T0 - 86400)
+        expected = {
+            "amount": 4, "claimed": False, "base": 3, "per_friend": 1, "max_friends": 5,
+            "active_friends": 1, "next_in": ts(2026, 12, 3) - T0,
+            "throws": {"balance": 20, "regen_cap": 10, "regen_interval": 900, "next_in": 0},
+        }
+        self.assertEqual(self.call("daily.get")["r"], expected)
+
+        claim = self.call("daily.claim")["r"]
+        self.assertEqual(claim, {**expected, "claimed": True, "credited": True,
+                                 "throws": {**expected["throws"], "balance": 24}})
+        again = self.call("daily.claim")["r"]
+        self.assertFalse(again["credited"])
+        self.assertEqual(again["throws"]["balance"], 24)
+        self.assertTrue(self.call("daily.get")["r"]["claimed"])
+        self.assertEqual(self.call("daily.get", token="")["e"], "unauthorized")
+
     def test_purchase_create(self):
         response = self.call("purchase.create", {"product": "throws_10"})
         self.assertEqual(response["r"], {"product": "throws_10", "count": 10, "stars": 5, "url": "https://t.me/$EXAMPLE"})

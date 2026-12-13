@@ -44,6 +44,8 @@ class GameApi:
             "attempt.finish": self.attempt_finish,
             "friends.get": self.friends_get,
             "invite.get": self.invite_get,
+            "daily.get": self.daily_get,
+            "daily.claim": self.daily_claim,
             "purchase.create": self.purchase_create,
             "purchase.send": self.purchase_send,
             "bot.get": self.bot_get,
@@ -249,6 +251,32 @@ class GameApi:
             "text": self.throws.config.invite_text,
             "bonus": self.throws.config.invite_bonus,
         }
+
+    @staticmethod
+    def _daily_view(daily):
+        """The daily reward without friend ids (docs/API.md, daily.get)."""
+        return {
+            "amount": daily["amount"],
+            "claimed": daily["claimed"],
+            "base": daily["base"],
+            "per_friend": daily["per_friend"],
+            "max_friends": daily["max_friends"],
+            "active_friends": len(daily["counted_friends"]),
+            "next_in": daily["next_in"],
+            "throws": daily["throws"],
+        }
+
+    async def daily_get(self, context, _params):
+        user = self._user(context)
+        return self._daily_view(self.throws.daily_preview(user.id))
+
+    async def daily_claim(self, context, _params):
+        """Claims today's reward, as the bot's button does. A repeat the same UTC day credits nothing."""
+        user = self._user(context)
+        daily = self.throws.daily_claim(user.id)
+        result = self._daily_view(daily)
+        result["credited"] = daily["credited"]
+        return result
 
     def _throws_invoice(self, context, params):
         """Validates the product and stores a throws_ invoice. Returns (product id, product, invoice fields)."""
