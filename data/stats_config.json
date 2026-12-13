@@ -1,0 +1,91 @@
+{
+  "stats": {
+    "enabled": true,
+    "raw_days": 45,
+    "max_events_per_batch": 50,
+    "max_events_per_day": 5000,
+    "games": {
+      "rubber": {
+        "title": "Rubber",
+        "funnels": {
+          "training": {
+            "title": "Тренировка",
+            "steps": [
+              {"title": "Запустил игру", "event": "session.start"},
+              {"title": "Открыл тренировку", "event": "training.open"},
+              {"title": "Бросок: бросил", "event": "training.try", "stage": "Throw"},
+              {"title": "Бросок: прошёл", "event": "training.win", "stage": "Throw"},
+              {"title": "Ветер: прошёл", "event": "training.win", "stage": "Wind"},
+              {"title": "Скорость: прошёл", "event": "training.win", "stage": "Speed"},
+              {"title": "Молния: прошёл", "event": "training.win", "stage": "Lightning"}
+            ]
+          },
+          "simple": {
+            "title": "Простая игра",
+            "steps": [
+              {"title": "Запустил игру", "event": "session.start"},
+              {"title": "Первый бросок", "event": "run.end", "mode": "simple"},
+              {"title": "Бросков ≥ 3", "event": "run.end", "mode": "simple", "count": 3},
+              {"title": "Бросков ≥ 10", "event": "run.end", "mode": "simple", "count": 10},
+              {"title": "Бросков ≥ 30", "event": "run.end", "mode": "simple", "count": 30},
+              {"title": "Бросков ≥ 100", "event": "run.end", "mode": "simple", "count": 100}
+            ]
+          },
+          "distance": {
+            "title": "Дальность",
+            "steps": [
+              {"title": "Первый бросок", "event": "run.end", "mode": "simple"},
+              {"title": "≥ 100", "event": "run.end", "mode": "simple", "min": {"distance": 100}},
+              {"title": "≥ 300", "event": "run.end", "mode": "simple", "min": {"distance": 300}},
+              {"title": "≥ 1000", "event": "run.end", "mode": "simple", "min": {"distance": 1000}},
+              {"title": "≥ 2000", "event": "run.end", "mode": "simple", "min": {"distance": 2000}},
+              {"title": "≥ 3000", "event": "run.end", "mode": "simple", "min": {"distance": 3000}}
+            ]
+          }
+        },
+        "tables": {
+          "training": {
+            "title": "Уроки тренировки",
+            "event": "training.try",
+            "stages": ["Throw", "Wind", "Speed", "Lightning"],
+            "columns": [
+              {"title": "Игроков", "event": "training.try", "agg": "players"},
+              {"title": "Попыток", "event": "training.try", "agg": "count"},
+              {"title": "Попыток/игрок", "event": "training.try", "agg": "per_player"},
+              {"title": "Прошли", "event": "training.win", "agg": "players"},
+              {"title": "Рекорд, с", "event": "training.win", "num": "time", "agg": "min"},
+              {"title": "Ср. время, с", "event": "training.win", "num": "time", "agg": "avg"},
+              {"title": "В уроке, мин", "event": "training.leave", "num": "sec", "agg": "sum", "scale": 0.016667}
+            ]
+          },
+          "locations": {
+            "title": "Где останавливаются броски",
+            "event": "run.end",
+            "columns": [
+              {"title": "Игроков", "event": "run.end", "agg": "players"},
+              {"title": "Бросков", "event": "run.end", "agg": "count"},
+              {"title": "Ср. дальность", "event": "run.end", "num": "distance", "agg": "avg"},
+              {"title": "Рекорд", "event": "run.end", "num": "distance", "agg": "max"},
+              {"title": "Бустеров", "event": "run.end", "num": "boosters", "agg": "sum"},
+              {"title": "Бомб", "event": "run.end", "num": "bombs", "agg": "sum"}
+            ]
+          }
+        },
+        "totals": [
+          {"title": "Бросков", "event": "run.end", "agg": "count"},
+          {"title": "Бустеров собрано", "event": "run.end", "num": "boosters", "agg": "sum"},
+          {"title": "Бомб взорвано", "event": "run.end", "num": "bombs", "agg": "sum"},
+          {"title": "Доп. бросков (🛞)", "event": "run.end", "num": "rubbers", "agg": "sum"},
+          {"title": "Ср. дальность", "event": "run.end", "num": "distance", "agg": "avg"},
+          {"title": "Рекорд дальности", "event": "run.end", "num": "distance", "agg": "max"},
+          {"title": "Ср. очки", "event": "run.end", "num": "score", "agg": "avg"},
+          {"title": "Попыток тренировки", "event": "training.try", "agg": "count"},
+          {"title": "Игроков с 0 бросков", "event": "run.out", "agg": "players"}
+        ],
+        "histogram": {"title": "Дальность бросков", "event": "run.end", "num": "distance",
+                      "bins": [0, 25, 50, 100, 200, 300, 500, 1000, 2000, 3000, 5000]},
+        "breakdown": {"title": "Бустеры по типам", "event": "run.end", "prefix": "b_"}
+      }
+    }
+  }
+}

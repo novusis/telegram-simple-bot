@@ -1,9 +1,10 @@
 import asyncio
 
-from aiogram import Router
+from aiogram import F, Router
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
 from aiogram import types
-from aiogram.types import BufferedInputFile
+from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup
 
 from data.game_config import GameConfig
 
@@ -65,6 +66,129 @@ async def admin_analytic(message: types.Message):
         result = bot_main.simple_analytics.get_report()
         photo = BufferedInputFile(result[1], 'graph.jpg')
         await bot.send_photo(chat_id=message.chat.id, photo=photo, caption=result[0])
+
+
+# ---------------------------------------------------------------------- game statistics (docs/API.md, stats.send)
+
+STATS_PERIOD_LABELS = {1: "1д", 7: "7д", 30: "30д", None: "всё"}
+
+
+def _stats_days(text):
+    """Callback period: "0" is all time."""
+    return int(text) if text.isdigit() and int(text) > 0 else None
+
+
+def stats_keyboard(stats, view, game, days):
+    """Views, periods, the dashboard and, in the archive, the months (CSV)."""
+    from stats_report import PERIODS, VIEW_TITLES, VIEWS
+    period = days or 0
+    rows = []
+    views = [InlineKeyboardButton(text=("• " if name == view else "") + VIEW_TITLES[name],
+                                  callback_data=f"st|{name}|{game}|{period}") for name in VIEWS]
+    rows += [views[:3], views[3:]]
+    rows.append([InlineKeyboardButton(text=("• " if value == days else "") + STATS_PERIOD_LABELS[value],
+                                      callback_data=f"st|{view}|{game}|{value or 0}") for value in PERIODS])
+    if view == "archive":
+        months = [month["month"] for month in stats.months(game)[:6]]
+        if months:
+            rows.append([InlineKeyboardButton(text=f"📄 {month}", callback_data=f"stm|{game}|{month}")
+                         for month in months])
+    games = stats.games()
+    if len(games) > 1:
+        rows.append([InlineKeyboardButton(text=("• " if name == game else "") + stats.config.title(name),
+                                          callback_data=f"st|{view}|{name}|{period}") for name in games[:4]])
+    rows.append([InlineKeyboardButton(text="🖼 Дашборд", callback_data=f"std|{game}|{period or 30}")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _default_game(stats):
+    games = stats.games()
+    return games[0] if games else "rubber"
+
+
+async def send_dashboard(bot, stats, chat_id, game, days):
+    import stats_report
+    image = await asyncio.to_thread(stats_report.dashboard, stats, game, days)
+    name = f"{game}_dashboard_{stats.now()}.png"
+    await bot.send_photo(chat_id=chat_id, photo=BufferedInputFile(image, name),
+                         caption=f"📊 {stats.config.title(game)}: дашборд, активность за "
+                                 f"{stats_report.period_title(days)}")
+    # The photo is compressed by Telegram; the file keeps the small text readable.
+    await bot.send_document(chat_id=chat_id, document=BufferedInputFile(image, name), disable_notification=True)
+
+
+@router.message(Command('stats'))
+async def admin_stats(message: types.Message):
+    """/stats [days]: game statistics with view, period and dashboard buttons."""
+    import bot_main
+    import stats_report
+    if not user_is_admin(message.from_user.username):
+        return
+    stats = bot_main.game.stats
+    parts = (message.text or "").split()
+    days = _stats_days(parts[1]) if len(parts) > 1 else 7
+    game = _default_game(stats)
+    text = await asyncio.to_thread(stats_report.text, stats, "overview", game, days)
+    await message.answer(text, reply_markup=stats_keyboard(stats, "overview", game, days))
+
+
+@router.message(Command('dashboard'))
+async def admin_dashboard(message: types.Message):
+    """/dashboard [days]: one image with the current state of the game."""
+    import bot_main
+    if not user_is_admin(message.from_user.username):
+        return
+    stats = bot_main.game.stats
+    parts = (message.text or "").split()
+    days = _stats_days(parts[1]) if len(parts) > 1 else 30
+    await send_dashboard(bot_main.bot, stats, message.chat.id, _default_game(stats), days or 30)
+
+
+@router.message(Command('stats_archive'))
+async def admin_stats_archive(message: types.Message):
+    """/stats_archive: archives closed months now and deletes old raw events (also done every hour)."""
+    import bot_main
+    if not user_is_admin(message.from_user.username):
+        return
+    report = await asyncio.to_thread(bot_main.game.stats.maintain)
+    months = ", ".join(f"{game} {month}" for game, month in report["archived"]) or "нет новых"
+    await message.answer(f"Архив: {months}. Удалено сырых событий: {report['deleted']}, "
+                         f"идентификаторов пакетов: {report['batches']}.")
+
+
+@router.callback_query(F.data.startswith("st|") | F.data.startswith("stm|") | F.data.startswith("std|"))
+async def admin_stats_callback(callback: types.CallbackQuery):
+    import bot_main
+    import stats_report
+    if not user_is_admin(callback.from_user.username):
+        await callback.answer()
+        return
+    stats = bot_main.game.stats
+    parts = callback.data.split("|")
+    chat_id = callback.message.chat.id
+    if parts[0] == "std" and len(parts) == 3:
+        await callback.answer("Рисую дашборд…")
+        await send_dashboard(bot_main.bot, stats, chat_id, parts[1], _stats_days(parts[2]) or 30)
+        return
+    if parts[0] == "stm" and len(parts) == 3:
+        await callback.answer()
+        data = await asyncio.to_thread(stats_report.month_csv, stats, parts[1], parts[2])
+        await bot_main.bot.send_document(chat_id=chat_id,
+                                         document=BufferedInputFile(data, f"{parts[1]}_{parts[2]}.csv"),
+                                         caption=f"Сводка {stats.config.title(parts[1])} за {parts[2]}")
+        return
+    if parts[0] != "st" or len(parts) != 4 or parts[1] not in stats_report.VIEWS:
+        await callback.answer()
+        return
+    view, game, days = parts[1], parts[2], _stats_days(parts[3])
+    text = await asyncio.to_thread(stats_report.text, stats, view, game, days)
+    await callback.answer()
+    try:
+        await callback.message.edit_text(text, reply_markup=stats_keyboard(stats, view, game, days))
+    except TelegramBadRequest as error:
+        # "message is not modified" when the same button is pressed again.
+        if "not modified" not in error.message:
+            raise
 
 
 @router.channel_post()

@@ -1,5 +1,6 @@
 import utils
 from data.game_config import GameConfig
+from stats import StatsConfig, StatsService, load_stats_config
 from throws import ThrowsConfig, ThrowsService
 from models.db_invoices import Invoice
 from models.db_user import User, UserFollower
@@ -55,6 +56,8 @@ class GameController:
         self.followers = ModelManager('user_followers', UserFollower, self.db)
         self.invoices = ModelManager('invoices', Invoice, self.db, self.info)
         self.throws = ThrowsService(GameConfig.app('db_uri'), ThrowsConfig(GameConfig.throws()))
+        # Game statistics (stats.send, /stats): the analytics database, funnels from data/stats_config.json.
+        self.stats = StatsService(GameConfig.app('db_analytic_uri'), StatsConfig(load_stats_config(), GameConfig.stats()))
 
         # drop all bonuses
         # all = self.followers.all()

@@ -689,6 +689,22 @@ async def throws_restore_notifier():
             await asyncio.sleep(0.05)
 
 
+STATS_MAINTENANCE_SECONDS = 60 * 60
+
+
+async def stats_maintenance():
+    """Archives closed months of game statistics and deletes old raw events (stats.StatsService.maintain)."""
+    while True:
+        try:
+            report = await asyncio.to_thread(game.stats.maintain)
+            if report["archived"] or report["deleted"]:
+                print(f".stats_maintenance > archived <{report['archived']}> deleted <{report['deleted']}>")
+        except Exception as e:
+            traceback.print_exc()
+            utils.log_error(f".stats_maintenance error <{e}>")
+        await asyncio.sleep(STATS_MAINTENANCE_SECONDS)
+
+
 async def bot_1():
     await bot.delete_webhook(drop_pending_updates=True)
     dp.message.outer_middleware(ActivityMiddleware())
@@ -722,9 +738,10 @@ async def main():
     bot_task = asyncio.create_task(bot_1(), name="bot_1")
     online_task = asyncio.create_task(online_check(), name="online_check")
     restore_task = asyncio.create_task(throws_restore_notifier(), name="throws_restore_notifier")
+    stats_task = asyncio.create_task(stats_maintenance(), name="stats_maintenance")
     web_task = asyncio.create_task(run_web_server(game, bot, stop_event), name="web_server")
     stop_task = asyncio.create_task(stop_event.wait(), name="shutdown_signal")
-    tasks = [bot_task, online_task, restore_task, web_task]
+    tasks = [bot_task, online_task, restore_task, stats_task, web_task]
 
     try:
         done, _pending = await asyncio.wait([*tasks, stop_task], return_when=asyncio.FIRST_COMPLETED)

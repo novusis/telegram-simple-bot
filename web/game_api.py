@@ -47,6 +47,7 @@ class GameApi:
             "purchase.create": self.purchase_create,
             "purchase.send": self.purchase_send,
             "bot.get": self.bot_get,
+            "stats.send": self.stats_send,
         }
         # Methods without the launch token: a page opened outside Telegram shows the bot contact.
         self.public_methods = {"bot.get"}
@@ -114,6 +115,16 @@ class GameApi:
             "bot_url": f"https://t.me/{username}" if username else "",
             "admin": self._is_admin(user),
         }
+
+    async def stats_send(self, context, params):
+        """A batch of game statistics events (docs/API.md, stats.send). Idempotent per (sid, seq)."""
+        stats = getattr(self.game, "stats", None)
+        if stats is None:
+            raise ApiError("unavailable")
+        try:
+            return stats.ingest(context["user_id"], params)
+        except ValueError as error:
+            raise ApiError(str(error) or "bad_params")
 
     async def bot_get(self, _context, _params):
         """Bot contact for a client without the launch token (docs/API.md, bot.get)."""

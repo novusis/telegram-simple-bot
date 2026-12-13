@@ -80,6 +80,15 @@ class GameConfig:
         return {key: value for key, value in section.items() if key not in SHARED_KEYS}
 
     @staticmethod
+    def stats():
+        """Top-level "stats" section of the server config: overrides enabled, raw_days and limits of
+        data/stats_config.json (funnels and tables stay in the shared file)."""
+        section = GameConfig.app_config.get('stats') if isinstance(GameConfig.app_config, dict) else None
+        if not isinstance(section, dict):
+            return {}
+        return {key: value for key, value in section.items() if key != 'games'}
+
+    @staticmethod
     def bonus_for_followers(field):
         config_url = GameConfig.SHOP_CONFIG_PATH
         if not GameConfig.app_config:
