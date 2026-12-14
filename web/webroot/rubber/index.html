@@ -155,8 +155,12 @@
     const loaderUrl = buildUrl + "/rubber.loader.js";
     let fullscreenRequested = false;
 
+    // Mini App launch (tgWebAppData in the fragment): telegram-web-app.js gives Telegram.WebApp
+    // (initData, shareMessage, openInvoice, openTelegramLink). A game message launch keeps games.js:
+    // the Mini App script would send Mini App events that the game webview does not expect.
+    const isMiniApp = window.location.hash.indexOf("tgWebAppData=") >= 0;
     const telegramScript = document.createElement("script");
-    telegramScript.src = "https://telegram.org/js/games.js";
+    telegramScript.src = isMiniApp ? "https://telegram.org/js/telegram-web-app.js" : "https://telegram.org/js/games.js";
     document.head.appendChild(telegramScript);
     telegramScript.onerror = function (e) {
         console_log("Script load error: " + e);
@@ -164,6 +168,24 @@
 
     telegramScript.onload = function () {
         console_log("script.onload");
+
+        if (isMiniApp) {
+            // telegram-web-app.js replaces Telegram.WebView: subscribe to its events again.
+            wrapWebViewEvents();
+            const webApp = window.Telegram && window.Telegram.WebApp;
+            if (webApp) {
+                webApp.ready();
+                webApp.expand();
+                if (typeof webApp.disableVerticalSwipes === "function") {
+                    webApp.disableVerticalSwipes();
+                }
+                if (typeof webApp.isVersionAtLeast === "function" && webApp.isVersionAtLeast("8.0") &&
+                    typeof webApp.requestFullscreen === "function" && !webApp.isFullscreen) {
+                    webApp.requestFullscreen();
+                }
+            }
+            return;
+        }
 
         if (typeof TelegramGameProxy !== "undefined") {
             console_log("TelegramGameProxy is available");
@@ -264,18 +286,26 @@
         }
     }
 
-    function listenTelegramEvents() {
-        // Mobile clients deliver events to Telegram.WebView.receiveEvent (Mini Apps) or to
-        // TelegramGameProxy.receiveEvent (games.js, subscribed in telegramScript.onload); Telegram Web posts a message.
+    function wrapWebViewEvents() {
         window.Telegram = window.Telegram || {};
         const webView = window.Telegram.WebView = window.Telegram.WebView || {};
         const previous = webView.receiveEvent;
+        if (previous && previous.rubberWrapped) {
+            return;
+        }
         webView.receiveEvent = function (eventType, eventData) {
             onTelegramEvent(eventType, eventData);
             if (typeof previous === "function") {
                 previous.apply(this, arguments);
             }
         };
+        webView.receiveEvent.rubberWrapped = true;
+    }
+
+    function listenTelegramEvents() {
+        // Mobile clients deliver events to Telegram.WebView.receiveEvent (Mini Apps) or to
+        // TelegramGameProxy.receiveEvent (games.js, subscribed in telegramScript.onload); Telegram Web posts a message.
+        wrapWebViewEvents();
         window.addEventListener("message", function (event) {
             let message = event.data;
             if (typeof message === "string") {
@@ -373,7 +403,7 @@
                 streamingAssetsUrl: "StreamingAssets",
                 companyName: "DefaultCompany",
                 productName: "Rubber",
-                productVersion: "0.3.2",
+                productVersion: "0.3.3",
                 matchWebGLToCanvasSize: true,
             }, (progress) => {
                 const progressPercent = Math.floor(progress * 100);
