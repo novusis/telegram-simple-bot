@@ -227,7 +227,7 @@ https://game.example:8443/rubber/#rubber_launch=EXAMPLE_TOKEN&rubber_scope=EXAMP
 {"url":"https://t.me/rubber_bot?start=ref_k3m9q2xa","text":"Сыграем в Rubber?","bonus":10}
 ```
 
-- `url` — ссылка с персональным кодом. Код стабилен для аккаунта. При включённом Mini App (`application.mini_app.enabled`) это ссылка Mini App `https://t.me/<бот>/<name>?startapp=ref_<код>` (без `name` — `https://t.me/<бот>?startapp=ref_<код>`). Иначе это ссылка запуска бота `https://t.me/<бот>?start=ref_<код>`. Старые ссылки `start=ref_` продолжают работать в боте. [Ссылки запуска Telegram](https://core.telegram.org/bots/features#deep-linking)
+- `url` — ссылка с персональным кодом. Код стабилен для аккаунта. При включённом Mini App (`mini_app.enabled`, раздел 10) это ссылка Mini App `https://t.me/<бот>/<name>?startapp=ref_<код>` (без `name` — `https://t.me/<бот>?startapp=ref_<код>`). Иначе это ссылка запуска бота `https://t.me/<бот>?start=ref_<код>`. Старые ссылки `start=ref_` продолжают работать в боте. [Ссылки запуска Telegram](https://core.telegram.org/bots/features#deep-linking)
 - `text` — короткий текст для окна отправки. `bonus` — сколько бросков получит пригласивший за нового игрока.
 - Клиент открывает `https://t.me/share/url?url=<url>&text=<text>` (оба значения через URL-кодирование). Webview игры в приложениях Telegram не открывает ссылки через `window.open` и не поддерживает события Mini App: Telegram для Android обрабатывает только `share_game` и `share_score`, а на любое другое событие открывает окно шера самого игрового сообщения (ссылка `?game=`). Переход на `tg://` в Android закрывает игру. Клиент Unity в iOS дополнительно пробует перейти на `tg://msg_url?url=<url>&text=<text>` (нативное окно отправки, проверяется на устройстве) и всё равно копирует `url`. Кнопку шера в шапке окна игры рисует Telegram: она отправляет ссылку `https://t.me/<бот>?game=<short_name>`, которую бот изменить не может и по которой отправитель не определяется. Если окно недоступно, предложите скопировать `url`. В Mini App клиент вместо этого использует `share.prepare` и `shareMessage`, а запасное окно открывает через `Telegram.WebApp.openTelegramLink`.
 - Клиент Unity рисует QR-код из `url` (кодировщик в клиенте, без запросов к серверу) на экране «Получить больше 🛞», под ним `@имя` бота из `url`. Друг сканирует код камерой телефона и попадает в бота со ссылкой `ref_`, как по присланной ссылке. На том же экране кнопки «Поделиться» (окно отправки по ссылке выше; если оно не открылось, клиент копирует `url`) и покупка (`purchase.send`); над ними, пока ежедневная награда не получена, кнопка «Забрать бонус +N 🛞» (`daily.get` / `daily.claim`). Сборки до этой правки показывали ещё «Скопировать ссылку». Экран открывает одна кнопка «Получить 🛞» в меню паузы, на экране ожидания бросков и на экране результата после последнего броска.
@@ -240,7 +240,7 @@ https://game.example:8443/rubber/#rubber_launch=EXAMPLE_TOKEN&rubber_scope=EXAMP
 {"id":"aBcD1234","expires":1765720800,"url":"https://t.me/rubber_bot/rubber?startapp=ref_k3m9q2xa","text":"Мой бросок: <b>1234 м</b> 🛞\nПобьёшь?"}
 ```
 
-- Сервер вызывает `savePreparedInlineMessage` для игрока: карточка с медиа из `application.mini_app.share_media_url` (`mpeg4`, `gif` или `photo`) или текстом, подпись (HTML) и одна кнопка `url` «🛞 Играть» со ссылкой `url` (как `invite.get`). Кнопка `web_app` в группах не работает, поэтому используется ссылка `t.me`. Разрешены личные чаты, группы и каналы, но не чаты с ботами.
+- Сервер вызывает `savePreparedInlineMessage` для игрока: карточка с медиа из `mini_app.share_media_url` (раздел 10) (`mpeg4`, `gif` или `photo`) или текстом, подпись (HTML) и одна кнопка `url` «🛞 Играть» со ссылкой `url` (как `invite.get`). Кнопка `web_app` в группах не работает, поэтому используется ссылка `t.me`. Разрешены личные чаты, группы и каналы, но не чаты с ботами.
 - `id` — для `Telegram.WebApp.shareMessage(id, callback)` (Bot API 8.0): Telegram показывает выбор чата с карточкой. `expires` — Unix-время, до которого `id` действителен. Готовьте карточку при нажатии «Поделиться», не заранее.
 - `url` и `text` — для запасного пути: клиент без `shareMessage` (старый Telegram) открывает `https://t.me/share/url?url=<url>&text=<text>` через `Telegram.WebApp.openTelegramLink`, удалив HTML-теги из текста.
 - Отправитель определяется по коду в ссылке: друг, открывший карточку, проходит правила `invited_by` из `session.get`.
@@ -302,7 +302,7 @@ https://game.example:8443/rubber/#rubber_launch=EXAMPLE_TOKEN&rubber_scope=EXAMP
 
 ### 3.2. Функции бота, связанные с API
 
-- **Mini App.** При `application.mini_app.enabled: true` (раздел 10):
+- **Mini App.** При `mini_app.enabled: true` (раздел 10):
   - `/start` и «Начать игру» присылают сообщение с кнопкой `web_app` «🛞 Играть в Rubber» вместо `sendGame`. В группах вместо неё кнопка-ссылка на Mini App.
   - Кнопка меню чата открывает Mini App (`setChatMenuButton` при запуске бота).
   - Inline-режим (`@<бот>` в любом чате) отдаёт карточку `share.prepare` с реферальной ссылкой отправителя вместо `InlineQueryResultGame`.
@@ -475,7 +475,7 @@ curl -sS 'https://game.example:8443/api/v1/rpc' \
 - **Mini App.** Запуск по `initData`, поля `launch` и `invited_by` в `session.get` и метод `share.prepare` добавлены без изменения выпущенных методов.
   - Выпущенные клиенты открываются только из игровых сообщений и работают как раньше.
   - Новый клиент на старом сервере в Mini App получает `unauthorized`. Поэтому порядок выпуска такой:
-    1. сервер с `mini_app.enabled: false`;
+    1. сервер с `mini_app.enabled: false` (в `data/share_config.json` или переопределением в `app_config_*.json`);
     2. сборка Unity и увеличение `app_url_version`;
     3. в @BotFather: прямая ссылка Mini App (`/newapp`, короткое имя = `mini_app.name`, URL страницы игры) и, по желанию, Main Mini App;
     4. `mini_app.enabled: true` и перезапуск бота.
@@ -559,15 +559,15 @@ curl -sS 'https://game.example:8443/api/v1/rpc' \
 
 ## 10. Конфигурация `mini_app`
 
-Секция `application.mini_app` в `data/app_config_*.json`. Все ключи необязательны; без секции бот работает с игровыми сообщениями.
+Секция `mini_app` в `data/share_config.json`. Файл хранится в репозитории, поэтому настройки одинаковы на всех серверах. Все ключи необязательны; без секции бот работает с игровыми сообщениями. Сервер может переопределить отдельные ключи в секции `application.mini_app` своего `data/app_config_*.json`, например `"enabled": false` на тестовом сервере.
 
 ```json
 "mini_app": {
   "enabled": true,
-  "name": "rubber",
-  "share_media_url": "https://game.example:8443/rubber/share.mp4",
+  "name": "game_rubber",
+  "share_media_url": "https://storage.googleapis.com/novusis-data/rubber/rubber_video.mp4",
   "share_media_type": "mpeg4",
-  "share_thumbnail_url": "https://game.example:8443/rubber/share.jpg"
+  "share_thumbnail_url": "https://storage.googleapis.com/novusis-data/rubber/rubber_loadig_pic.jpg"
 }
 ```
 

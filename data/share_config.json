@@ -10,5 +10,12 @@
     "daily_base": 3,
     "daily_per_friend": 1,
     "daily_max_friends": 10
+  },
+  "mini_app": {
+    "enabled": true,
+    "name": "game_rubber",
+    "share_media_url": "https://storage.googleapis.com/novusis-data/rubber/rubber_video.mp4",
+    "share_media_type": "mpeg4",
+    "share_thumbnail_url": "https://storage.googleapis.com/novusis-data/rubber/rubber_loadig_pic.jpg"
   }
 }

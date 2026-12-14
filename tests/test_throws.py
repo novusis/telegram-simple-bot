@@ -43,6 +43,11 @@ TEST_ECONOMY = {
 }
 REAL_DEFAULTS = dict(throws.DEFAULTS)
 
+# Mini App settings for tests come only from GameConfig.app_config; the real share_config.json is checked in MiniAppInitDataTest.
+from web import mini_app as _mini_app  # noqa: E402
+REAL_MINI_APP = dict(_mini_app.SHARE_SETTINGS)
+_mini_app.SHARE_SETTINGS = {}
+
 
 def setUpModule():
     throws.DEFAULTS.update(TEST_ECONOMY)
@@ -1405,6 +1410,22 @@ class MiniAppInitDataTest(unittest.TestCase):
     def test_bad_start_param_is_dropped(self):
         context = self.mini_app.verify_init_data(self.init_data(start_param="x y"), "TOKEN", now=self.now)
         self.assertEqual(context["start_param"], "")
+
+    def test_share_config_settings(self):
+        self.assertTrue(REAL_MINI_APP.get("name"))
+        self.assertIn(REAL_MINI_APP.get("share_media_type", "mpeg4"), self.mini_app.MEDIA_TYPES)
+        from data.game_config import GameConfig
+        saved_shared, saved = self.mini_app.SHARE_SETTINGS, GameConfig.app_config
+        try:
+            self.mini_app.SHARE_SETTINGS = {"enabled": True, "name": "game_rubber"}
+            GameConfig.app_config = copy.deepcopy(saved)
+            GameConfig.app_config["application"].pop("mini_app", None)
+            self.assertTrue(self.mini_app.enabled())
+            GameConfig.app_config["application"]["mini_app"] = {"enabled": False}
+            self.assertFalse(self.mini_app.enabled())
+            self.assertEqual(self.mini_app.app_name(), "game_rubber")
+        finally:
+            self.mini_app.SHARE_SETTINGS, GameConfig.app_config = saved_shared, saved
 
     def test_links(self):
         from data.game_config import GameConfig

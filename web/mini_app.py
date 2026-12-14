@@ -5,14 +5,17 @@
 - mini_app_link builds https://t.me/<bot>/<app>?startapp=<param> (or the Main Mini App link).
 - share_result builds the card a player shares: a GIF/MP4 or photo (or text) with the "Play" url button.
 
-Settings, all optional, in data/app_config_*.json, section application.mini_app:
-    {"enabled": true, "name": "rubber", "share_media_url": "https://.../share.mp4",
+Settings, all optional, in data/share_config.json, section mini_app (same on every server):
+    {"enabled": true, "name": "game_rubber", "share_media_url": "https://.../share.mp4",
      "share_media_type": "mpeg4", "share_thumbnail_url": "https://.../share.jpg"}
+A server can override single keys in data/app_config_*.json, section application.mini_app
+(for example "enabled": false on a test server).
 """
 
 import hashlib
 import hmac
 import json
+import os
 import re
 import time
 from urllib.parse import parse_qsl, quote, urlencode
@@ -25,13 +28,26 @@ MAX_INIT_DATA_LENGTH = 8192
 START_PARAM_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 REFERRAL_PREFIX = "ref_"
 MEDIA_TYPES = ("mpeg4", "gif", "photo")
+SHARE_CONFIG_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "share_config.json")
+
+
+def load_share_settings(path=SHARE_CONFIG_PATH):
+    """The "mini_app" section of share_config.json, {} when it is missing."""
+    with open(path, "r", encoding="utf-8") as f:
+        value = json.load(f).get("mini_app") or {}
+    return value if isinstance(value, dict) else {}
+
+
+SHARE_SETTINGS = load_share_settings()
 
 
 def settings():
-    """application.mini_app from the app config, {} when it is missing."""
+    """mini_app from share_config.json with keys of application.mini_app from the app config on top."""
     config = GameConfig.app_config or {}
-    value = (config.get("application") or {}).get("mini_app") or {}
-    return value if isinstance(value, dict) else {}
+    override = (config.get("application") or {}).get("mini_app") or {}
+    if not isinstance(override, dict):
+        override = {}
+    return {**SHARE_SETTINGS, **override}
 
 
 def enabled():
