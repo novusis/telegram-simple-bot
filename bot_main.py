@@ -23,6 +23,7 @@ from simple_resources import SimpleResources
 
 from simple_game import GameController
 from utils import convert_seconds_to_hm
+from web import mini_app
 from web.web_server import run_web_server
 import time
 
@@ -30,7 +31,7 @@ import time
 [0.0.8] - Deserialization from a database based on types defined in Fields model
 """
 
-VERSION = '0.0.8'
+VERSION = '0.1.0'
 API_TOKEN = GameConfig.app('token')
 
 # Initialize bot and dispatcher
@@ -356,7 +357,11 @@ def throws_status_message(user):
 
 
 async def invite_url_for(user):
-    return utils.invite_url(await utils.bot_username(bot), game.throws.referral_code(user.id))
+    username = await utils.bot_username(bot)
+    code = game.throws.referral_code(user.id)
+    if mini_app.enabled():
+        return mini_app.mini_app_link(username, mini_app.referral_param(code))
+    return utils.invite_url(username, code)
 
 
 def users_names(ids):
@@ -470,7 +475,7 @@ async def buttons_keyboard_action(message: types.Message):
         result = True
         if message.text in [START_GAME]:
             await commands.start_game(message)
-            await bot.send_game(message.chat.id, GameConfig.app('short_game_name'))
+            await send_play(message.chat.id)
         elif message.text == BONUSES:
             await show_daily(message.chat.id, message.from_user.id)
             user = game.get_user(message.from_user.id, False)
@@ -592,12 +597,79 @@ async def success_payment(message: Message):
         #     await open_slot_machine(message.chat.id, level, level.message_id, user)
 
 
+def mini_app_url():
+    """The game page for web_app buttons, with the cache-busting version like the game launch URL."""
+    return GameConfig.app_url(game.get_app_url_version())
+
+
+async def send_play(chat_id):
+    """The Play message: a web_app button of the Mini App when it is enabled (private chats only,
+    groups get the t.me link), otherwise the Telegram game message (sendGame)."""
+    if not mini_app.enabled():
+        await bot.send_game(chat_id, GameConfig.app('short_game_name'))
+        return
+    if chat_id > 0:
+        button = types.InlineKeyboardButton(text=templator.get("mini_app_play_button"),
+                                            web_app=types.WebAppInfo(url=mini_app_url()))
+    else:
+        button = types.InlineKeyboardButton(text=templator.get("mini_app_play_button"),
+                                            url=mini_app.mini_app_link(await utils.bot_username(bot)))
+    await bot.send_message(chat_id, templator.get("mini_app_play_text"),
+                           reply_markup=types.InlineKeyboardMarkup(inline_keyboard=[[button]]))
+
+
+async def setup_mini_app_menu():
+    """The chat menu button opens the Mini App (the default for every private chat with the bot)."""
+    if not mini_app.enabled():
+        return
+    try:
+        await bot.set_chat_menu_button(menu_button=types.MenuButtonWebApp(
+            text=templator.get("mini_app_play_button"), web_app=types.WebAppInfo(url=mini_app_url())))
+    except Exception as e:
+        utils.log_error(f".setup_mini_app_menu error <{e}>")
+
+
+async def write_access_allowed(message: types.Message):
+    """The player allowed the bot to write (Telegram.WebApp.requestWriteAccess in the Mini App): the
+    private chat id equals the Telegram id, so the bot can now send the daily reward, notifications and
+    invoices (purchase.send) as after /start. A pending inviter from a shared game gets the bonus, as on
+    the first /start (docs/API.md, section 3.2)."""
+    player = message.from_user
+    if player is None or player.is_bot:
+        return
+    try:
+        user = game.get_user(player.id, False) or game.register_user(player.id, player.username or "", player.first_name, 0)
+        if user.has_bot_chat():
+            return
+        user = game.get_self_user(player.id, player.id)
+        pending_inviter = game.throws.take_pending_referral(user.id)
+        if pending_inviter is not None:
+            await commands.reward_inviter(user, pending_inviter, True)
+    except Exception as e:
+        traceback.print_exc()
+        utils.log_error(f".write_access_allowed error <{e}>")
+
+
 @dp.inline_query(lambda callback: True)
 async def inline_query(query: types.InlineQuery):
+    if mini_app.enabled():
+        await bot.answer_inline_query(inline_query_id=query.id, cache_time=0, is_personal=True,
+                                      results=[await inline_share_card(query.from_user)])
+        return
     game_short_name = GameConfig.app('short_game_name')
     # cache_time=0 and is_personal: Telegram sends chosen_inline_result for each share of this player.
     await bot.answer_inline_query(inline_query_id=query.id, cache_time=0, is_personal=True,
                                   results=[InlineQueryResultGame(type=InlineQueryResultType.GAME, id=token_hex(2), game_short_name=game_short_name)])
+
+
+async def inline_share_card(player):
+    """The Mini App card for inline mode: media, caption and Play with the sender's referral link,
+    so the sender is known from the link (no chosen_inline_result needed)."""
+    user = game.get_user(player.id, False) or game.register_user(player.id, player.username or "", player.first_name, 0)
+    code = game.throws.referral_code(user.id)
+    url = mini_app.mini_app_link(await utils.bot_username(bot), mini_app.referral_param(code))
+    caption = templator.get("share_invite_caption", game.throws.config.invite_text)
+    return mini_app.share_result(f"invite_{code}"[:64], caption, templator.get("share_play_button"), url)
 
 
 @dp.chosen_inline_result()
@@ -712,6 +784,8 @@ async def bot_1():
     dp.include_routers(commands.router, admins.router, callbacks.router, messages.router)
     dp.pre_checkout_query.register(process_pre_checkout)
     dp.message.register(success_payment, F.successful_payment)
+    dp.message.register(write_access_allowed, F.write_access_allowed)
+    await setup_mini_app_menu()
     await dp.start_polling(bot, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 
 

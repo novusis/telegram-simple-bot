@@ -52,7 +52,7 @@ async def start(message: types.Message, command: CommandObject):
         else:
             await bot_main.send_info_message(message.chat.id, templator.get('start_welcome_back', user.name, status), markup)
             bot_main.simple_analytics.set_player(message.from_user.id)
-        await bot.send_game(message.chat.id, bot_main.GameConfig.app('short_game_name'))
+        await bot_main.send_play(message.chat.id)
     except Exception as e:
         bot_main.traceback.print_exc()
         print(f"\033[91m.start > ERROR <{e}>\033[0m")

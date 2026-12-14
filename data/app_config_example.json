@@ -6,6 +6,13 @@
     "token": "YOUR_TELEGRAM_TOKEN",
     "app_url": "YOUR_WEB_APP_URL",
     "short_game_name": "YOUR_SHORT_GAME_NAME",
+    "mini_app": {
+      "enabled": false,
+      "name": "rubber",
+      "share_media_url": "",
+      "share_media_type": "mpeg4",
+      "share_thumbnail_url": ""
+    },
     "templates_data": "data/templates_data.json",
     "db_uri": "db/application.db",
     "db_resources_uri": "db/resources.db",

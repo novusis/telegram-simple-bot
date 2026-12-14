@@ -231,6 +231,15 @@ SCHEMA = (
     )""",
     "CREATE INDEX IF NOT EXISTS game_share_joins_user ON game_share_joins (user_id)",
     "CREATE INDEX IF NOT EXISTS game_share_joins_sharer ON game_share_joins (sharer_id)",
+    # Best score of a player in a chat for Mini App launches (chat_instance of initData): replaces the
+    # Telegram score table of a game message (setGameScore), see docs/API.md leaderboard.get.
+    """CREATE TABLE IF NOT EXISTS chat_scores (
+        chat_instance TEXT NOT NULL,
+        user_id INTEGER NOT NULL,
+        best INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (chat_instance, user_id)
+    )""",
     # The first sharer of a player without a private chat with the bot; credited on the first bot start.
     """CREATE TABLE IF NOT EXISTS pending_referrals (
         invitee_id INTEGER PRIMARY KEY,
@@ -726,6 +735,41 @@ class ThrowsService:
         ]
         result.sort(key=lambda item: (-item["score"], item["user_id"]))
         return week, week + WEEK_SECONDS - now, result
+
+    # ------------------------------------------------------------------ chat scores
+
+    def record_chat_score(self, chat_instance, user_id, score):
+        """Keeps the best score of the player in the chat. Returns True when the best grew."""
+        if not chat_instance or score <= 0:
+            return False
+        chat = str(chat_instance)[:64]
+        with self._transaction() as conn:
+            row = conn.execute("SELECT best FROM chat_scores WHERE chat_instance = ? AND user_id = ?",
+                               (chat, user_id)).fetchone()
+            if row and row[0] >= score:
+                return False
+            conn.execute(
+                """INSERT INTO chat_scores (chat_instance, user_id, best, updated_at) VALUES (?, ?, ?, ?)
+                   ON CONFLICT (chat_instance, user_id) DO UPDATE SET best = excluded.best,
+                   updated_at = excluded.updated_at""",
+                (chat, user_id, score, self.now()),
+            )
+        return True
+
+    def chat_top(self, chat_instance, limit=100):
+        """Rows dict(user_id, name, username, external_id, score) of the chat, best first (ties by
+        the earlier record, then user id)."""
+        if not chat_instance:
+            return []
+        with self._read() as conn:
+            rows = conn.execute(
+                """SELECT u.id, u.name, u.username, u.external_id, c.best
+                   FROM chat_scores c JOIN users u ON u.id = c.user_id
+                   WHERE c.chat_instance = ?
+                   ORDER BY c.best DESC, c.updated_at, u.id LIMIT ?""",
+                (str(chat_instance)[:64], int(limit)),
+            ).fetchall()
+        return [{"user_id": r[0], "name": r[1], "username": r[2], "external_id": r[3], "score": r[4]} for r in rows]
 
     # ------------------------------------------------------------------ referrals
 

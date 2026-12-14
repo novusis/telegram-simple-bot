@@ -761,6 +761,9 @@ class FakeBot:
         self.send_invoice_error = None
         self.high_scores_error = None
         self.high_scores = []
+        self.messages = []
+        self.prepared = []
+        self.prepare_error = None
 
     async def set_game_score(self, **kwargs):
         self.scores.append(kwargs)
@@ -784,6 +787,16 @@ class FakeBot:
     async def get_me(self):
         return FakeMe()
 
+    async def send_message(self, chat_id, text, **kwargs):
+        self.messages.append((chat_id, text))
+
+    async def save_prepared_inline_message(self, **kwargs):
+        from aiogram.types import PreparedInlineMessage
+        self.prepared.append(kwargs)
+        if self.prepare_error:
+            raise self.prepare_error
+        return PreparedInlineMessage(id="prep1", expiration_date=T0 + 3600)
+
 
 class GameApiMethodsTest(GameApiTest):
     def test_session_get(self):
@@ -792,7 +805,7 @@ class GameApiMethodsTest(GameApiTest):
             "user_id": 111, "name": "Anna", "best": 0, "week_best": 0,
             "throws": {"balance": 20, "regen_cap": 10, "regen_interval": 900, "next_in": 0},
             "attempts_required": False, "bot_chat": True, "bot_url": "https://t.me/rubber_bot",
-            "admin": False,
+            "admin": False, "launch": "game", "chat_scores": True, "invited_by": "",
         }})
         self.game.register_user(333, "", "Shared", 0)  # played a shared game, never started the bot
         self.assertFalse(self.call("session.get", token="333")["r"]["bot_chat"])
@@ -1108,6 +1121,24 @@ class RemoveFriendBotTest(unittest.TestCase):
         asyncio.run(callbacks.callback_message(FakeCallback(user_id, data)))
         return self.telegram.edited[-1]
 
+    def test_write_access_allowed(self):
+        """Mini App requestWriteAccess: the bot may write to the player, the pending inviter gets the bonus."""
+        dana = self.game.register_user(444, "dana", "Dana", 0)
+        with sqlite3.connect(self.game.db.db_name) as conn:
+            conn.execute("INSERT INTO pending_referrals (invitee_id, inviter_id, created_at) VALUES (?, ?, 0)",
+                         (dana.id, self.anna.id))
+        before = self.game.throws.get_throws(self.anna.id)["balance"]
+        message = FakeMessage(444, "", "dana")
+        asyncio.run(self.bot_main.write_access_allowed(message))
+        dana = self.game.get_user(444)
+        self.assertTrue(dana.has_bot_chat())
+        self.assertEqual(self.game.throws.get_throws(self.anna.id)["balance"], before + 10)
+        # A repeat changes nothing; an unknown player is registered with the private chat.
+        asyncio.run(self.bot_main.write_access_allowed(message))
+        self.assertEqual(self.game.throws.get_throws(self.anna.id)["balance"], before + 10)
+        asyncio.run(self.bot_main.write_access_allowed(FakeMessage(555, "", "eva")))
+        self.assertTrue(self.game.get_user(555).has_bot_chat())
+
     def test_command_lists_friends(self):
         [(text, markup)] = self.command("/remove_friend")
         self.assertEqual(text, self.text("remove_friend_choose"))
@@ -1331,6 +1362,193 @@ class GameApiRequireAttemptsTest(GameApiTest):
         self.assertEqual(self.call("session.get")["r"]["best"], 0)
         self.assertTrue(self.call("session.get")["r"]["attempts_required"])
         self.assertEqual(self.call("purchase.create", {"product": "throws_10"})["e"], "unknown_product")
+
+
+class MiniAppInitDataTest(unittest.TestCase):
+    """Telegram.WebApp.initData check (web/mini_app.py)."""
+
+    def setUp(self):
+        from web import mini_app
+        self.mini_app = mini_app
+        self.now = 1_800_000_000
+
+    def init_data(self, **overrides):
+        import json
+        fields = {"auth_date": str(self.now - 60), "query_id": "AAH",
+                  "user": json.dumps({"id": 555, "first_name": "Eva", "username": "eva"}),
+                  "chat_instance": "-42", "chat_type": "group", "start_param": "ref_abcd1234",
+                  "signature": "sig"}
+        fields.update(overrides)
+        fields = {key: value for key, value in fields.items() if value is not None}
+        return self.mini_app.sign_init_data(fields, "TOKEN")
+
+    def test_valid(self):
+        context = self.mini_app.verify_init_data(self.init_data(), "TOKEN", now=self.now)
+        self.assertEqual(context, {
+            "user_id": 555, "mini_app": True, "start_param": "ref_abcd1234", "chat_type": "group",
+            "chat_instance": "-42", "user": {"username": "eva", "first_name": "Eva"},
+        })
+
+    def test_rejected(self):
+        verify = self.mini_app.verify_init_data
+        data = self.init_data()
+        self.assertIsNone(verify(data, "OTHER", now=self.now))
+        self.assertIsNone(verify(data.replace("Eva", "Eve"), "TOKEN", now=self.now))
+        self.assertIsNone(verify(data + "&hash=00", "TOKEN", now=self.now))  # repeated key
+        self.assertIsNone(verify(data, "TOKEN", now=self.now + 25 * 3600))  # older than 24 h
+        self.assertIsNone(verify(self.init_data(user=None), "TOKEN", now=self.now))
+        self.assertIsNone(verify(self.init_data(auth_date=None), "TOKEN", now=self.now))
+        self.assertIsNone(verify("a.b", "TOKEN", now=self.now))
+        self.assertIsNone(verify(None, "TOKEN", now=self.now))
+        self.assertIsNone(verify(data, "", now=self.now))
+
+    def test_bad_start_param_is_dropped(self):
+        context = self.mini_app.verify_init_data(self.init_data(start_param="x y"), "TOKEN", now=self.now)
+        self.assertEqual(context["start_param"], "")
+
+    def test_links(self):
+        from data.game_config import GameConfig
+        saved = GameConfig.app_config
+        try:
+            GameConfig.app_config = copy.deepcopy(saved)
+            GameConfig.app_config["application"]["mini_app"] = {"enabled": True, "name": "rubber"}
+            self.assertEqual(self.mini_app.mini_app_link("bot", "ref_abc"), "https://t.me/bot/rubber?startapp=ref_abc")
+            self.assertEqual(self.mini_app.mini_app_link("bot"), "https://t.me/bot/rubber")
+            GameConfig.app_config["application"]["mini_app"] = {"enabled": True}
+            self.assertEqual(self.mini_app.mini_app_link("bot", "ref_abc"), "https://t.me/bot?startapp=ref_abc")
+            self.assertEqual(self.mini_app.mini_app_link("bot"), "https://t.me/bot?startapp")
+            self.assertEqual(self.mini_app.referral_code("ref_abc"), "abc")
+            self.assertIsNone(self.mini_app.referral_code("g_rubber"))
+        finally:
+            GameConfig.app_config = saved
+
+
+@unittest.skipUnless(HAS_AIOGRAM, "aiogram is not installed")
+class GameApiMiniAppTest(GameApiTest):
+    """RPC with initData instead of the game launch token (docs/API.md, Mini App)."""
+
+    def setUp(self):
+        super().setUp()
+        from data.game_config import GameConfig
+        from web import mini_app
+        self.mini_app = mini_app
+        GameConfig.app_config["application"]["mini_app"] = {
+            "enabled": True, "name": "rubber",
+            "share_media_url": "https://game.example/rubber/share.mp4", "share_media_type": "mpeg4"}
+
+    def init_data(self, user_id=555, start_param=None, first_name="Eva", chat_instance=None):
+        import json
+        import time
+        fields = {"auth_date": str(int(time.time())),
+                  "user": json.dumps({"id": user_id, "first_name": first_name, "username": first_name.lower()})}
+        if start_param:
+            fields["start_param"] = start_param
+        if chat_instance:
+            fields["chat_instance"] = chat_instance
+            fields["chat_type"] = "group"
+        return self.mini_app.sign_init_data(fields, self.bot.token)
+
+    def test_chat_scores(self):
+        anna = self.init_data(111, first_name="Anna", chat_instance="-777")
+        boris = self.init_data(222, first_name="Boris", chat_instance="-777")
+        other_chat = self.init_data(222, first_name="Boris", chat_instance="-888")
+        self.assertTrue(self.call("session.get", token=anna)["r"]["chat_scores"])
+        self.assertFalse(self.call("session.get", token=self.init_data(111, first_name="Anna"))["r"]["chat_scores"])
+        self.assertEqual(self.call("leaderboard.get", token=anna)["r"], {"scores": []})
+
+        for token, attempt, score in [(anna, 1, 50), (boris, 2, 80), (anna, 3, 30), (other_chat, 4, 500)]:
+            self.call("attempt.start", {"attempt_id": aid(attempt)}, token=token)
+            self.assertFalse(self.call("attempt.finish", {"attempt_id": aid(attempt), "score": score},
+                                       token=token)["r"]["telegram_updated"])
+        self.assertEqual(self.call("leaderboard.get", token=anna)["r"]["scores"], [
+            {"position": 1, "name": "Boris", "score": 80, "is_self": False},
+            {"position": 2, "name": "Anna", "score": 50, "is_self": True},
+        ])
+        self.assertEqual(self.call("leaderboard.get", token=other_chat)["r"]["scores"],
+                         [{"position": 1, "name": "Boris", "score": 500, "is_self": True}])
+        self.assertEqual(self.bot.scores, [])
+
+    def test_first_launch_registers_player(self):
+        session = self.call("session.get", token=self.init_data())["r"]
+        self.assertEqual((session["user_id"], session["name"], session["launch"]), (555, "Eva", "mini_app"))
+        self.assertFalse(session["bot_chat"])
+        self.assertEqual(self.game.get_user(555).chat_id, 0)
+        self.assertEqual(self.call("session.get", token=self.init_data()[:-2] + "00")["e"], "unauthorized")
+
+    def test_scores_without_game_message(self):
+        token = self.init_data(user_id=111, first_name="Anna")
+        self.call("attempt.start", {"attempt_id": aid(3)}, token=token)
+        finish = self.call("attempt.finish", {"attempt_id": aid(3), "score": 70}, token=token)
+        self.assertEqual(finish["r"], {"best": 70, "week_best": 70, "telegram_updated": False})
+        self.assertEqual(self.call("score.submit", {"score": 90}, token=token)["r"], {"best": 90, "telegram_updated": False})
+        self.assertEqual(self.bot.scores, [])
+        self.assertEqual(self.call("leaderboard.get", token=token)["e"], "message_unavailable")
+        self.assertEqual(self.call("top.get", token=token)["r"]["scores"][0]["score"], 90)
+
+    def test_referral_from_start_param(self):
+        code = self.game.throws.referral_code(self.anna.id)
+        token = self.init_data(start_param=f"ref_{code}")
+        session = self.call("session.get", token=token)["r"]
+        self.assertEqual(session["invited_by"], "Anna")
+        self.assertEqual(self.game.throws.get_throws(self.anna.id)["balance"], 30)
+        eva = self.game.get_user(555)
+        self.assertIn(self.anna.id, self.game.throws.friend_ids(eva.id))
+        self.assertIn(eva.id, self.game.throws.friend_ids(self.anna.id))
+        self.assertEqual(self.bot.messages[-1][0], 111)
+        self.assertIn("Eva", self.bot.messages[-1][1])
+
+        # Repeated launches with the same link credit nothing and notify nobody.
+        sent = len(self.bot.messages)
+        self.assertEqual(self.call("session.get", token=token)["r"]["invited_by"], "")
+        self.assertEqual(self.game.throws.get_throws(self.anna.id)["balance"], 30)
+        self.assertEqual(len(self.bot.messages), sent)
+
+    def test_referral_rules(self):
+        code = self.game.throws.referral_code(self.anna.id)
+        # Own link: nothing happens.
+        self.assertEqual(self.call("session.get", token=self.init_data(111, f"ref_{code}", "Anna"))["r"]["invited_by"], "")
+        # A player with the private chat: friends, but no bonus (as /start ref_).
+        self.assertEqual(self.call("session.get", token=self.init_data(222, f"ref_{code}", "Boris"))["r"]["invited_by"], "Anna")
+        self.assertEqual(self.game.throws.get_throws(self.anna.id)["balance"], 20)
+        # Unknown code and other start parameters.
+        self.assertEqual(self.call("session.get", token=self.init_data(start_param="ref_zzzzzzzz"))["r"]["invited_by"], "")
+        self.assertEqual(self.call("session.get", token=self.init_data(start_param="g_rubber"))["r"]["invited_by"], "")
+
+    def test_invite_url(self):
+        code = self.game.throws.referral_code(self.anna.id)
+        self.assertEqual(self.call("invite.get")["r"]["url"], f"https://t.me/rubber_bot/rubber?startapp=ref_{code}")
+
+    def test_share_prepare(self):
+        code = self.game.throws.referral_code(self.anna.id)
+        response = self.call("share.prepare", {"kind": "score", "score": 1234})["r"]
+        self.assertEqual(response["id"], "prep1")
+        self.assertEqual(response["expires"], T0 + 3600)
+        self.assertEqual(response["url"], f"https://t.me/rubber_bot/rubber?startapp=ref_{code}")
+        self.assertIn("1234", response["text"])
+        prepared = self.bot.prepared[-1]
+        self.assertEqual(prepared["user_id"], 111)
+        self.assertTrue(prepared["allow_group_chats"])
+        result = prepared["result"]
+        self.assertEqual(result.mpeg4_url, "https://game.example/rubber/share.mp4")
+        self.assertEqual(result.reply_markup.inline_keyboard[0][0].url, response["url"])
+
+        invite = self.call("share.prepare", {})["r"]
+        self.assertEqual(invite["url"], response["url"])
+        self.assertEqual(self.call("share.prepare", {"kind": "score"})["e"], "bad_params")
+        self.assertEqual(self.call("share.prepare", {"kind": "gif"})["e"], "bad_params")
+        self.assertEqual(self.call("share.prepare", {"kind": "score", "score": True})["e"], "bad_params")
+
+        from aiogram.exceptions import TelegramBadRequest
+        self.bot.prepare_error = TelegramBadRequest(method=None, message="Bad Request: USER_ID_INVALID")
+        self.assertEqual(self.call("share.prepare", {})["e"], "telegram_unavailable")
+
+    def test_share_prepare_text_card(self):
+        from data.game_config import GameConfig
+        GameConfig.app_config["application"]["mini_app"] = {"enabled": True}
+        self.call("share.prepare", {})
+        result = self.bot.prepared[-1]["result"]
+        self.assertEqual(result.type, "article")
+        self.assertTrue(result.reply_markup.inline_keyboard[0][0].url.startswith("https://t.me/rubber_bot?startapp=ref_"))
 
 
 if __name__ == "__main__":

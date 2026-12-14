@@ -430,5 +430,29 @@
   "friend_add_removed_by_you": {
     "en": "You removed <b>{0}</b> from friends. To make friends again, open «🚫 Not friends» under the friends list.",
     "ru": "Вы удалили <b>{0}</b> из друзей. Чтобы снова подружиться, откройте «🚫 Не друзья» под списком друзей."
+  },
+  "invite_friend_added": {
+    "en": "\uD83E\uDD1D <b>{0}</b> opened the game with your link and is now your friend",
+    "ru": "\uD83E\uDD1D <b>{0}</b> открыл игру по вашей ссылке и теперь у вас в друзьях"
+  },
+  "share_invite_caption": {
+    "en": "{0}\nThrow the tyre as far as you can \uD83D\uDEDE",
+    "ru": "{0}\nБросай шину как можно дальше \uD83D\uDEDE"
+  },
+  "share_score_caption": {
+    "en": "My throw: <b>{0} m</b> \uD83D\uDEDE\nCan you beat it?",
+    "ru": "Мой бросок: <b>{0} м</b> \uD83D\uDEDE\nПобьёшь?"
+  },
+  "share_play_button": {
+    "en": "\uD83D\uDEDE Play",
+    "ru": "\uD83D\uDEDE Играть"
+  },
+  "mini_app_play_text": {
+    "en": "Tap the button to play Rubber",
+    "ru": "Нажмите кнопку, чтобы играть в Rubber"
+  },
+  "mini_app_play_button": {
+    "en": "\uD83D\uDEDE Play Rubber",
+    "ru": "\uD83D\uDEDE Играть в Rubber"
   }
 }

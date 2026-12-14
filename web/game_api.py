@@ -1,6 +1,6 @@
 """Rubber game API: one JSON RPC endpoint, POST /api/v1/rpc.
 
-Request message:  {"v": 1, "id": 7, "m": "score.submit", "a": "<launch token>", "p": {"score": 120}}
+Request message:  {"v": 1, "id": 7, "m": "score.submit", "a": "<launch token or initData>", "p": {"score": 120}}
 Response message: {"v": 1, "id": 7, "ok": true, "r": {...}}
                   {"v": 1, "id": 7, "ok": false, "e": "unauthorized"}
 
@@ -8,6 +8,7 @@ Methods are described in docs/API.md.
 """
 
 import logging
+from html import escape
 
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramForbiddenError
 from aiogram.types import LabeledPrice
@@ -15,12 +16,16 @@ from aiogram.types import LabeledPrice
 import utils
 from data.game_config import GameConfig
 from throws import ThrowsError, ThrowsService
+from web import mini_app
 from web.game_launch import verify_game_launch
 
 VERSION = 1
 
 MAX_SCORE = 2_147_483_647
 MAX_TOP = 100
+SHARE_KINDS = ("invite", "score")
+# Keys of the game message in a launch context: setGameScore and getGameHighScores take them.
+MESSAGE_KEYS = ("chat_id", "message_id", "inline_message_id")
 
 
 class ApiError(Exception):
@@ -50,6 +55,7 @@ class GameApi:
             "purchase.send": self.purchase_send,
             "bot.get": self.bot_get,
             "stats.send": self.stats_send,
+            "share.prepare": self.share_prepare,
         }
         # Methods without the launch token: a page opened outside Telegram shows the bot contact.
         self.public_methods = {"bot.get"}
@@ -74,9 +80,7 @@ class GameApi:
             if message.get("m") in self.public_methods:
                 context = None
             else:
-                context = verify_game_launch(message.get("a"), self.bot.token)
-                if context is None:
-                    raise ApiError("unauthorized")
+                context = self._authorize(message.get("a"))
 
             result = await handler(context, params)
         except ThrowsError as error:
@@ -88,6 +92,28 @@ class GameApi:
             return {"v": VERSION, "id": request_id, "ok": False, "e": "internal"}
 
         return {"v": VERSION, "id": request_id, "ok": True, "r": result}
+
+    def _authorize(self, auth):
+        """Context of the launch token from the game message or of Telegram.WebApp.initData (Mini App)."""
+        if mini_app.looks_like_init_data(auth):
+            context = mini_app.verify_init_data(auth, self.bot.token)
+            if context is None:
+                raise ApiError("unauthorized")
+            if self.game.get_user(context["user_id"], False) is None:
+                # The first launch of the Mini App registers the player, as Play on a game message does.
+                # chat_id stays 0 until the player starts the private chat with the bot.
+                info = context["user"]
+                self.game.register_user(context["user_id"], info["username"], info["first_name"], 0)
+            return context
+        context = verify_game_launch(auth, self.bot.token)
+        if context is None:
+            raise ApiError("unauthorized")
+        return context
+
+    @staticmethod
+    def _game_message(context):
+        """chat_id/message_id or inline_message_id of the launch game message; {} for the Mini App."""
+        return {key: context[key] for key in MESSAGE_KEYS if key in context}
 
     def _user(self, context):
         user = self.game.get_user(context["user_id"], False)
@@ -106,6 +132,7 @@ class GameApi:
         except TelegramAPIError as error:
             logging.warning("Telegram getMe failed (%s)", type(error).__name__)
             username = ""
+        invited_by = await self._apply_start_param(user, context)
         return {
             "user_id": context["user_id"],
             "name": self._display_name(user),
@@ -116,7 +143,48 @@ class GameApi:
             "bot_chat": user.has_bot_chat(),
             "bot_url": f"https://t.me/{username}" if username else "",
             "admin": self._is_admin(user),
+            "launch": "mini_app" if context.get("mini_app") else "game",
+            # leaderboard.get has a table: the game message, or the chat the Mini App was opened from.
+            "chat_scores": bool(self._game_message(context) or context.get("chat_instance")),
+            "invited_by": invited_by,
         }
+
+    async def _apply_start_param(self, user, context):
+        """Mini App link with startapp=ref_<code>: the player and the inviter become friends, and the
+        inviter gets invite_bonus once if the player has not started the private chat with the bot
+        (the same rule as /start ref_<code>, docs/API.md 3.2). Returns the inviter's name when the
+        friendship is new, otherwise "". Repeated launches with the same link change nothing."""
+        code = mini_app.referral_code(context.get("start_param"))
+        if not code:
+            return ""
+        inviter_id = self.throws.resolve_referral_code(code)
+        if inviter_id is None or inviter_id == user.id:
+            return ""
+        inviter = self.game.users.get(inviter_id)
+        if inviter is None:
+            return ""
+        new_friend = False
+        if not self.throws.friendship_blocked(user.id, inviter_id):
+            new_friend = self.game.add_user_to_followers(user, inviter)
+            self.game.add_user_to_followers(inviter, user)
+        bonus, inviter_throws = self.throws.apply_referral(inviter_id, user.id, user.external_id, not user.has_bot_chat())
+        if (bonus or new_friend) and inviter.has_bot_chat():
+            await self._notify_inviter(inviter, user, bonus, inviter_throws)
+        return self._display_name(inviter) if new_friend else ""
+
+    async def _notify_inviter(self, inviter, user, bonus, inviter_throws):
+        templator = getattr(self.game, "templator", None)
+        name = escape(self._display_name(user))
+        if templator is None:
+            text = f"{name} joined by your invite" + (f": +{bonus}" if bonus else "")
+        elif bonus:
+            text = templator.get("invite_bonus_received", name, bonus, inviter_throws["balance"])
+        else:
+            text = templator.get("invite_friend_added", name)
+        try:
+            await self.bot.send_message(inviter.chat_id, text)
+        except TelegramAPIError as error:
+            logging.info("Inviter notification failed (%s)", type(error).__name__)
 
     async def stats_send(self, context, params):
         """A batch of game statistics events (docs/API.md, stats.send). Idempotent per (sid, seq)."""
@@ -162,8 +230,14 @@ class GameApi:
         return {"best": user.scores or 0, "telegram_updated": telegram_updated}
 
     async def _set_telegram_score(self, context, score):
+        message = self._game_message(context)
+        if not message:
+            # Mini App launch: no game message with a Telegram score table; a launch from a chat
+            # keeps the chat's table on the server (chat_instance, see leaderboard.get).
+            self.throws.record_chat_score(context.get("chat_instance"), self._user(context).id, score)
+            return False
         try:
-            await self.bot.set_game_score(score=score, **context)
+            await self.bot.set_game_score(score=score, user_id=context["user_id"], **message)
         except TelegramBadRequest as error:
             # Telegram rejects a score that is equal to or below the saved best (BOT_SCORE_NOT_MODIFIED).
             # Other bad requests are permanent for this game message (an old, deleted or foreign inline
@@ -247,10 +321,62 @@ class GameApi:
             raise ApiError("telegram_unavailable")
         code = self.throws.referral_code(user.id)
         return {
-            "url": utils.invite_url(username, code),
+            "url": self._invite_url(username, code),
             "text": self.throws.config.invite_text,
             "bonus": self.throws.config.invite_bonus,
         }
+
+    @staticmethod
+    def _invite_url(username, code):
+        """Mini App link with startapp=ref_<code> when the Mini App is enabled, otherwise /start ref_<code>."""
+        if mini_app.enabled():
+            return mini_app.mini_app_link(username, mini_app.referral_param(code))
+        return utils.invite_url(username, code)
+
+    async def share_prepare(self, context, params):
+        """Stores the card for Telegram.WebApp.shareMessage (savePreparedInlineMessage): media or text,
+        the caption and the Play button with the player's referral link (docs/API.md, share.prepare)."""
+        kind = params.get("kind", "invite")
+        if kind not in SHARE_KINDS:
+            raise ApiError("bad_params")
+        score = params.get("score", 0)
+        if type(score) is not int or not 0 <= score <= MAX_SCORE:
+            raise ApiError("bad_params")
+        if kind == "score" and score <= 0:
+            raise ApiError("bad_params")
+        user = self._user(context)
+        try:
+            username = await utils.bot_username(self.bot)
+        except TelegramAPIError as error:
+            logging.warning("Telegram getMe failed (%s)", type(error).__name__)
+            raise ApiError("telegram_unavailable")
+        code = self.throws.referral_code(user.id)
+        url = self._invite_url(username, code)
+        caption, button = self._share_texts(kind, score)
+        result = mini_app.share_result(f"{kind}_{code}"[:64], caption, button, url)
+        try:
+            prepared = await self.bot.save_prepared_inline_message(
+                user_id=context["user_id"], result=result,
+                allow_user_chats=True, allow_bot_chats=False, allow_group_chats=True, allow_channel_chats=True)
+        except TelegramAPIError as error:
+            logging.warning("Telegram savePreparedInlineMessage failed (%s): %s", type(error).__name__,
+                            getattr(error, "message", ""))
+            raise ApiError("telegram_unavailable")
+        expires = prepared.expiration_date
+        expires = int(expires.timestamp()) if hasattr(expires, "timestamp") else int(expires or 0)
+        return {"id": prepared.id, "expires": expires, "url": url, "text": caption}
+
+    def _share_texts(self, kind, score):
+        """(caption, button text) of the shared card from the templates, English without a templator."""
+        templator = getattr(self.game, "templator", None)
+        if templator is None:
+            caption = f"My throw: {score} m. Can you beat it?" if kind == "score" else self.throws.config.invite_text
+            return caption, "Play"
+        if kind == "score":
+            caption = templator.get("share_score_caption", score)
+        else:
+            caption = templator.get("share_invite_caption", self.throws.config.invite_text)
+        return caption, templator.get("share_play_button")
 
     @staticmethod
     def _daily_view(daily):
@@ -339,8 +465,22 @@ class GameApi:
         }
 
     async def leaderboard_get(self, context, _params):
+        message = self._game_message(context)
+        if not message:
+            # Mini App launch: the chat's table from chat_scores when the app was opened from a chat,
+            # otherwise there is no table (clients show the friends or the global table).
+            if not context.get("chat_instance"):
+                raise ApiError("message_unavailable")
+            user = self._user(context)
+            return {
+                "scores": [
+                    {"position": position, "name": row["name"] or row["username"] or str(row["external_id"]),
+                     "score": row["score"], "is_self": row["user_id"] == user.id}
+                    for position, row in enumerate(self.throws.chat_top(context["chat_instance"], MAX_TOP), start=1)
+                ],
+            }
         try:
-            rows = await self.bot.get_game_high_scores(**context)
+            rows = await self.bot.get_game_high_scores(user_id=context["user_id"], **message)
         except TelegramBadRequest as error:
             # The game message has no table for this player any more (see _set_telegram_score).
             logging.warning("Telegram leaderboard rejected for %s: %s", self._message_kind(context), error.message)
