@@ -22,13 +22,19 @@
             touch-action: none;
         }
 
-        #unity-container {
+        #unity-container, #loading-screen, #crash-screen {
             position: fixed;
-            top: var(--tg-inset-top, 0px);
-            right: var(--tg-inset-right, 0px);
-            bottom: var(--tg-inset-bottom, 0px);
-            left: var(--tg-inset-left, 0px);
+            top: calc(max(env(safe-area-inset-top, 0px), var(--tg-inset-top, 0px)) + var(--tg-content-top, 0px));
+            right: calc(max(env(safe-area-inset-right, 0px), var(--tg-inset-right, 0px)) + var(--tg-content-right, 0px));
+            bottom: calc(max(env(safe-area-inset-bottom, 0px), var(--tg-inset-bottom, 0px)) + var(--tg-content-bottom, 0px));
+            left: calc(max(env(safe-area-inset-left, 0px), var(--tg-inset-left, 0px)) + var(--tg-content-left, 0px));
             background: #231f20;
+        }
+
+        #unity-container {
+            display: flex;
+            align-items: center;
+            justify-content: center;
         }
 
         #unity-canvas {
@@ -39,8 +45,6 @@
         }
 
         #loading-screen {
-            position: fixed;
-            inset: 0;
             z-index: 10;
             display: flex;
             flex-direction: column;
@@ -97,8 +101,6 @@
         }
 
         #crash-screen {
-            position: fixed;
-            inset: 0;
             z-index: 20;
             display: none;
             flex-direction: column;
@@ -170,10 +172,18 @@
         console_log("script.onload");
 
         if (isMiniApp) {
-            // telegram-web-app.js replaces Telegram.WebView: subscribe to its events again.
-            wrapWebViewEvents();
             const webApp = window.Telegram && window.Telegram.WebApp;
             if (webApp) {
+                // The SDK may have received the initial insets before our load handler.
+                const syncInsets = () => {
+                    telegramFullscreen = webApp.isFullscreen;
+                    telegramInsets.safe = webApp.safeAreaInset;
+                    telegramInsets.content = webApp.contentSafeAreaInset;
+                    applyTelegramInsets();
+                };
+                ["fullscreenChanged", "safeAreaChanged", "contentSafeAreaChanged"].forEach(
+                    event => webApp.onEvent(event, syncInsets));
+                syncInsets();
                 webApp.ready();
                 webApp.expand();
                 if (typeof webApp.disableVerticalSwipes === "function") {
@@ -203,6 +213,7 @@
                         onTelegramEvent(eventType, eventData);
                     });
                 });
+                requestTelegramFullscreen();
                 TelegramGameProxy.onEvent("eventType", (eventType, eventData) => {
                     console_log("Event received: " + eventType + ", Data: " + JSON.stringify(eventData));
                 });
@@ -247,12 +258,12 @@
     }
 
     function applyTelegramInsets() {
-        const safe = telegramFullscreen && telegramInsets.safe || {};
-        const content = telegramFullscreen && telegramInsets.content || {};
+        const safe = telegramInsets.safe || {};
+        const content = telegramInsets.content || {};
         const style = document.documentElement.style;
         ["top", "right", "bottom", "left"].forEach(function (side) {
-            const value = (Number(safe[side]) || 0) + (Number(content[side]) || 0);
-            style.setProperty("--tg-inset-" + side, value + "px");
+            style.setProperty("--tg-inset-" + side, (Number(safe[side]) || 0) + "px");
+            style.setProperty("--tg-content-" + side, (Number(content[side]) || 0) + "px");
         });
         resizeCanvasToViewport(document.querySelector("#unity-canvas"));
     }
@@ -262,10 +273,11 @@
         switch (eventType) {
             case "fullscreen_changed":
                 telegramFullscreen = !!data.is_fullscreen;
-                if (telegramFullscreen) {
-                    postTelegramEvent("web_app_request_safe_area");
-                    postTelegramEvent("web_app_request_content_safe_area");
+                if (!telegramFullscreen) {
+                    telegramInsets.safe = telegramInsets.content = null;
                 }
+                postTelegramEvent("web_app_request_safe_area");
+                postTelegramEvent("web_app_request_content_safe_area");
                 applyTelegramInsets();
                 break;
             case "fullscreen_failed":
@@ -350,17 +362,23 @@
 
     function resizeCanvasToViewport(canvas) {
         const container = document.querySelector("#unity-container");
-        canvas.style.width = container.clientWidth + "px";
-        canvas.style.height = container.clientHeight + "px";
+        const width = container.clientWidth;
+        const height = container.clientHeight;
+        if (!width || !height) return;
+        canvas.style.width = Math.min(width, Math.floor(height * 1.5)) + "px";
+        canvas.style.height = Math.min(height, Math.floor(width * 1.5)) + "px";
     }
 
-    listenTelegramEvents();
-    requestTelegramFullscreen();
+    if (!isMiniApp) listenTelegramEvents();
 
     window.addEventListener("load", () => {
         const canvas = document.querySelector("#unity-canvas");
         resizeCanvasToViewport(canvas);
 
+        if (window.ResizeObserver) {
+            new ResizeObserver(() => resizeCanvasToViewport(canvas))
+                .observe(document.querySelector("#unity-container"));
+        }
         window.addEventListener("resize", () => resizeCanvasToViewport(canvas));
         window.addEventListener("orientationchange", () => {
             setTimeout(() => resizeCanvasToViewport(canvas), 100);
