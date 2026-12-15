@@ -31,12 +31,6 @@
             background: #231f20;
         }
 
-        #unity-container {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-
         #unity-canvas {
             display: block;
             width: 100%;
@@ -265,7 +259,6 @@
             style.setProperty("--tg-inset-" + side, (Number(safe[side]) || 0) + "px");
             style.setProperty("--tg-content-" + side, (Number(content[side]) || 0) + "px");
         });
-        resizeCanvasToViewport(document.querySelector("#unity-canvas"));
     }
 
     function onTelegramEvent(eventType, eventData) {
@@ -360,30 +353,10 @@
         }
     }
 
-    function resizeCanvasToViewport(canvas) {
-        const container = document.querySelector("#unity-container");
-        const width = container.clientWidth;
-        const height = container.clientHeight;
-        if (!width || !height) return;
-        canvas.style.width = Math.min(width, Math.floor(height * 1.5)) + "px";
-        canvas.style.height = Math.min(height, Math.floor(width * 1.5)) + "px";
-    }
-
     if (!isMiniApp) listenTelegramEvents();
 
     window.addEventListener("load", () => {
         const canvas = document.querySelector("#unity-canvas");
-        resizeCanvasToViewport(canvas);
-
-        if (window.ResizeObserver) {
-            new ResizeObserver(() => resizeCanvasToViewport(canvas))
-                .observe(document.querySelector("#unity-container"));
-        }
-        window.addEventListener("resize", () => resizeCanvasToViewport(canvas));
-        window.addEventListener("orientationchange", () => {
-            setTimeout(() => resizeCanvasToViewport(canvas), 100);
-        });
-
         window.addEventListener("pointerdown", requestBrowserFullscreen, { once: true });
         window.addEventListener("touchstart", requestBrowserFullscreen, { once: true, passive: true });
 
@@ -421,7 +394,8 @@
                 streamingAssetsUrl: "StreamingAssets",
                 companyName: "DefaultCompany",
                 productName: "Rubber",
-                productVersion: "0.3.3",
+                productVersion: "0.3.4",
+                autoSyncPersistentDataPath: true,
                 matchWebGLToCanvasSize: true,
             }, (progress) => {
                 const progressPercent = Math.floor(progress * 100);
@@ -429,7 +403,6 @@
                 document.getElementById("loading-bar-fill").style.width = progressPercent + "%";
             }).then(() => {
                 console_log("load unity player complete!");
-                resizeCanvasToViewport(canvas);
                 // The scene's first frame can take a while (pools, LOD atlas); the page loader stays at 100%
                 // until the game calls RubberHideHtmlLoader from its own loading screen. The timeout covers
                 // a build without that call.

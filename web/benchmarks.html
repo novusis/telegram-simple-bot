@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rubber · Сравнение прогонов</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#10151c;color:#ebeff7;font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1320px;margin:auto;padding:32px 4vw}
+header,.row,#metrics,#legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.row{justify-content:space-between}
+h1,h2,p{margin:0}h1{font-size:clamp(25px,4vw,40px);letter-spacing:-.045em}h2{font-size:18px}
+p,small,th,footer{color:#a6b6c8}p,footer{font-size:13px}
+b{color:#79ebbb;letter-spacing:.12em;font-size:12px}
+section{margin:22px 0;background:#19212c;border:1px solid #304053;border-radius:16px;padding:18px}
+.scroll{overflow:auto;max-height:300px;margin:10px 0}
+table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-size:14px}
+td,th{padding:10px 12px;border-bottom:1px solid #304053}
+th{font-size:12px;font-weight:500;position:sticky;top:0;background:#19212c}
+td:first-child,th:first-child{text-align:left;padding-left:0}
+input{accent-color:#7ce9c0;vertical-align:middle;width:16px;height:16px;cursor:pointer}
+label,button{cursor:pointer}button,#metrics label{font:inherit;font-size:13px;color:#cbd9e7;background:#101720;border:1px solid #35465a;border-radius:8px;padding:7px 11px}
+button:hover,#metrics label:has(:checked){color:#89f4c8;border-color:#57c49a;background:#173934}
+#metrics{margin:15px 0;gap:7px}#metrics input{margin:0 6px 1px 0}
+#legend{font-size:12px}canvas{display:block;width:100%;height:340px;touch-action:pan-y}
+#cursor{min-height:48px;font-size:13px;margin-top:10px;white-space:pre-line}
+.good{color:#7ce9c0}.bad{color:#ff9987}code{color:#b8cae1}
+[hidden]{display:none}
+@media(max-width:650px){main{padding:18px 10px}section{padding:12px}canvas{height:260px}}
+</style>
+<main>
+<header><div><b>RUBBER / WEBGL</b><h1>Сравнение прогонов</h1></div><code>rubber-20261215-210629</code></header>
+<section id="empty" hidden>Пока нет завершённых прогонов. Откройте Benchmark в паузе стартового меню и нажмите Run test.</section>
+<div id="content">
+<section>
+<div class="row"><h2>Прогоны</h2><button id="reset">Два последних</button></div>
+<div class="scroll"><table><thead><tr><th>Показать · ID</th><th>Дата UTC</th><th>Качество</th><th>Экран · масштаб</th><th>Платформа</th><th>Версия · сборка</th><th>Скорость</th><th>GPU</th></tr></thead><tbody id="list"></tbody></table></div>
+<p>Первый выбранный прогон в таблице служит базой сравнения. Время загрузки и прогрев исключены.</p>
+</section>
+<section>
+<div class="row"><h2>По времени повтора</h2><button id="mode">Разделить графики</button></div>
+<div id="metrics"></div><p id="hint"></p>
+<div id="graphs"></div><div id="legend"></div><div id="cursor"></div>
+</section>
+<section><h2>Итоги и разница с базой</h2><div class="scroll"><table><thead id="columns"></thead><tbody id="summary"></tbody></table></div>
+<p>Средний FPS рассчитан по всем кадрам. В итогах для P95 показано худшее секундное окно, для пика кадра и памяти — максимум. Долгие кадры превышают 33,33 мс.</p></section>
+<footer>CPU — время выполнения рендера Unity на основном потоке. GPU — асинхронный таймер WebGL, возможна задержка в несколько кадров. Прочерк означает отсутствие замера. Время CPU и GPU может перекрываться.</footer>
+</div>
+</main>
+<script>
+"use strict";
+const runs=__RUNS__;
+const el=id=>document.getElementById(id);
+const names=["FPS","Кадр, мс","P95, мс","Пик, мс","CPU, мс","GPU, мс","Вызовы отрисовки","Unity, МиБ","Долгие, %"];
+const colors=["#73e7ba","#ffb35c","#80baff","#ff8b9b","#c9a6ff","#e5df74","#68e1fe","#f98dd3","#cbb99a"];
+const fmt=x=>x==null?"—":Number(x.toFixed(2)).toLocaleString("ru-RU");
+function prepare(r){
+  r.rows=[];
+  for(let i=0;i<r.samples.length;i+=10){
+    const [t,n,ms,p95,peak,cpu,gpu,draw,mem,slow]=r.samples.slice(i,i+10);
+    r.rows.push({t:t/1000,n,ms,values:[1000*n/ms,ms/n,p95/1000,peak/1000,
+      cpu<0?null:cpu/1000,gpu<0?null:gpu/1000,draw<0?null:draw,mem,100*slow/n]});
+  }
+  const total=r.rows.reduce((a,v)=>a+v.ms,0), count=r.rows.reduce((a,v)=>a+v.n,0);
+  r.stats=names.map((_,k)=>{
+    if(k===0)return count*1000/total;
+    const rows=r.rows.filter(row=>row.values[k]!=null);
+    if(!rows.length)return null;
+    if([2,3,7].includes(k))return Math.max(...rows.map(row=>row.values[k]));
+    return rows.reduce((a,v)=>a+v.n*v.values[k],0)/rows.reduce((a,v)=>a+v.n,0);
+  });
+  r.short=r.id.slice(0,12);
+}
+function choice(parent,text,checked){
+  const label=document.createElement("label"), box=document.createElement("input");
+  box.type="checkbox";box.checked=checked;box.onchange=refresh;
+  label.append(box,text);parent.append(label);return box;
+}
+const metrics=names.map((name,k)=>choice(el("metrics"),name,[1,4,5].includes(k)));
+runs.forEach((r,i)=>{
+  prepare(r);
+  const tr=el("list").insertRow();
+  r.box=choice(tr.insertCell()," "+r.short,i<2);
+  for(const text of [r.created.slice(0,16).replace("T"," "),r.quality,r.width+"×"+r.height+" · "+fmt(r.scale),
+    r.platform,r.version+" · "+r.build.slice(0,8),fmt(r.speed)+"×",r.renderer])tr.insertCell().textContent=text;
+});
+let split=false;
+function graph(lines,normalized){
+  const canvas=document.createElement("canvas");el("graphs").append(canvas);
+  const ctx=canvas.getContext("2d"),w=canvas.clientWidth,h=canvas.clientHeight,dpr=window.devicePixelRatio||1;
+  canvas.width=w*dpr;canvas.height=h*dpr;ctx.scale(dpr,dpr);
+  const left=49,top=26,bottom=h-34,span=w-left-16,x=t=>left+t/143.05*span;
+  const high=normalized?100:Math.max(1,...lines.map(l=>l.max))*1.05;
+  const y=v=>bottom-(bottom-top)*v/high;
+  function paint(time){
+    ctx.clearRect(0,0,w,h);ctx.font="12px system-ui";ctx.fillStyle="#adbed1";ctx.textAlign="right";
+    for(let i=0;i<=4;i++){
+      const v=high*i/4;
+      ctx.fillText(fmt(v)+(normalized?"%":""),left-7,y(v)+4);
+      ctx.fillStyle="#324252";ctx.fillRect(left,y(v),span,1);ctx.fillStyle="#adbed1";
+    }
+    ctx.textAlign="center";
+    for(let t=0;t<=140;t+=w<550?40:20)ctx.fillText(t+" с",x(t),bottom+21);
+    ctx.textAlign="left";ctx.fillText(normalized?"% от максимума метрики":names[lines[0].k],left,15);
+    const values=[];
+    for(const l of lines){
+      ctx.strokeStyle=l.color;ctx.lineWidth=1.8;ctx.setLineDash(l.dash);ctx.beginPath();
+      let gap=true;
+      for(const row of l.run.rows){
+        const v=row.values[l.k];
+        if(v==null){gap=true;continue}
+        const py=y(normalized?100*v/(l.max||1):v);
+        if(gap)ctx.moveTo(x(row.t),py);else ctx.lineTo(x(row.t),py);
+        gap=false;
+      }
+      ctx.stroke();ctx.setLineDash([]);
+      if(time!=null){
+        const row=l.run.rows.find(row=>row.t>=time)||l.run.rows.at(-1);
+        values.push(l.label+"  "+fmt(row.values[l.k]));
+      }
+    }
+    if(time!=null){
+      ctx.fillStyle="#ffffff80";ctx.fillRect(x(time),top,1,bottom-top);
+      el("cursor").textContent=fmt(time)+" с  ·  "+values.join("   /   ");
+    }
+  }
+  canvas.onpointermove=e=>paint(Math.max(0,Math.min(143.05,(e.offsetX-left)*143.05/span)));
+  canvas.onpointerleave=()=>paint(null);
+  paint(null);
+}
+function refresh(){
+  const selected=runs.filter(r=>r.box.checked), keys=names.map((_,i)=>i).filter(k=>metrics[k].checked);
+  for(const id of ["graphs","legend","columns","summary","cursor"])el(id).replaceChildren();
+  const header=el("columns").insertRow();
+  for(const title of ["Прогон",...keys.map(k=>names[k])]){
+    const th=document.createElement("th");th.textContent=title;header.append(th);
+  }
+  selected.forEach((r,i)=>{
+    const tr=el("summary").insertRow();tr.insertCell().textContent=r.short+" · "+r.quality;
+    for(const k of keys){
+      const cell=tr.insertCell(),v=r.stats[k],base=selected[0].stats[k];cell.textContent=fmt(v);
+      if(i&&v!=null&&base>0){
+        const diff=100*(v/base-1),tag=document.createElement("small");
+        tag.textContent="  "+(diff>0?"+":"")+fmt(diff)+"%";
+        if(diff)tag.className=(k===0)===(diff>0)?"good":"bad";
+        cell.append(tag);
+      }
+    }
+  });
+  const lines=[];
+  for(const k of keys){
+    const max=Math.max(0,...selected.map(r=>Math.max(...r.rows.map(row=>row.values[k]||0))));
+    selected.forEach((r,i)=>{
+      const color=colors[(split||keys.length===1?i:keys.indexOf(k))%colors.length],dash=i===0?[]:[4+i*2,4];
+      const label=r.short+" · "+names[k];
+      const item=document.createElement("span");item.style.color=color;
+      item.textContent=(i?"┄ ":"━ ")+label+(r.stats[k]==null?" —":"");
+      el("legend").append(item);lines.push({run:r,k,max,color,dash,label});
+    });
+  }
+  const normalized=!split&&keys.length>1;
+  el("hint").textContent=!lines.length?"Выберите прогоны и показатели.":normalized?
+    "У каждого показателя своя шкала. 100% — его максимум среди выбранных прогонов. Коснитесь графика для точных значений.":
+    "Значения в исходных единицах. Коснитесь графика для точных значений.";
+  if(!lines.length)return;
+  if(split)for(const k of keys)graph(lines.filter(l=>l.k===k),false);
+  else graph(lines,normalized);
+}
+el("mode").onclick=()=>{split=!split;el("mode").textContent=split?"Наложить графики":"Разделить графики";refresh()};
+el("reset").onclick=()=>{runs.forEach((r,i)=>r.box.checked=i<2);refresh()};
+el("content").hidden=!runs.length;el("empty").hidden=!!runs.length;
+if(runs.length){refresh();window.onresize=refresh}
+</script>
+</html>

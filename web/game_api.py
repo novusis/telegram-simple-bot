@@ -7,6 +7,7 @@ Response message: {"v": 1, "id": 7, "ok": true, "r": {...}}
 Methods are described in docs/API.md.
 """
 
+import asyncio
 import logging
 from html import escape
 
@@ -16,7 +17,7 @@ from aiogram.types import LabeledPrice
 import utils
 from data.game_config import GameConfig
 from throws import ThrowsError, ThrowsService
-from web import mini_app
+from web import benchmarks, mini_app
 from web.game_launch import verify_game_launch
 
 VERSION = 1
@@ -55,6 +56,7 @@ class GameApi:
             "purchase.send": self.purchase_send,
             "bot.get": self.bot_get,
             "stats.send": self.stats_send,
+            "benchmark.save": self.benchmark_save,
             "share.prepare": self.share_prepare,
         }
         # Methods without the launch token: a page opened outside Telegram shows the bot contact.
@@ -185,6 +187,14 @@ class GameApi:
             await self.bot.send_message(inviter.chat_id, text)
         except TelegramAPIError as error:
             logging.info("Inviter notification failed (%s)", type(error).__name__)
+
+    async def benchmark_save(self, context, params):
+        if not self._is_admin(self._user(context)):
+            raise ApiError("forbidden")
+        try:
+            return await asyncio.to_thread(benchmarks.save, params)
+        except ValueError:
+            raise ApiError("bad_params")
 
     async def stats_send(self, context, params):
         """A batch of game statistics events (docs/API.md, stats.send). Idempotent per (sid, seq)."""

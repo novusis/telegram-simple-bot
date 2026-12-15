@@ -5,6 +5,7 @@ from pathlib import Path
 
 from aiohttp import web
 from data.game_config import GameConfig
+from web import benchmarks
 from web.certificates import CertificateManager
 from web.game_api import VERSION, GameApi
 
@@ -58,6 +59,7 @@ class WebServer:
         app.router.add_get("/api/health", self.handle_health)
         app.router.add_get("/api/me", self.handle_me)
         app.router.add_post("/api/v1/rpc", self.handle_rpc)
+        app.router.add_get("/benchmarks", self.handle_benchmarks)
         app.router.add_get("/{path:.*}", self.handle_file)
         return app
 
@@ -116,6 +118,17 @@ class WebServer:
         return web.json_response({
             "authenticated": True,
             "user": self._user_view(user),
+        })
+
+    async def handle_benchmarks(self, request):
+        ids = request.query.get("ids", "")
+        try:
+            html = await asyncio.to_thread(benchmarks.report, ids.split(",") if ids else ())
+        except ValueError:
+            raise web.HTTPBadRequest(text="Invalid benchmark selection")
+        return web.Response(text=html, content_type="text/html", headers={
+            "Cache-Control": "no-store", "X-Robots-Tag": "noindex",
+            "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'",
         })
 
     async def handle_rpc(self, request):

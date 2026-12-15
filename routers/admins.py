@@ -222,3 +222,41 @@ async def channel_message(message: types.MessageOriginChannel):
             chat_id = user.chat_id
             await bot.forward_message(chat_id=chat_id, from_chat_id=channel_chat_id, message_id=channel_message_id)
             await bot.send_message(chat_id=chat_id, text=f"<code>        \"channel_message_id\": {channel_message_id},</code>")
+
+
+@router.message(Command("benchmarks", "bench_report", "bench_delete"))
+async def admin_benchmarks(message: types.Message):
+    from urllib.parse import urljoin
+    from web import benchmarks
+
+    if not message.from_user or not user_is_admin(message.from_user.username):
+        return
+    command, *args = message.text.split()
+    command = command.split("@")[0]
+    url = urljoin(GameConfig.app("app_url"), "/benchmarks")
+    try:
+        if command == "/bench_delete":
+            if len(args) != 1:
+                await message.answer("Удаление одного прогона • /bench_delete ID")
+                return
+            await asyncio.to_thread(benchmarks.delete, args[0])
+            await message.answer("Удалён прогон " + args[0])
+        elif command == "/bench_report":
+            html = await asyncio.to_thread(benchmarks.report, args)
+            link = url + ("?ids=" + ",".join(args) if args else "")
+            await message.answer_document(BufferedInputFile(html.encode(), filename="rubber-benchmarks.html"),
+                                          caption=link, parse_mode=None)
+        else:
+            if len(args) > 1 or args and not (args[0].isdigit() and 1 <= len(args[0]) <= 8 and int(args[0]) > 0):
+                await message.answer("Список прогонов • /benchmarks 1")
+                return
+            page = int(args[0]) if args else 1
+            rows, count = await asyncio.to_thread(benchmarks.listing, page)
+            lines = [f"Прогоны Rubber · {count} · стр. {page}/{max(1, (count+14)//15)}", url]
+            for row in rows:
+                lines.append(f"{row['id'][:12]} · {row['created'][:16]} UTC · {row['quality']} · "
+                             f"{row['version']} · {row['width']}×{row['height']}")
+            lines.extend(["/benchmarks [страница]", "/bench_report [ID ID …]", "/bench_delete ID"])
+            await message.answer("\n".join(lines), parse_mode=None)
+    except ValueError:
+        await message.answer("Проверьте ID в /benchmarks. Для отчёта выберите до 30 прогонов.")
