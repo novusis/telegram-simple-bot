@@ -73,7 +73,7 @@ DEFAULTS = {
     **SHARE_CONFIG,
     # The bot messages the player when regeneration restores the balance to regen_cap.
     "regen_notify": True,
-    "require_attempts": False,
+    "require_attempts": True,
     "invite_text": "Сыграем в Rubber?",
     "products": {
         "throws_5": {"count": 5, "stars": 5, "enabled": True},
@@ -197,6 +197,14 @@ SCHEMA = (
         finished_at INTEGER NOT NULL DEFAULT 0
     )""",
     "CREATE INDEX IF NOT EXISTS attempts_user ON attempts (user_id, created_at)",
+    """CREATE TABLE IF NOT EXISTS run_flags (
+        attempt_id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, month TEXT NOT NULL,
+        reason TEXT NOT NULL, submitted INTEGER NOT NULL, created_at INTEGER NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS flags_month ON run_flags(month, user_id)",
+    """CREATE TABLE IF NOT EXISTS run_bans (
+        user_id INTEGER PRIMARY KEY, month TEXT NOT NULL
+    )""",
     """CREATE TABLE IF NOT EXISTS weekly_scores (
         user_id INTEGER NOT NULL,
         week_start INTEGER NOT NULL,
@@ -467,7 +475,36 @@ class ThrowsService:
         ).fetchone()
         if row is None or row[0] != user_id or row[4] < now - ATTEMPT_TTL_SECONDS:
             raise ThrowsError("attempt_not_found")
-        return {"status": row[1], "score": row[2], "boosters": row[3]}
+        return {"status": row[1], "score": row[2], "boosters": row[3], "created": row[4]}
+
+    @staticmethod
+    def _banned(conn, user_id, now):
+        return bool(conn.execute("SELECT 1 FROM run_bans WHERE user_id=? AND month=?",
+                                 (user_id, day_key(now)[:7])).fetchone())
+
+    def has_ban(self, user_id):
+        with self._transaction() as conn:
+            return self._banned(conn, user_id, self.now())
+
+    def flagged_players(self, offset=0):
+        with self._transaction() as conn:
+            return conn.execute("""
+                SELECT u.external_id, COUNT(*), GROUP_CONCAT(DISTINCT f.reason), b.user_id IS NOT NULL
+                FROM run_flags f JOIN users u ON u.id=f.user_id
+                LEFT JOIN run_bans b ON b.user_id=f.user_id AND b.month=f.month
+                WHERE f.month=? GROUP BY f.user_id ORDER BY COUNT(*) DESC, f.user_id LIMIT 20 OFFSET ?
+            """, (day_key(self.now())[:7], offset)).fetchall()
+
+    def moderate(self, external_id, ban):
+        with self._transaction() as conn:
+            month = day_key(self.now())[:7]
+            if not ban:
+                return bool(conn.execute("""DELETE FROM run_bans WHERE month=? AND user_id IN
+                    (SELECT id FROM users WHERE external_id=?)""", (month, external_id)).rowcount)
+            return bool(conn.execute("""INSERT OR REPLACE INTO run_bans(user_id, month)
+                SELECT f.user_id, f.month FROM run_flags f JOIN users u ON u.id=f.user_id
+                WHERE u.external_id=? AND f.month=? GROUP BY f.user_id HAVING COUNT(*) > 3""",
+                (external_id, month)).rowcount)
 
     def start_attempt(self, user_id, attempt_id):
         if not self.valid_attempt_id(attempt_id):
@@ -498,17 +535,27 @@ class ThrowsService:
                 raise ThrowsError("attempt_finished")
             if index >= self.config.booster_limit:
                 raise ThrowsError("booster_limit")
+            if index > attempt["boosters"]:
+                raise ThrowsError("bad_params")
+            if index == attempt["boosters"]:
+                # Group by launch time so flushing an offline queue does not create a burst.
+                started = attempt["created"]
+                recent = conn.execute("""SELECT COALESCE(SUM(boosters),0) FROM attempts
+                    WHERE user_id=? AND created_at BETWEEN ? AND ?""",
+                    (user_id, started - 59, started + 59)).fetchone()[0]
+                if recent >= 10 or self._banned(conn, user_id, now):
+                    raise ThrowsError("booster_limit")
             applied, balance, regen_at = self._change(
                 conn, user_id, self.config.booster_bonus, REASON_BOOSTER, f"{attempt_id}:{index}", now)
             if applied:
                 conn.execute("UPDATE attempts SET boosters = boosters + 1 WHERE attempt_id = ?", (attempt_id,))
         return applied, self._view(balance, regen_at, now)
 
-    def finish_attempt(self, user_id, attempt_id, score):
+    def finish_attempt(self, user_id, attempt_id, score, cheat=""):
         """Stores the attempt result once.
 
         Returns dict(score=stored score, best=all-time best, week_best=current week best,
-        best_updated=bool, finished_now=bool).
+        best_updated=bool, finished_now=bool, cheat=first violation reason or empty string).
         """
         if not self.valid_attempt_id(attempt_id):
             raise ThrowsError("bad_attempt")
@@ -519,6 +566,14 @@ class ThrowsService:
             attempt = self._attempt(conn, user_id, attempt_id, now)
             finished_now = attempt["status"] != STATUS_FINISHED
             if finished_now:
+                # Server seconds are rounded and start can precede launch. Allow a generous burst.
+                elapsed = max(0, now - attempt["created"])
+                reason = cheat or ("rate" if score > 3000 + 1000 * elapsed else "")
+                if reason:
+                    conn.execute("INSERT INTO run_flags VALUES (?,?,?,?,?,?)",
+                                 (attempt_id, user_id, day_key(now)[:7], reason, score, now))
+                if reason or self._banned(conn, user_id, now):
+                    score = 0
                 conn.execute(
                     "UPDATE attempts SET status = ?, score = ?, finished_at = ? WHERE attempt_id = ?",
                     (STATUS_FINISHED, score, now, attempt_id),
@@ -535,6 +590,8 @@ class ThrowsService:
                     )
             else:
                 score = attempt["score"]
+                flag = conn.execute("SELECT reason FROM run_flags WHERE attempt_id=?", (attempt_id,)).fetchone()
+                reason = flag[0] if flag else ""
             row = conn.execute("SELECT COALESCE(scores, 0) FROM users WHERE id = ?", (user_id,)).fetchone()
             best = row[0] if row else 0
             week_best = self._week_best(conn, user_id, current_week)
@@ -544,6 +601,7 @@ class ThrowsService:
             "week_best": week_best,
             "best_updated": best_updated,
             "finished_now": finished_now,
+            "cheat": reason,
         }
 
     @staticmethod

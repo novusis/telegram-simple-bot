@@ -224,7 +224,7 @@ class GameApi:
         return bool(user.username) and user.username in admins
 
     async def score_submit(self, context, params):
-        if self.throws.config.require_attempts:
+        if self.throws.config.require_attempts or self.throws.has_ban(self._user(context).id):
             raise ApiError("attempt_required")
         score = params.get("score")
         if type(score) is not int or not 1 <= score <= MAX_SCORE:
@@ -296,14 +296,20 @@ class GameApi:
         if type(score) is not int or not 0 <= score <= MAX_SCORE:
             raise ApiError("invalid_score")
         user = self._user(context)
-        result = self.game.finish_attempt(user, attempt_id, score)
+        cheat = params.get("cheat", "")
+        if cheat not in ("", "memory", "motion"):
+            raise ApiError("bad_params")
+        result = self.game.finish_attempt(user, attempt_id, score, cheat)
 
         # The stored score (not the repeated one) goes to Telegram, so a retry after
         # telegram_unavailable is safe.
         telegram_updated = False
         if result["score"] > 0:
             telegram_updated = await self._set_telegram_score(context, result["score"])
-        return {"best": result["best"], "week_best": result["week_best"], "telegram_updated": telegram_updated}
+        response = {"best": result["best"], "week_best": result["week_best"], "telegram_updated": telegram_updated}
+        if result["cheat"]:
+            response["cheat"] = result["cheat"]
+        return response
 
     async def friends_get(self, context, _params):
         user = self._user(context)

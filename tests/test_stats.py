@@ -81,6 +81,10 @@ class IngestTest(StatsCase):
         self.assertEqual(self.stats.totals("rubber", None)[0], ("Бросков", 1))
         self.assertEqual(self.stats.overview("rubber")["sessions"], 1)
 
+    def test_cheat_signal(self):
+        self.send(1, [{"e": "run.cheat", "m": "simple", "s": {"reason": "motion"}}], seq=1)
+        self.assertIn(("Сигналы античита", 1), self.stats.totals("rubber", None))
+
     def test_skips_bad_events(self):
         result = self.send(1, [
             {"e": "Bad Name"},

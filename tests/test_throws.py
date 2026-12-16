@@ -198,6 +198,51 @@ class WalletTest(ServiceCase):
 
 
 class AttemptTest(ServiceCase):
+    def test_moderation_and_month_rollover(self):
+        service = self.service
+        for n in range(4):
+            service.start_attempt(1, aid(n))
+            result = service.finish_attempt(1, aid(n), 500, "motion")
+            self.assertEqual((result["score"], result["best"], result["week_best"]), (0, 0, 0))
+            self.assertEqual(service.finish_attempt(1, aid(n), 99)["cheat"], "motion")
+            self.assertEqual(service.moderate("1001", True), n == 3)
+        self.assertEqual(service.flagged_players(), [("1001", 4, "motion", 1)])
+        self.assertFalse(service.has_ban(2))
+        service.start_attempt(1, aid(5))
+        with self.assertRaisesRegex(ThrowsError, "booster_limit"):
+            service.booster(1, aid(5), 0)
+        self.assertEqual(service.finish_attempt(1, aid(5), 40)["score"], 0)
+        self.assertTrue(service.moderate("1001", False))
+        self.assertFalse(service.has_ban(1))
+        self.assertTrue(service.moderate("1001", True))
+        self.clock.now = ts(2027, 1, 1)
+        self.assertFalse(service.has_ban(1))
+        self.assertEqual(service.flagged_players(), [])
+        self.assertFalse(service.moderate("1001", True))
+        service.start_attempt(1, aid(6))
+        self.assertEqual(service.finish_attempt(1, aid(6), 40)["best"], 40)
+
+    def test_rate_boundary_uses_server_time(self):
+        for n in range(2):
+            self.service.start_attempt(1, aid(n))
+        self.clock.now += 2
+        self.assertEqual(self.service.finish_attempt(1, aid(0), 5000)["best"], 5000)
+        rejected = self.service.finish_attempt(1, aid(1), 5001)
+        self.assertEqual((rejected["cheat"], rejected["score"], rejected["best"]), ("rate", 0, 5000))
+
+    def test_booster_order_and_burst(self):
+        for n in range(6):
+            self.service.start_attempt(1, aid(n))
+        with self.assertRaisesRegex(ThrowsError, "bad_params"):
+            self.service.booster(1, aid(0), 1)
+        for n in range(5):
+            for index in range(2):
+                self.service.booster(1, aid(n), index)
+        self.assertFalse(self.service.booster(1, aid(0), 1)[0])
+        with self.assertRaisesRegex(ThrowsError, "booster_limit"):
+            self.service.booster(1, aid(5), 0)
+
+
     def test_no_throws(self):
         self.set_balance(1, 0, T0 + 900)
         with self.assertRaises(ThrowsError) as error:
@@ -592,7 +637,7 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual((config.start_balance, config.regen_cap, config.regen_interval),
                          (TEST_ECONOMY["start_balance"], TEST_ECONOMY["regen_cap"], TEST_ECONOMY["regen_interval_seconds"]))
         self.assertEqual(config.product("throws_10"), {"count": 10, "stars": 5, "enabled": True})
-        self.assertFalse(config.require_attempts)
+        self.assertTrue(config.require_attempts)
 
     def test_share_config_economy(self):
         from throws import SHARE_CONFIG, SHARED_KEYS
@@ -716,7 +761,7 @@ class GameControllerPaymentTest(unittest.TestCase):
 
 @unittest.skipUnless(HAS_AIOGRAM, "aiogram is not installed")
 class GameApiTest(unittest.TestCase):
-    throws_config = None
+    throws_config = {"require_attempts": False}
 
     def setUp(self):
         from data.game_config import GameConfig
@@ -829,6 +874,17 @@ class GameApiMethodsTest(GameApiTest):
         self.assertFalse(self.call("session.get")["r"]["admin"])
         self.assertEqual(self.call("session.get", token="bad")["e"], "unauthorized")
         self.assertEqual(self.call("session.get", token="999")["e"], "player_not_found")
+
+    def test_flagged_finish_never_publishes(self):
+        for n, reason in enumerate(("motion", "memory", "rate")):
+            self.call("attempt.start", {"attempt_id": aid(n)})
+            params = {"attempt_id": aid(n), "score": 999999, "cheat": "invalid"}
+            self.assertEqual(self.call("attempt.finish", params)["e"], "bad_params")
+            params["cheat"] = reason if reason != "rate" else ""
+            result = self.call("attempt.finish", params)["r"]
+            self.assertEqual(result, {"cheat": reason, "best": 0, "week_best": 0, "telegram_updated": False})
+            self.assertEqual(self.call("attempt.finish", {"attempt_id": aid(n), "score": 10})["r"], result)
+        self.assertFalse(self.bot.scores)
 
     def test_attempt_flow(self):
         attempt = aid(0xabc)
@@ -969,6 +1025,14 @@ class GameApiMethodsTest(GameApiTest):
         self.assertEqual(self.call("purchase.send", {"product": "throws_10"})["e"], "chat_unavailable")
         self.bot.send_invoice_error = TelegramNetworkError(method=None, message="timeout")
         self.assertEqual(self.call("purchase.send", {"product": "throws_10"})["e"], "telegram_unavailable")
+
+    def test_ban_blocks_legacy_submit(self):
+        for n in range(4):
+            self.call("attempt.start", {"attempt_id": aid(n)})
+            self.call("attempt.finish", {"attempt_id": aid(n), "score": 0, "cheat": "motion"})
+        self.assertTrue(self.game.throws.moderate("111", True))
+        self.assertEqual(self.call("score.submit", {"score": 10})["e"], "attempt_required")
+        self.assertFalse(self.bot.scores)
 
     def test_score_submit_allowed(self):
         self.assertEqual(self.call("score.submit", {"score": 10})["r"], {"best": 10, "telegram_updated": True})
@@ -1149,6 +1213,31 @@ class RemoveFriendBotTest(unittest.TestCase):
         self.assertEqual(text, self.text("remove_friend_choose"))
         self.assertEqual(callback_data(markup),
                          [f"unfriend|{self.boris.id}|0", f"unfriend|{self.clara.id}|0", "friends|0"])
+
+    def test_moderation_private_admin_only(self):
+        from routers.admins import admin_cheats
+        from data.game_config import GameConfig
+        GameConfig.app_config["application"]["admins"] = ["anna"]
+        service = self.game.throws
+        for n in range(4):
+            service.start_attempt(self.boris.id, aid(n))
+            service.finish_attempt(self.boris.id, aid(n), 0, "memory")
+        msg = FakeMessage(222, "/cheat_ban 222", "boris")
+        asyncio.run(admin_cheats(msg))
+        self.assertFalse(service.has_ban(self.boris.id))
+        msg = FakeMessage(111, "/cheat_ban 222", "anna")
+        msg.chat.type = "group"
+        asyncio.run(admin_cheats(msg))
+        self.assertFalse(service.has_ban(self.boris.id))
+        msg.chat.type = "private"
+        asyncio.run(admin_cheats(msg))
+        self.assertTrue(service.has_ban(self.boris.id))
+        msg.text = "/cheaters"
+        asyncio.run(admin_cheats(msg))
+        self.assertIn("222 · 4 · memory · бан", msg.answers[-1][0])
+        msg.text = "/cheat_unban 222"
+        asyncio.run(admin_cheats(msg))
+        self.assertFalse(service.has_ban(self.boris.id))
 
     def test_command_by_name_asks_to_confirm(self):
         for query in ("@boris", "BORIS", "Boris"):

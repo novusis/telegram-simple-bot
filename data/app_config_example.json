@@ -51,7 +51,7 @@
   },
   "throws": {
     "regen_notify": true,
-    "require_attempts": false,
+    "require_attempts": true,
     "invite_text": "Сыграем в Rubber?",
     "products": {
       "throws_5": {"count": 5, "stars": 5, "enabled": true},

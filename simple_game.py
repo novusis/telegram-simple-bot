@@ -186,9 +186,9 @@ class GameController:
             self.info.record_set("users", user.id)
         return user
 
-    def finish_attempt(self, user, attempt_id, score):
+    def finish_attempt(self, user, attempt_id, score, cheat=""):
         """Stores an attempt result (throws.ThrowsService.finish_attempt) and keeps the cached user in sync."""
-        result = self.throws.finish_attempt(user.id, attempt_id, score)
+        result = self.throws.finish_attempt(user.id, attempt_id, score, cheat)
         user.scores = result["best"]
         if result["best_updated"]:
             self.info.record_set("users", user.id)

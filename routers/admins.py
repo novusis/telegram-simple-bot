@@ -260,3 +260,32 @@ async def admin_benchmarks(message: types.Message):
             await message.answer("\n".join(lines), parse_mode=None)
     except ValueError:
         await message.answer("Проверьте ID в /benchmarks. Для отчёта выберите до 30 прогонов.")
+
+
+@router.message(Command("cheaters", "cheat_ban", "cheat_unban"))
+async def admin_cheats(message: types.Message):
+    import bot_main
+
+    if (message.chat.type != "private" or not message.from_user or
+            not message.from_user.username or not user_is_admin(message.from_user.username)):
+        return
+    service = bot_main.game.throws
+    raw, *args = message.text.split()
+    command = raw.split("@")[0]
+    if command == "/cheaters":
+        page = int(args[0]) if args and args[0].isascii() and args[0].isdigit() and len(args[0]) <= 7 else 1
+        page = max(1, page)
+        lines = [f"Нарушения за текущий месяц UTC · стр. {page}"]
+        for account, count, reasons, banned in service.flagged_players((page - 1) * 20):
+            lines.append(f"{account} · {count} · {reasons}" + (" · бан" if banned else ""))
+        lines.extend(["/cheaters [страница]", "/cheat_ban ID с 4 нарушений", "/cheat_unban ID"])
+        await message.answer("\n".join(lines), parse_mode=None)
+        return
+    if len(args) != 1 or not args[0].isascii() or not args[0].isdigit():
+        await message.answer("Укажите числовой Telegram ID из /cheaters")
+        return
+    ban = command == "/cheat_ban"
+    if service.moderate(args[0], ban):
+        await message.answer("Рекорды и новые бонусные броски отключены до конца месяца UTC." if ban else "Бан снят.")
+    else:
+        await message.answer("Нет четырёх нарушений за месяц." if ban else "Активного бана нет.")
