@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#070e1c">
+  <title>NOVUSIS — игры в Telegram от Сергея Лазарева</title>
+  <meta name="description" content="Запускайте Rubber в Telegram, соревнуйтесь с друзьями и знакомьтесь с другими играми Сергея Лазарева под именем NOVUSIS.">
+  <link rel="icon" href="site/logo.jpg">
+  <link rel="stylesheet" href="site/style.css">
+</head>
+<body id="home">
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="plane" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M2 11.2 20.6 4c1.3-.5 2 .1 1.7 1.7l-3.1 14.5c-.2 1-1 1.3-1.9.7l-7-5.2c-.6-.5-.5-1 .1-1.6l8-7.1c.4-.4.1-.5-.3-.3L7.3 13.5 2 11.9c-.6-.2-.6-.5 0-.7Z"/>
+    </symbol>
+    <symbol id="arrow" viewBox="0 0 24 24">
+      <path d="M5 19 19 5M6 5h13v13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+  </svg>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="#home"><img src="site/logo.jpg" alt="">NOVUSIS</a>
+      <nav aria-label="Навигация">
+        <a href="#games">Игры</a>
+        <a href="#about">Обо мне</a>
+      </nav>
+      <a class="bot" href="https://t.me/NovusisBot"><svg aria-hidden="true"><use href="#plane"/></svg>Открыть бота</a>
+    </div>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="wrap">
+        <h1>Игры прямо<br>в <span>Telegram</span></h1>
+        <p>Запускай Rubber из чата, ставь рекорды<br class="wide"> и соревнуйся с друзьями.</p>
+        <div class="actions">
+          <a class="primary" href="https://t.me/NovusisBot"><svg aria-hidden="true"><use href="#plane"/></svg>Играть в Telegram</a>
+          <button id="watch" aria-haspopup="dialog">
+            <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="none" stroke="currentColor" stroke-width="1.6"/><path fill="currentColor" d="M13 10.5 22 16l-9 5.5Z"/></svg>
+            Смотреть геймплей
+          </button>
+        </div>
+      </div>
+    </section>
+    <section class="wrap" id="games">
+      <h2>Наши игры</h2>
+      <div class="games">
+        <a href="https://t.me/NovusisBot?start=g=rubber">
+          <img src="site/rubber.jpg" alt="">
+          <h3>Rubber <svg aria-hidden="true"><use href="#arrow"/></svg></h3>
+          <p>Запусти шину как можно дальше. Учитывай ветер и лови ускорения в полёте.</p>
+        </a>
+        <a href="https://t.me/NovusisBot?start=g=save_the_castle">
+          <img src="site/castle.jpg" alt="">
+          <h3>Save The Castle <svg aria-hidden="true"><use href="#arrow"/></svg></h3>
+          <p>Игра о защите средневекового замка. Ссылка ведёт в общий бот NOVUSIS.</p>
+        </a>
+        <a href="https://t.me/treasure_trip_bot">
+          <img src="site/treasure.jpg" alt="">
+          <h3>Treasure Trip <svg aria-hidden="true"><use href="#arrow"/></svg></h3>
+          <p>Отправляйся на поиски сокровищ в отдельном боте Treasure Trip.</p>
+        </a>
+      </div>
+    </section>
+    <section class="wrap" id="about">
+      <img src="site/logo.jpg" alt="Логотип NOVUSIS" loading="lazy">
+      <div>
+        <h2>Обо мне</h2>
+        <p>Привет! Я Сергей Лазарев. Под именем NOVUSIS я делаю игры, в которые можно сыграть прямо в переписке с друзьями.</p>
+        <p>В Rubber даже простой бросок шины превращается в соревнование. Отправь игру в чат, сделай первый бросок и посмотри, кто из друзей побьёт твой рекорд.</p>
+        <a href="https://t.me/NovusisBot">@NovusisBot <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">© NOVUSIS · Сергей Лазарев <a href="#home">Наверх ↑</a></footer>
+  <dialog aria-labelledby="clip-title">
+    <div><h3 id="clip-title">Rubber · Геймплей</h3><button aria-label="Закрыть">×</button></div>
+    <video src="site/rubber.mp4" preload="none" controls muted loop playsinline aria-label="Бросок шины в Rubber, без звука"></video>
+  </dialog>
+  <script>
+    const dialog = document.querySelector('dialog');
+    const video = dialog.querySelector('video');
+    document.querySelector('#watch').onclick = () => {
+      dialog.showModal();
+      video.play().catch(() => { /* Native playback controls remain available. */ });
+    };
+    dialog.querySelector('button').onclick = () => dialog.close();
+    dialog.onclick = event => {
+      if (event.target === dialog) dialog.close();
+    };
+    dialog.onclose = () => {
+      video.pause();
+      video.currentTime = 0;
+    };
+  </script>
+</body>
+</html>

@@ -1,0 +1,115 @@
+@font-face {
+  font-family: Onest;
+  src: url(onest-latin-wght-normal.woff2);
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: Onest;
+  src: url(onest-cyrillic-wght-normal.woff2);
+  unicode-range: U+0400-04FF;
+  font-weight: 100 900;
+  font-display: swap;
+}
+* { box-sizing: border-box }
+:root { --bg: #070e1c; --blue: #40baff; color-scheme: dark }
+body { margin: 0; background: var(--bg); color: white; font: 16px Onest, sans-serif }
+.wrap { width: min(85%, 1220px); margin: auto }
+a, button { color: inherit; text-decoration: none; transition: .2s ease }
+button { padding: 0; border: none; background: none; font: inherit; cursor: pointer }
+a:hover, button:hover { color: var(--blue) }
+svg { width: 1.3em; height: 1.3em }
+h1,h2,h3,p { margin: 0 }
+p { line-height: 1.55; color: #bbc7db }
+header { background: #060e1d; border-bottom: 1px solid #ffffff13 }
+.bar, .brand, nav, .bot, .actions, .primary, button, h3, footer, dialog div, #about a {
+  display: flex; align-items: center; gap: 10px; font-weight: 600;
+}
+.bar, h3, footer, dialog div { justify-content: space-between }
+.bar { height: 82px }
+.brand { font-size: 24px; font-weight: 900; letter-spacing: .04em }
+.brand img { width: 54px; margin-left: -5px; mix-blend-mode: screen }
+nav { gap: 40px; font-size: 15px }
+.bot { border: 1px solid #3594c9; padding: 11px 19px; border-radius: 12px; font-size: 15px }
+.bot svg, #about a { color: var(--blue) }
+.bot:hover { background: #123451 }
+.hero {
+  background: linear-gradient(0deg,var(--bg),transparent 26%),
+    linear-gradient(90deg,#050e20e6, #050e2066 39%, transparent 62%),
+    url(hero.jpg) center top / cover;
+  min-height: clamp(520px, 43vw, 740px);
+  display: grid;
+  padding: 3vw 0 6vw;
+}
+h1 { font-size: clamp(60px,6.3vw,96px); line-height: 1.01; letter-spacing: -.05em; font-weight: 850 }
+h1 span { color: var(--blue); background: linear-gradient(100deg,#54d7ff,#2795ff); background-clip: text; -webkit-text-fill-color: transparent }
+.hero p { font-size: clamp(17px,1.45vw,22px); margin: 24px 0 34px; color: #d9e3f5 }
+.actions { gap: 30px }
+.primary { border-radius: 15px; background: linear-gradient(110deg,#13aff6,#127ef1); padding: 18px 26px; font-size: 18px; box-shadow: 0 8px 32px #008aff38; font-weight: 700 }
+.primary:hover { color: white; filter: brightness(1.13); transform: translateY(-2px) }
+#watch { font-weight: 600 }
+#watch svg { width: 33px; height: 33px }
+h2 { font-size: clamp(32px,3vw,48px); letter-spacing: -.04em; margin-bottom: 24px }
+#games { padding-top: 16px }
+.games { display: grid; grid-template-columns: repeat(3,1fr); gap: 22px }
+.games a { background: #101b2d; border-radius: 21px; overflow: hidden; box-shadow: inset 0 0 0 1px #ffffff12 }
+.games a:hover { transform: translateY(-5px); box-shadow: 0 0 0 1px #40baff90 }
+.games img { display: block; width: 100%; aspect-ratio: 1.95; object-fit: cover }
+h3 { font-size: clamp(21px,1.85vw,28px); letter-spacing: -.03em; font-weight: 750 }
+h3 svg { width: 22px }
+.games h3 { margin: 20px 22px 8px }
+.games p { margin: 0 22px 26px }
+#about { display: flex; align-items: center; justify-content: center; gap: 7%; padding: 8% 0 }
+#about img { width: 22%; mix-blend-mode: screen }
+#about div { max-width: 620px }
+#about p { margin: 16px 0; font-size: 18px }
+#about a { width: fit-content }
+#about a:hover { color: white }
+footer { padding: 28px 0; border-top: 1px solid #ffffff21; color: #aab9cf; font-size: 14px }
+dialog { background: #101b2d; border: none; border-radius: 18px; padding: 0; width: min(92%,800px) }
+dialog::backdrop { background: #020711dc }
+dialog div { padding: 12px 24px }
+dialog button { font-size: 32px }
+video { display: block; width: 100%; max-height: 70vh; aspect-ratio: 16/9; background: black }
+@media(max-width:1050px){
+  .wrap { width: 90% }
+  .hero { background-position: 51% top }
+  #watch { background: #061126bf; padding: 8px 14px; border-radius: 14px }
+  .actions { gap: 18px; font-size: 14px }
+  .primary { font-size: 16px; padding: 16px 18px }
+  .games { gap: 14px }
+  .games h3 { margin: 16px 14px 8px }
+  .games p { margin: 0 14px 18px; font-size: 15px }
+}
+@media(max-width:800px){
+  .bar { height: 68px }
+  .brand { font-size: 19px; gap: 5px }
+  .brand img { width: 44px }
+  .bot { padding: 9px 11px; font-size: 13px; gap: 6px }
+  nav { display: none }
+  .hero {
+    padding: min(58vw,365px) 0 24px;
+    background: linear-gradient(transparent 55%,var(--bg) 97%) center top / 100% min(72vw,445px) no-repeat,
+      url(hero.jpg) 96% top / auto min(72vw,445px) no-repeat;
+    text-align: center;
+  }
+  h1 { font-size: clamp(44px,11.8vw,68px) }
+  .hero p { max-width: 400px; margin: 16px auto 24px; font-size: 16px }
+  .wide { display: none }
+  .actions { flex-direction: column; gap: 20px }
+  .primary { justify-content: center; width: min(100%,340px); font-size: 17px }
+  #watch { background: none; padding: 0 }
+  #watch svg { width: 27px; height: 27px }
+  #games { max-width: 520px; padding-top: 34px }
+  h2 { margin-bottom: 16px }
+  .games { grid-template-columns: 1fr; gap: 22px }
+  .games h3 { margin: 18px 20px 8px; font-size: 24px }
+  .games p { margin: 0 20px 22px; font-size: 16px }
+  #about { padding: 54px 0; max-width: 520px }
+  #about img { display: none }
+  #about p { font-size: 16px }
+  footer { font-size: 12px }
+}
+@media(prefers-reduced-motion:no-preference){
+  html { scroll-behavior: smooth }
+}
