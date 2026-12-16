@@ -29,9 +29,10 @@ import time
 
 """
 [0.0.8] - Deserialization from a database based on types defined in Fields model
+[0.1.1] - Upload big files for Google Cloud
 """
 
-VERSION = '0.1.0'
+VERSION = '0.1.1'
 API_TOKEN = GameConfig.app('token')
 
 # Initialize bot and dispatcher

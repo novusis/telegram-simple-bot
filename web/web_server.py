@@ -6,6 +6,7 @@ from pathlib import Path
 from aiohttp import web
 from data.game_config import GameConfig
 from web import benchmarks
+from web.rubber_release import DEFAULT_URL, RubberRelease
 from web.certificates import CertificateManager
 from web.game_api import VERSION, GameApi
 
@@ -48,6 +49,8 @@ class WebServer:
             "close_http_after_ssl_start",
             self.certificate_manager.enabled
         )
+        base = self.config.get("rubber_assets_url", DEFAULT_URL)
+        self.rubber = RubberRelease(base, self.config.get("rubber_release")) if base else None
         self.api = GameApi(game, bot)
         self.runner = None
         self.http_site = None
@@ -151,6 +154,8 @@ class WebServer:
     async def handle_file(self, request):
         rel_path = request.match_info.get("path", "")
         root, index = self._site_for_request(request)
+        if self.rubber and rel_path in ("rubber", "rubber/", "rubber/index.html"):
+            return await self.rubber.page()
         if self._needs_directory_redirect(root, rel_path):
             redirect_url = (
                 request.rel_url
@@ -246,7 +251,12 @@ async def run_web_server(game, bot, stop_event):
 
 async def main():
     stop_event = asyncio.Event()
-    server = WebServer(game=None, config={"enabled": True})
+    settings = GameConfig.app_optional("web_server", {})
+    server = WebServer(game=None, config={
+        "enabled": True,
+        "rubber_assets_url": settings.get("rubber_assets_url", DEFAULT_URL),
+        "rubber_release": settings.get("rubber_release"),
+    })
     await server.start()
     try:
         await stop_event.wait()

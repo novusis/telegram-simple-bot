@@ -40,17 +40,9 @@ docker run -d --name python-container-for-simple-bot -v simple-bot-data:/app/db 
 make run_web_local
 ```
 
-Сервер слушает `0.0.0.0:8080`, поэтому с телефона в той же Wi-Fi сети открывай:
-
-```text
-http://<IP_КОМПЬЮТЕРА>:8080/rubber/
-```
-
-Например:
-
-```text
-http://192.168.0.10:8080/rubber/
-```
+Сервер слушает `0.0.0.0:8080`. На компьютере откройте
+`http://localhost:8080/rubber/`. На телефоне в той же сети используйте
+`http://<IP_КОМПЬЮТЕРА>:8080/rubber/` после настройки CORS.
 
 Проверка, что сервер жив:
 
@@ -58,11 +50,11 @@ http://192.168.0.10:8080/rubber/
 curl http://127.0.0.1:8080/api/health
 ```
 
-В этом режиме отдаются статические файлы из `web/webroot`. API игрового контроллера доступны при запуске основного процесса бота.
+Страница Rubber использует облачную сборку. Для доступа с телефона добавьте точный origin компьютера с портом в CORS хранилища. API игрового контроллера доступны при запуске основного процесса бота.
 
 ## Рекорды Rubber в Telegram
 
-- Соберите проект Rubber через меню Unity **Rubber → Build WebGL To Builds/rubber** и перенесите содержимое `Builds/rubber` в `web/webroot/rubber` либо в каталог, настроенный для домена игры.
+- Опубликуйте сборку через меню Unity **Rubber → Build and Publish WebGL**. См. [настройки хранилища и откат](DEPLOYMENT.md#rubber-webgl).
 - Запустите бота с включённым `web_server`. Укажите в `application.app_url` HTTPS-адрес игры с тем же origin, что и `/api/v1/rpc`. Обновляйте бота и клиентскую сборку вместе.
 - Нажмите кнопку запуска на игровом сообщении Telegram. После броска Rubber автоматически отправит результат. Надпись с рекордом открывает окно таблицы лидеров.
 - Клиент и бот обмениваются обычным JSON через `POST /api/v1/rpc` по HTTPS. Подписанный токен запуска передаётся в поле `a`. Протокол, методы (`session.get`, `score.submit`, `leaderboard.get`, `top.get`) и коды ошибок описаны в [docs/API.md](docs/API.md).
@@ -102,7 +94,7 @@ nano /srv/telegram-simple-bot/config/app_config_prod.json
   "application": {
     "admins": ["YOUR_TELEGRAM_USERNAME"],
     "token": "YOUR_TELEGRAM_BOT_TOKEN",
-    "app_url": "https://YOUR_DOMAIN:8443",
+    "app_url": "https://YOUR_DOMAIN:8443/rubber/",
     "short_game_name": "YOUR_SHORT_GAME_NAME",
     "templates_data": "data/templates_data.json",
 

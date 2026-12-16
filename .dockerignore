@@ -11,6 +11,6 @@ docs/
 data/app_config_*.json
 !data/app_config_example.json
 !data/app_config_prod_example.json
-# Mounted as volumes at run time (certificates and private keys, the game build).
+# Mounted as volumes at run time (certificates and private keys, the site).
 web/certs/
 web/webroot/

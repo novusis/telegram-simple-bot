@@ -59,7 +59,7 @@ nano ~/telegram-simple-bot/data/app_config_prod.json
   "application": {
     "admins": ["YOUR_TELEGRAM_USERNAME"],
     "token": "YOUR_TELEGRAM_BOT_TOKEN",
-    "app_url": "https://YOUR_DOMAIN",
+    "app_url": "https://YOUR_DOMAIN/rubber/",
     "short_game_name": "YOUR_SHORT_GAME_NAME"
   }
 }
@@ -121,7 +121,7 @@ docker build -t telegram-simple-bot:latest .
 
 Образ собирается на `python:3.14-slim-trixie` (Python 3.14, Debian 13). Тег минорной версии получает исправления безопасности Python и Debian при каждой пересборке, то есть при каждом запуске скрипта. Зависимости в `requirements.txt` — только прямые, с закреплёнными версиями; `certbot` тоже закреплён там.
 
-В контекст сборки не попадают локальные конфиги `data/app_config_*.json` (кроме примеров), `web/certs` и `web/webroot`, см. `.dockerignore`. Токен бота и ключи сертификатов не запекаются в образ: конфиг, сертификаты и сборка игры монтируются в контейнер при запуске.
+В контекст сборки не попадают локальные конфиги `data/app_config_*.json` (кроме примеров), `web/certs` и `web/webroot`, см. `.dockerignore`. Токен бота и ключи сертификатов не запекаются в образ: конфиг, сертификаты и файлы сайта монтируются в контейнер при запуске.
 
 После успешной сборки скрипт заменит контейнер `telegram-simple-bot`, очистит неиспользуемые образы через `docker image prune -af` и через 1 секунду откроет `docker logs -f`.
 
@@ -284,3 +284,30 @@ make run_local
 - `web/certificates.py` - проверка и выпуск HTTPS-сертификата.
 - `simple_game.py` - общая игровая модель для Telegram и web.
 - `models/database.py` - SQLite manager и буферная аналитика `info`.
+
+## Rubber WebGL
+
+Сервер отдаёт HTML по `/rubber/`, `/rubber` и `/rubber/index.html` на домене API.
+Сохраните существующий HTTPS-адрес в `application.app_url` и BotFather.
+В `application.web_server` можно задать следующие параметры.
+
+```json
+{
+  "rubber_assets_url": "https://storage.googleapis.com/novusis-data/rubber/webgl",
+  "rubber_release": ""
+}
+```
+
+Это также значения по умолчанию для существующего production-конфига. При первом
+переходе разверните обновлённый сервер после публикации сборки. Затем при открытии
+игры сервер проверяет `latest.html` не чаще раза в 30 секунд. При сбое он сохраняет
+последнюю рабочую страницу в памяти, при холодном старте отвечает 503 с Retry-After.
+Браузер загружает файлы версии напрямую. Для отката задайте `rubber_release`
+именем каталога, например `0.3.7-c75aba2ab94b1fa9`, и перезапустите сервер.
+Для возврата к автообновлениям очистите значение и перезапустите.
+
+Для CDN или другого хранилища скопируйте дерево релизов и смените `rubber_assets_url`.
+Адрес должен быть доверенным HTTPS-источником. Любой с правом записи туда может
+заменить код игры на домене API. Боту нужны только публичные GET без ключей.
+Разрешите CORS GET/HEAD для точного origin игры. При локальной отладке можно задать
+пустой `rubber_assets_url` и положить обычный Unity-билд в `web/webroot/rubber/`.

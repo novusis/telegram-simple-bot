@@ -19,3 +19,6 @@ env/
 # ides
 .idea/
 .vscode/
+
+# Unity WebGL releases are published from the Rubber repo.
+/web/webroot/rubber/
