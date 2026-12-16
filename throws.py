@@ -19,6 +19,8 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 
 DAY_SECONDS = 24 * 60 * 60
+PROMO_ID = "welcome_10"
+PROMO = {"count": 10, "stars": 1}
 WEEK_SECONDS = 7 * DAY_SECONDS
 # 1970-01-01 was a Thursday; the first Monday 00:00 UTC is 1970-01-05.
 FIRST_MONDAY = 4 * DAY_SECONDS
@@ -168,6 +170,13 @@ class ThrowsConfig:
 
 
 SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS welcome_offers (
+        user_id INTEGER PRIMARY KEY,
+        first_sid TEXT NOT NULL,
+        expires_at INTEGER NOT NULL DEFAULT 0,
+        reserved_until INTEGER NOT NULL DEFAULT 0,
+        paid INTEGER NOT NULL DEFAULT 0
+    )""",
     """CREATE TABLE IF NOT EXISTS throw_wallets (
         user_id INTEGER PRIMARY KEY,
         balance INTEGER NOT NULL,
@@ -456,11 +465,42 @@ class ThrowsService:
             applied, balance, regen_at = self._change(conn, user_id, amount, reason, str(ref), now)
         return applied, self._view(balance, regen_at, now)
 
-    def credit_purchase(self, user_id, charge_id, count):
+    def welcome_offer(self, user_id, sid=None):
+        """Only session.get with a new launch id can start the one-day window."""
+        regular = self.config.products.get("throws_10")
+        if not regular or regular["count"] != PROMO["count"] or regular["stars"] <= PROMO["stars"]:
+            return None
+        with (self._transaction() if sid else self._read()) as conn:
+            now = self.now()
+            if sid:
+                conn.execute("""INSERT INTO welcome_offers(user_id, first_sid) VALUES (?, ?)
+                                ON CONFLICT(user_id) DO UPDATE SET expires_at = ?
+                                WHERE first_sid != excluded.first_sid AND expires_at = 0""",
+                             (user_id, sid, now + DAY_SECONDS))
+            row = conn.execute("SELECT expires_at FROM welcome_offers WHERE user_id = ? AND paid = 0",
+                               (user_id,)).fetchone()
+            if row and row[0] > now:
+                return {"product": PROMO_ID, **PROMO, "regular_stars": regular["stars"], "remaining": row[0] - now}
+        return None
+
+    def reserve_welcome_offer(self, user_id):
+        # Serialize competing Telegram checkouts. An abandoned checkout must eventually release the offer.
+        with self._transaction() as conn:
+            now = self.now()
+            return conn.execute("""UPDATE welcome_offers SET reserved_until = ?
+                                   WHERE user_id = ? AND paid = 0 AND expires_at > ? AND reserved_until <= ?""",
+                                (now + 300, user_id, now, now)).rowcount == 1
+
+    def credit_purchase(self, user_id, charge_id, count, welcome=False):
         """Credits a paid product once per Telegram charge id."""
         if not charge_id:
             raise ValueError("charge_id is required")
-        return self.credit(user_id, count, REASON_PURCHASE, charge_id)
+        now = self.now()
+        with self._transaction() as conn:
+            applied, balance, regen_at = self._change(conn, user_id, count, REASON_PURCHASE, charge_id, now)
+            if welcome and applied:
+                conn.execute("UPDATE welcome_offers SET paid = 1 WHERE user_id = ?", (user_id,))
+        return applied, self._view(balance, regen_at, now)
 
     # ------------------------------------------------------------------ attempts
 

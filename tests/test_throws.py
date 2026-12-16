@@ -991,6 +991,69 @@ class GameApiMethodsTest(GameApiTest):
         self.assertTrue(self.call("daily.get")["r"]["claimed"])
         self.assertEqual(self.call("daily.get", token="")["e"], "unauthorized")
 
+    def test_welcome_offer_launches_and_expiry(self):
+        params = {"product": "welcome_10"}
+        self.assertNotIn("offer", self.call("session.get")["r"])
+        self.assertEqual(self.call("session.get", {"sid": "bad"})["e"], "bad_params")
+        for _ in range(2):
+            self.assertIsNone(self.call("session.get", {"sid": aid(1)})["r"]["offer"])
+        self.assertEqual(self.call("purchase.create", params)["e"], "offer_unavailable")
+        self.clock.now += 90000
+        offer = self.call("session.get", {"sid": aid(2)})["r"]["offer"]
+        self.assertEqual(offer, {**params, "remaining": 86400, "regular_stars": 5, "count": 10, "stars": 1})
+        self.assertEqual(self.call("purchase.send", params, token="222")["e"], "offer_unavailable")
+        self.clock.now += 86399
+        self.assertEqual(self.call("session.get", {"sid": aid(3)})["r"]["offer"]["remaining"], 1)
+        self.assertEqual(self.call("purchase.send", params)["r"]["stars"], 1)
+        payload = self.bot.invoices[-1]["payload"]
+        self.clock.now += 1
+        self.assertEqual(self.game.check_throws_payment(payload, 111, "XTR", 1)[2], "offer_unavailable")
+        self.assertEqual(self.call("purchase.send", params)["e"], "offer_unavailable")
+        self.assertIsNone(self.call("session.get", {"sid": aid(4)})["r"]["offer"])
+        self.assertNotIn("offer", self.call("throws.get")["r"])
+
+    def test_welcome_offer_late_confirmation(self):
+        for n in (1, 2):
+            self.call("session.get", {"sid": aid(n)})
+        self.clock.now += 86399
+        self.call("purchase.create", {"product": "welcome_10"})
+        payload = self.bot.invoices[-1]["payload"]
+        self.assertIsNone(self.game.check_throws_payment(payload, 111, "XTR", 1)[2])
+        self.clock.now += 2
+        invoice, product, error = self.game.check_throws_payment(payload, 111, "XTR", 1, allow_paid=True)
+        self.assertIsNone(error)
+        self.assertTrue(self.game.complete_throws_payment(invoice, product, "late-charge")[0])
+        self.assertNotIn("offer", self.call("throws.get")["r"])
+
+    def test_welcome_offer_payment(self):
+        for n in (1, 2):
+            self.call("session.get", {"sid": aid(n)})
+        params = {"product": "welcome_10"}
+        for method in ("purchase.create", "purchase.send"):
+            self.assertEqual(self.call(method, params)["r"]["count"], 10)
+            self.assertEqual(self.bot.invoices[-1]["prices"][0].amount, 1)
+        first, second = [item["payload"] for item in self.bot.invoices]
+        check = self.game.check_throws_payment
+        self.assertEqual(check(first, 222, "XTR", 1)[2], "wrong_user")
+        self.assertEqual(check(first, 111, "XTR", 5)[2], "wrong_amount")
+        self.assertIsNone(check(first, 111, "XTR", 1)[2])
+        self.assertEqual(check(second, 111, "XTR", 1)[2], "offer_unavailable")
+        self.clock.now += 301
+        self.assertIsNone(check(second, 111, "XTR", 1)[2])
+        before = self.call("throws.get")["r"]
+        self.assertIn("offer", before)
+        for expected in (True, False):
+            invoice, product, error = check(second, 111, "XTR", 1, allow_paid=True)
+            self.assertIsNone(error)
+            applied, view = self.game.complete_throws_payment(invoice, product, "star")
+            self.assertEqual(applied, expected)
+            self.assertEqual(view["balance"], before["throws"]["balance"] + 10)
+        self.clock.now += 301
+        self.assertEqual(check(first, 111, "XTR", 1)[2], "offer_unavailable")
+        self.assertNotIn("offer", self.call("throws.get")["r"])
+        self.assertEqual(self.call("purchase.create", params)["e"], "offer_unavailable")
+        self.assertEqual(self.call("purchase.create", {"product": "throws_10"})["r"]["stars"], 5)
+
     def test_purchase_create(self):
         response = self.call("purchase.create", {"product": "throws_10"})
         self.assertEqual(response["r"], {"product": "throws_10", "count": 10, "stars": 5, "url": "https://t.me/$EXAMPLE"})

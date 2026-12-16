@@ -16,7 +16,7 @@ from aiogram.types import LabeledPrice
 
 import utils
 from data.game_config import GameConfig
-from throws import ThrowsError, ThrowsService
+from throws import PROMO_ID, ThrowsError, ThrowsService
 from web import benchmarks, mini_app
 from web.game_launch import verify_game_launch
 
@@ -127,7 +127,10 @@ class GameApi:
     def throws(self):
         return self.game.throws
 
-    async def session_get(self, context, _params):
+    async def session_get(self, context, params):
+        sid = params.get("sid")
+        if "sid" in params and not ThrowsService.valid_attempt_id(sid):
+            raise ApiError("bad_params")
         user = self._user(context)
         try:
             username = await utils.bot_username(self.bot)
@@ -149,6 +152,7 @@ class GameApi:
             # leaderboard.get has a table: the game message, or the chat the Mini App was opened from.
             "chat_scores": bool(self._game_message(context) or context.get("chat_instance")),
             "invited_by": invited_by,
+            **({"offer": self.throws.welcome_offer(user.id, sid)} if sid else {}),
         }
 
     async def _apply_start_param(self, user, context):
@@ -266,7 +270,11 @@ class GameApi:
 
     async def throws_get(self, context, _params):
         user = self._user(context)
-        return {"throws": self.throws.get_throws(user.id)}
+        result = {"throws": self.throws.get_throws(user.id)}
+        offer = self.throws.welcome_offer(user.id)
+        if offer:
+            result["offer"] = offer
+        return result
 
     @staticmethod
     def _attempt_id(params):
@@ -425,10 +433,15 @@ class GameApi:
         product_id = params.get("product")
         if type(product_id) is not str:
             raise ApiError("bad_params")
-        product = self.throws.config.product(product_id)
-        if product is None:
-            raise ApiError("unknown_product")
         user = self._user(context)
+        if product_id == PROMO_ID:
+            product = self.throws.welcome_offer(user.id)
+            if not product:
+                raise ApiError("offer_unavailable")
+        else:
+            product = self.throws.config.product(product_id)
+            if product is None:
+                raise ApiError("unknown_product")
 
         invoice_id = self.game.create_throws_invoice(user, product_id)
         templator = getattr(self.game, "templator", None)

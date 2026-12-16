@@ -1,7 +1,7 @@
 import utils
 from data.game_config import GameConfig
 from stats import StatsConfig, StatsService, load_stats_config
-from throws import ThrowsConfig, ThrowsService
+from throws import PROMO, PROMO_ID, ThrowsConfig, ThrowsService
 from models.db_invoices import Invoice
 from models.db_user import User, UserFollower
 from models.database import BufferedInfoManager, ModelManager, Database, DBInfo, DBVar
@@ -226,16 +226,21 @@ class GameController:
             return invoice, None, "wrong_user"
         if invoice.invoice_status == Invoice.SUCCESS and not allow_paid:
             return invoice, None, "already_paid"
-        product = self.throws.config.products.get(invoice.shop_item_id)
+        welcome = invoice.shop_item_id == PROMO_ID
+        product = PROMO if welcome else self.throws.config.products.get(invoice.shop_item_id)
         if product is None:
             return invoice, None, "unknown_product"
         if currency != "XTR" or total_amount != product["stars"]:
             return invoice, product, "wrong_amount"
+        # A successful payment may arrive after expiry. Always honour a confirmed charge.
+        if welcome and not allow_paid and not self.throws.reserve_welcome_offer(user.id):
+            return invoice, product, "offer_unavailable"
         return invoice, product, None
 
     def complete_throws_payment(self, invoice, product, charge_id):
         """Credits a paid invoice once per charge id. Returns (credited, throws view)."""
-        credited, view = self.throws.credit_purchase(invoice.user_id, charge_id, product["count"])
+        credited, view = self.throws.credit_purchase(
+            invoice.user_id, charge_id, product["count"], welcome=invoice.shop_item_id == PROMO_ID)
         if invoice.invoice_status != Invoice.SUCCESS:
             invoice.invoice_status = Invoice.SUCCESS
             invoice.charge_id = charge_id
