@@ -7,8 +7,10 @@ from aiogram import types
 from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup
 
 from data.game_config import GameConfig
+from routers import admin_panel
 
 router = Router()
+router.include_router(admin_panel.router)
 
 
 def user_is_admin(username):
@@ -59,13 +61,25 @@ async def admin_cheats(message: types.Message):
 
 @router.message(Command('analytic'))
 async def admin_analytic(message: types.Message):
+    if user_is_admin(message.from_user.username):
+        await send_report(message, "analytic")
+
+
+async def send_report(message, action, days=None):
     import bot_main
-    bot = bot_main.bot
-    username = message.from_user.username
-    if user_is_admin(username):
-        result = bot_main.simple_analytics.get_report()
-        photo = BufferedInputFile(result[1], 'graph.jpg')
-        await bot.send_photo(chat_id=message.chat.id, photo=photo, caption=result[0])
+    import stats_report
+    if action == "analytic":
+        caption, image = bot_main.simple_analytics.get_report()
+        await bot_main.bot.send_photo(chat_id=message.chat.id, photo=BufferedInputFile(image, 'graph.jpg'),
+                                      caption=caption)
+        return
+    stats = bot_main.game.stats
+    game = _default_game(stats)
+    if action == "dashboard":
+        await send_dashboard(bot_main.bot, stats, message.chat.id, game, days or 30)
+        return
+    text = await asyncio.to_thread(stats_report.text, stats, "overview", game, days)
+    await message.answer(text, reply_markup=stats_keyboard(stats, "overview", game, days))
 
 
 # ---------------------------------------------------------------------- game statistics (docs/API.md, stats.send)
@@ -120,28 +134,21 @@ async def send_dashboard(bot, stats, chat_id, game, days):
 @router.message(Command('stats'))
 async def admin_stats(message: types.Message):
     """/stats [days]: game statistics with view, period and dashboard buttons."""
-    import bot_main
-    import stats_report
     if not user_is_admin(message.from_user.username):
         return
-    stats = bot_main.game.stats
     parts = (message.text or "").split()
     days = _stats_days(parts[1]) if len(parts) > 1 else 7
-    game = _default_game(stats)
-    text = await asyncio.to_thread(stats_report.text, stats, "overview", game, days)
-    await message.answer(text, reply_markup=stats_keyboard(stats, "overview", game, days))
+    await send_report(message, "stats", days)
 
 
 @router.message(Command('dashboard'))
 async def admin_dashboard(message: types.Message):
     """/dashboard [days]: one image with the current state of the game."""
-    import bot_main
     if not user_is_admin(message.from_user.username):
         return
-    stats = bot_main.game.stats
     parts = (message.text or "").split()
     days = _stats_days(parts[1]) if len(parts) > 1 else 30
-    await send_dashboard(bot_main.bot, stats, message.chat.id, _default_game(stats), days or 30)
+    await send_report(message, "dashboard", days)
 
 
 @router.message(Command('stats_archive'))

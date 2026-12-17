@@ -12,7 +12,7 @@ your-repository/
 └── README.md
 ````
 
-#Деплой описан в Makefile!
+Для production используйте [инструкцию по деплою, команде /admin и резервным копиям](DEPLOYMENT.md).
 
 #создание volume:
 make create_volume

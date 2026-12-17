@@ -14,3 +14,5 @@ data/app_config_*.json
 # Mounted as volumes at run time (certificates and private keys, the site).
 web/certs/
 web/webroot/
+# Host-only maintenance scripts
+ops/
