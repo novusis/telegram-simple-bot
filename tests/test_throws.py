@@ -795,6 +795,17 @@ class GameApiTest(unittest.TestCase):
         message = {"v": 1, "id": 3, "m": method, "a": token, "p": {} if params is None else params}
         return asyncio.run(self.api.handle_message(message))
 
+    def test_top_returns_own_record_only_outside_limit(self):
+        self.game.set_user_score(111, 90)
+        first = {"position": 1, "name": "Anna", "score": 90, "is_self": False}
+        self.assertEqual(self.call("top.get", {"limit": 1}, token="222")["r"], {"scores": [first]})
+        self.game.set_user_score(222, 90)
+        second = {"position": 2, "name": "Boris", "score": 90, "is_self": True}
+        self.assertEqual(self.call("top.get", {"limit": 1}, token="222")["r"],
+                         {"scores": [first], "self_score": second})
+        self.assertEqual(self.call("top.get", {"limit": 2}, token="222")["r"], {"scores": [first, second]})
+        self.assertEqual(self.call("top.get", {"limit": 1})["r"], {"scores": [dict(first, is_self=True)]})
+
 
 class FakeMe:
     username = "rubber_bot"

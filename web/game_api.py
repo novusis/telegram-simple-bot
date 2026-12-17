@@ -536,17 +536,25 @@ class GameApi:
             raise ApiError("bad_params")
 
         self_id = str(context["user_id"])
-        return {
-            "scores": [
-                {
-                    "position": position,
-                    "name": self._display_name(user),
-                    "score": user.scores,
-                    "is_self": str(user.external_id) == self_id,
-                }
-                for position, user in enumerate(self.game.get_top_players(limit), start=1)
-            ],
-        }
+        scores = [
+            {
+                "position": position,
+                "name": self._display_name(user),
+                "score": user.scores,
+                "is_self": str(user.external_id) == self_id,
+            }
+            for position, user in enumerate(self.game.get_top_players(limit), start=1)
+        ]
+        result = {"scores": scores}
+        if len(scores) == limit and not any(row["is_self"] for row in scores):
+            user = self.game.get_user(context["user_id"], False)
+            if user and not user.bot:
+                place, score = self.game.get_player_place(user)
+                if place and place > limit:
+                    result["self_score"] = {
+                        "position": place, "name": self._display_name(user), "score": score, "is_self": True,
+                    }
+        return result
 
     @staticmethod
     def _display_name(user):
