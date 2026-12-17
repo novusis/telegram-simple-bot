@@ -1264,6 +1264,65 @@ class RemoveFriendBotTest(unittest.TestCase):
         asyncio.run(callbacks.callback_message(FakeCallback(user_id, data)))
         return self.telegram.edited[-1]
 
+    def test_daily_reminder_registration_minute_and_claim(self):
+        service = self.game.throws
+        clock = Clock(T0 - 1)
+        service.clock = clock
+        self.game.register_user(444, "dana", "Dana", 0)
+        self.game.flush_info(force=True)
+        with sqlite3.connect(self.game.db.db_name) as conn:
+            conn.execute("UPDATE info SET create_time = ? WHERE table_name = 'users'", (T0 - 86400 + 59.5,))
+            conn.execute("UPDATE info SET create_time = ? WHERE target_id = ?", (T0, self.clara.id))
+        service.record_activity(self.boris.id, T0 - 86400)
+        service.daily_claim(self.boris.id)
+        asyncio.run(self.bot_main.send_reminders())
+        self.assertEqual(self.telegram.sent, [])
+        clock.now = T0
+        asyncio.run(self.bot_main.send_reminders())
+        self.game.throws = ThrowsService(service.db_name, service.config, clock)
+        clock.now += 60
+        asyncio.run(self.bot_main.send_reminders())
+        self.assertEqual(len(self.telegram.sent), 1)
+        chat, text, markup = self.telegram.sent[0]
+        self.assertEqual(chat, 111)
+        self.assertIn(self.text("daily_reminder", 4), text)
+        self.assertIn(self.text("daily_friend_extra", 1), text)
+        self.assertIn("daily_claim", callback_data(markup))
+        self.assertFalse(service.daily_preview(self.anna.id)["claimed"])
+        self.press("daily_claim")
+        self.assertTrue(service.daily_preview(self.anna.id)["claimed"])
+        clock.now = T0 + 86400
+        asyncio.run(self.bot_main.send_reminders())
+        self.assertEqual([sent[0] for sent in self.telegram.sent].count(111), 2)
+
+    def test_record_notice_once_per_best_across_both_submission_paths(self):
+        service = self.game.throws
+        self.game.set_user_score(111, 100)
+        self.game.set_user_score(222, 100)
+        asyncio.run(self.bot_main.send_reminders())
+        self.assertFalse(self.telegram.sent)
+        service.start_attempt(self.boris.id, aid(1))
+        service.finish_attempt(self.boris.id, aid(1), 110)
+        service.finish_attempt(self.boris.id, aid(1), 120)
+        self.game.set_user_score(333, 130)
+        asyncio.run(self.bot_main.send_reminders())
+        self.game.throws = ThrowsService(service.db_name, service.config)
+        self.game.set_user_score(222, 140)
+        asyncio.run(self.bot_main.send_reminders())
+        self.assertEqual(self.telegram.sent, [(111, self.text("friend_beat_record", "Boris", 100, 110), None)])
+        self.game.set_user_score(111, 150)
+        self.game.set_user_score(222, 160)
+        asyncio.run(self.bot_main.send_reminders())
+        self.assertIn((111, self.text("friend_beat_record", "Boris", 150, 160), None), self.telegram.sent)
+        self.assertNotIn(222, [sent[0] for sent in self.telegram.sent])
+
+    def test_removed_friend_does_not_trigger_pending_notice(self):
+        self.game.set_user_score(111, 100)
+        self.game.set_user_score(222, 101)
+        self.game.throws.remove_friend(self.anna.id, self.boris.id)
+        asyncio.run(self.bot_main.send_reminders())
+        self.assertFalse(self.telegram.sent)
+
     def test_write_access_allowed(self):
         """Mini App requestWriteAccess: the bot may write to the player, the pending inviter gets the bonus."""
         dana = self.game.register_user(444, "dana", "Dana", 0)

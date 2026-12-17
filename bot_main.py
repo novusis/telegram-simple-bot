@@ -740,6 +740,47 @@ async def online_check():
         # print(f".online_check > 2 online <{game.get_online()}>")
 
 
+async def send_reminders():
+    day, ids = game.throws.due_daily_reminders()
+    for user_id in ids:
+        user = game.users.get(user_id)
+        if not user or not user.has_bot_chat():
+            continue
+        daily = game.throws.take_daily_reminder(user_id, day)
+        if not daily:
+            continue
+        text = templator.get("daily_reminder", daily["amount"])
+        extra = daily["amount"] - daily["base"]
+        if extra:
+            text += "\n" + templator.get("daily_friend_extra", extra)
+        try:
+            await bot.send_message(user.chat_id, text, reply_markup=buttons.daily_claim(daily["amount"]))
+        except Exception as e:
+            print(f".daily_reminder send error <{user_id}> <{e}>")
+        await asyncio.sleep(0.05)
+
+    for _ in range(100):
+        notice = game.throws.take_record_notice()
+        if not notice:
+            break
+        user_id, friend_id, best, score = notice
+        friend = game.users.get(friend_id)
+        if friend:
+            await notify(game.users.get(user_id), templator.get(
+                "friend_beat_record", escape(friend_name(friend)), best, score))
+            await asyncio.sleep(0.05)
+
+
+async def reminder_notifier():
+    while True:
+        try:
+            await send_reminders()
+        except Exception as e:
+            traceback.print_exc()
+            utils.log_error(f".reminder_notifier error <{e}>")
+        await asyncio.sleep(30)
+
+
 async def throws_restore_notifier():
     """Messages players whose throws regenerated up to regen_cap after a throw (docs/API.md, 3.2)."""
     while True:
@@ -812,11 +853,12 @@ async def main():
 
     bot_task = asyncio.create_task(bot_1(), name="bot_1")
     online_task = asyncio.create_task(online_check(), name="online_check")
+    reminder_task = asyncio.create_task(reminder_notifier(), name="reminder_notifier")
     restore_task = asyncio.create_task(throws_restore_notifier(), name="throws_restore_notifier")
     stats_task = asyncio.create_task(stats_maintenance(), name="stats_maintenance")
     web_task = asyncio.create_task(run_web_server(game, bot, stop_event), name="web_server")
     stop_task = asyncio.create_task(stop_event.wait(), name="shutdown_signal")
-    tasks = [bot_task, online_task, restore_task, stats_task, web_task]
+    tasks = [bot_task, online_task, restore_task, reminder_task, stats_task, web_task]
 
     try:
         done, _pending = await asyncio.wait([*tasks, stop_task], return_when=asyncio.FIRST_COMPLETED)

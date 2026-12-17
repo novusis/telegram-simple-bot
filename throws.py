@@ -170,6 +170,14 @@ class ThrowsConfig:
 
 
 SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS daily_reminders (
+        user_id INTEGER PRIMARY KEY, day TEXT NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS record_notices (
+        user_id INTEGER PRIMARY KEY, best INTEGER NOT NULL,
+        friend_id INTEGER NOT NULL, pending INTEGER NOT NULL DEFAULT 1
+    )""",
+    "CREATE INDEX IF NOT EXISTS pending_records ON record_notices(user_id) WHERE pending = 1",
     """CREATE TABLE IF NOT EXISTS welcome_offers (
         user_id INTEGER PRIMARY KEY,
         first_sid TEXT NOT NULL,
@@ -328,6 +336,10 @@ class ThrowsService:
         with self._transaction() as conn:
             for statement in SCHEMA:
                 conn.execute(statement)
+            if self._table_exists(conn, "info"):
+                conn.execute("""CREATE INDEX IF NOT EXISTS registration_minute
+                                ON info ((CAST(create_time AS INTEGER) % 86400) / 60)
+                                WHERE table_name = 'users'""")
             # Databases created before the restore notification have no restore_notify column.
             columns = {row[1] for row in conn.execute("PRAGMA table_info(throw_wallets)").fetchall()}
             if "restore_notify" not in columns:
@@ -591,6 +603,48 @@ class ThrowsService:
                 conn.execute("UPDATE attempts SET boosters = boosters + 1 WHERE attempt_id = ?", (attempt_id,))
         return applied, self._view(balance, regen_at, now)
 
+    def submit_score(self, user_id, score):
+        """Legacy score.submit shares the same transaction and notifications as attempts."""
+        with self._transaction() as conn:
+            updated = self._update_best(conn, user_id, score)
+            row = conn.execute("SELECT scores FROM users WHERE id = ?", (user_id,)).fetchone()
+            return (row[0] if row else None), updated
+
+    def _update_best(self, conn, user_id, score):
+        row = conn.execute("SELECT COALESCE(scores, 0) FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not row or score <= row[0]:
+            return False
+        previous = row[0]
+        conn.execute("UPDATE users SET scores = ? WHERE id = ?", (score, user_id))
+        conn.execute("DELETE FROM record_notices WHERE user_id = ?", (user_id,))
+        # Only a crossing counts. Further improvements while already ahead are silent.
+        for friend_id in self._friend_ids(conn, user_id):
+            conn.execute(
+                """INSERT OR IGNORE INTO record_notices (user_id, best, friend_id)
+                   SELECT id, scores, ? FROM users
+                   WHERE id = ? AND bot = 0 AND chat_id > 0 AND chat_id = external_id
+                     AND scores > 0 AND scores >= ? AND scores < ?""",
+                (user_id, friend_id, previous, score),
+            )
+        return True
+
+    def take_record_notice(self):
+        """Reserve one notice before sending, skipping obsolete friendships and scores."""
+        with self._transaction() as conn:
+            while True:
+                row = conn.execute(
+                    """SELECT n.user_id, n.friend_id, n.best, f.scores
+                       FROM record_notices n LEFT JOIN users f ON f.id = n.friend_id
+                       WHERE n.pending = 1 LIMIT 1"""
+                ).fetchone()
+                if not row:
+                    return None
+                user_id, friend_id, best, score = row
+                if score and score > best and friend_id in self._friend_ids(conn, user_id):
+                    conn.execute("UPDATE record_notices SET pending = 0 WHERE user_id = ?", (user_id,))
+                    return row
+                conn.execute("DELETE FROM record_notices WHERE user_id = ?", (user_id,))
+
     def finish_attempt(self, user_id, attempt_id, score, cheat=""):
         """Stores the attempt result once.
 
@@ -619,10 +673,7 @@ class ThrowsService:
                     (STATUS_FINISHED, score, now, attempt_id),
                 )
                 if score > 0:
-                    best_updated = conn.execute(
-                        "UPDATE users SET scores = ? WHERE id = ? AND COALESCE(scores, 0) < ?",
-                        (score, user_id, score),
-                    ).rowcount > 0
+                    best_updated = self._update_best(conn, user_id, score)
                     conn.execute(
                         """INSERT INTO weekly_scores (user_id, week_start, best) VALUES (?, ?, ?)
                            ON CONFLICT (user_id, week_start) DO UPDATE SET best = MAX(best, excluded.best)""",
@@ -719,6 +770,11 @@ class ThrowsService:
             conn.execute(
                 """DELETE FROM pending_referrals
                    WHERE (invitee_id = ? AND inviter_id = ?) OR (invitee_id = ? AND inviter_id = ?)""",
+                (user_id, friend_id, friend_id, user_id),
+            )
+            conn.execute(
+                """DELETE FROM record_notices WHERE pending = 1 AND
+                   ((user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?))""",
                 (user_id, friend_id, friend_id, user_id),
             )
             conn.execute(
@@ -1022,6 +1078,38 @@ class ThrowsService:
             "claimed": claimed,
             "next_in": day_start(now) + DAY_SECONDS - now,
         }
+
+    def due_daily_reminders(self):
+        """Match registration time from the next UTC day. Overlap polls to cover timer drift."""
+        now = self.now()
+        today = day_start(now)
+        with self._read() as conn:
+            rows = conn.execute(
+                """SELECT DISTINCT u.id FROM info i JOIN users u ON u.id = i.target_id
+                   LEFT JOIN daily_reminders r ON r.user_id = u.id
+                   WHERE i.table_name = 'users' AND i.create_time > 0 AND i.create_time < ?
+                     AND (CAST(i.create_time AS INTEGER) % 86400) / 60 BETWEEN ? AND ?
+                     AND u.bot = 0 AND u.chat_id > 0 AND u.chat_id = u.external_id
+                     AND (r.day IS NULL OR r.day <> ?)""",
+                (today, (now - today) // 60 - 1, (now - today) // 60, day_key(now)),
+            ).fetchall()
+        return day_key(now), [row[0] for row in rows]
+
+    def take_daily_reminder(self, user_id, day):
+        """Recheck the shared claim ledger immediately before each send."""
+        now = self.now()
+        if day != day_key(now):
+            return None
+        with self._transaction() as conn:
+            info = self._daily(conn, user_id, now)
+            if info["claimed"] or not info["amount"]:
+                return None
+            reserved = conn.execute(
+                """INSERT INTO daily_reminders (user_id, day) VALUES (?, ?)
+                   ON CONFLICT(user_id) DO UPDATE SET day = excluded.day
+                   WHERE daily_reminders.day <> excluded.day""", (user_id, day),
+            ).rowcount
+            return info if reserved else None
 
     def daily_preview(self, user_id):
         now = self.now()

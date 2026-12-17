@@ -239,6 +239,18 @@
     "en": "This invoice is no longer valid. Open the game and start a new purchase.",
     "ru": "Этот счёт больше не действует. Откройте игру и начните покупку заново."
   },
+  "daily_reminder": {
+    "en": "🎁 Your daily bonus is ready! Claim <b>{0}</b> [[throws_icon]] before 00:00 UTC.",
+    "ru": "🎁 Ежедневный бонус уже ждёт! Заберите <b>{0}</b> [[throws_icon]] до 00:00 UTC."
+  },
+  "daily_friend_extra": {
+    "en": "That includes +{0} [[throws_icon]] for friends who were active yesterday.",
+    "ru": "В том числе +{0} [[throws_icon]] за друзей, которые были активны вчера."
+  },
+  "friend_beat_record": {
+    "en": "🏆 <b>{0}</b> beat your personal best of {1} with a score of <b>{2}</b>. Can you take the lead back?",
+    "ru": "🏆 <b>{0}</b> обходит вас! Ваш рекорд — {1}, новый результат друга — <b>{2}</b>. Вернёте лидерство?"
+  },
   "daily_reward_text": {
     "en": "\uD83C\uDF81 <b>Daily reward</b>\nBase: +{0} [[throws_icon]]\nFriends active in the bot yesterday: {1} (+{2} [[throws_icon]], max {3})\n{4}\nToday's reward: <b>{5}</b> [[throws_icon]]\nYour throws: [[throws_icon]] {6}",
     "ru": "\uD83C\uDF81 <b>Ежедневная награда</b>\nБаза: +{0} [[throws_icon]]\nДрузья, активные в боте вчера: {1} (+{2} [[throws_icon]], максимум {3})\n{4}\nНаграда сегодня: <b>{5}</b> [[throws_icon]]\nВаши броски: [[throws_icon]] {6}"

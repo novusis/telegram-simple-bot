@@ -173,15 +173,10 @@ class GameController:
         if not user:
             return None
 
-        with self.db.get_connection() as conn:
-            updated = conn.execute(
-                "UPDATE users SET scores = ? WHERE id = ? AND COALESCE(scores, 0) < ?",
-                (score, user.id, score),
-            ).rowcount
-            row = conn.execute("SELECT scores FROM users WHERE id = ?", (user.id,)).fetchone()
-        if row is None:
+        best, updated = self.throws.submit_score(user.id, score)
+        if best is None:
             return None
-        user.scores = row[0]
+        user.scores = best
         if updated:
             self.info.record_set("users", user.id)
         return user
