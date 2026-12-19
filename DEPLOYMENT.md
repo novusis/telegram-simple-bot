@@ -412,6 +412,11 @@ IP и порту интерфейсом tailscale0, чтобы при потер
 git pull --ff-only && ./ops/setup-trip.py
 ```
 
+Если контейнер уже существует, скрипт определяет DATA_DIR по подключённому
+каталогу /app/db и сверяет путь к конфигу. Явный DATA_DIR должен совпадать
+с подключениями контейнера. Для нестандартного имени укажите APP_NAME.
+При расхождении проверьте пути через Docker перед повторным запуском.
+
 1. Сначала в **treasure-trip** на 100.94.152.14. В `application.mini_app_url`
    будет записано `https://novusis.ddns.net/trip/`. Скрипт проверит локальный API
    и включит [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve)

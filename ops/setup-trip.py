@@ -8,19 +8,69 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = Path(os.environ.get("DATA_DIR", Path.home() / "telegram-simple-bot")).resolve()
+DEFAULT_APP = "telegram-simple-bot"
 HOST = "100.108.77.90"
 URL = "http://100.94.152.14:8096/trip/play"
 
 
-def configure():
-    config = DATA / "data" / "app_config_prod.json"
-    if (
-        config.is_symlink()
-        or not config.is_file()
-        or config.stat().st_uid != os.geteuid()
-    ):
-        raise SystemExit(f"Check DATA_DIR and run as the owner of {config}")
+def deployment_data():
+    """Use the existing bot's bind mounts, including deployments under another HOME."""
+    app = os.getenv("APP_NAME", DEFAULT_APP)
+    data = Path(os.getenv("DATA_DIR", Path.home() / DEFAULT_APP)).resolve()
+    names = subprocess.check_output(
+        ["docker", "ps", "-a", "--format", "{{.Names}}"], text=True
+    ).splitlines()
+    if app not in names and "python-container-for-simple-bot" in names:
+        raise SystemExit(
+            "Legacy bot container detected. Verify database and certificate volumes before migration."
+        )
+    if app in names:
+        mounts = json.loads(
+            subprocess.check_output(
+                ["docker", "container", "inspect", "-f", "{{json .Mounts}}", app],
+                text=True,
+            )
+        )
+        bindings = {
+            m["Destination"]: Path(m["Source"]).resolve()
+            for m in mounts
+            if m["Type"] == "bind"
+        }
+        db = bindings.get("/app/db")
+        if not db:
+            raise SystemExit(
+                f"{app} does not bind /app/db. Check Docker volumes before deploying."
+            )
+        if "DATA_DIR" not in os.environ:
+            data = db.parent
+        expected = {
+            "/app/web/certs": data / "certs",
+            "/app/db": data / "db",
+            "/app/data/app_config_prod.json": data / "data/app_config_prod.json",
+        }
+        for dest, path in expected.items():
+            if bindings.get(dest) != path.resolve():
+                raise SystemExit(
+                    f"{app} mounts {bindings.get(dest)} at {dest}, expected {path}. "
+                    "Check DATA_DIR before deploying."
+                )
+    config = data / "data/app_config_prod.json"
+    if not config.is_file():
+        raise SystemExit(
+            f"Missing production config {config}. Check DATA_DIR and APP_NAME ({app})."
+        )
+    if config.is_symlink():
+        raise SystemExit(
+            f"{config} links to {config.resolve()}. Check the deployment path before replacing it."
+        )
+    if config.stat().st_uid != os.geteuid():
+        raise SystemExit(f"Run as UID {config.stat().st_uid}, the owner of {config}.")
+    print(f"Using DATA_DIR={data}", flush=True)
+    return data
+
+
+def configure(data):
+    config = data / "data/app_config_prod.json"
     raw = config.read_bytes()
     document = json.loads(raw)
     settings = document["application"]["web_server"]
@@ -58,7 +108,7 @@ def main():
     )
     if "dev tailscale0 " not in route + " ":
         raise SystemExit("No route to Treasure Trip over tailscale0")
-    code = subprocess.check_output(
+    probe = subprocess.run(
         [
             "curl",
             "--noproxy",
@@ -77,12 +127,23 @@ def main():
             URL,
         ],
         text=True,
+        stdout=subprocess.PIPE,
+        check=False,
     )
+    if probe.returncode:
+        raise SystemExit(
+            f"Cannot reach {URL} over Tailscale (curl exit {probe.returncode}). "
+            "Finish ./ops/setup-trip.py on 100.94.152.14 first. "
+            "Web configuration unchanged."
+        )
+    code = probe.stdout
     if code != "401":
         raise SystemExit(
             f"Expected 401 from Treasure Trip. Got {code}. Check the game server first"
         )
-    configure()
+    data = deployment_data()
+    os.environ["DATA_DIR"] = str(data)
+    configure(data)
     subprocess.run(["./deploy_backend.sh"], check=True)
     subprocess.run(["./ops/check-trip.sh"], check=True)
 
