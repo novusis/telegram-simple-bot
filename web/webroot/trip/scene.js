@@ -1,6 +1,6 @@
 import * as T from './vendor/three.module.min.js'
-import { roadside, journey, glow } from './journey.js?v=11'
-import { model } from './models.js?v=11'
+import { roadside, journey, glow } from './journey.js?v=12'
+import { model } from './models.js?v=12'
 
 export function createStage(canvas, targets) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true })
@@ -46,12 +46,15 @@ export function createStage(canvas, targets) {
     scene.add(group)
     return { group, shade, button, i }
   })
-  const hand = model('hand'),
-    palm = model('hand')
+  let actors, equipped, bow
+  const hand = new T.Group(),
+    palm = new T.Group()
   const arms = [hand, palm].map((part, i) => {
     const sleeve = model('bracer')
+    const fallback = model('hand')
+    part.add(fallback)
     camera.add(part, sleeve)
-    return { part, sleeve, s: i === 0 ? 1 : -1 }
+    return { part, sleeve, fallback, s: i === 0 ? 1 : -1 }
   })
   const wrist = new T.Vector3(),
     elbow = new T.Vector3(),
@@ -113,6 +116,67 @@ export function createStage(canvas, targets) {
     }
   }
   new ResizeObserver(resize).observe(canvas)
+  function display(slot) {
+    const { id, group } = slot
+    if (slot.prop) group.remove(slot.prop)
+    slot.shade.visible = id !== 'empty'
+    slot.actor = null
+    if (!actors?.request(id)) {
+      slot.prop = model(id)
+    } else if (id.startsWith('enemy')) {
+      slot.cast ??= new Map()
+      if (!slot.cast.has(id)) slot.cast.set(id, actors.enemy(id))
+      slot.actor = slot.cast.get(id)
+      slot.prop = slot.actor.root
+    } else {
+      if (id === 'item_bow') slot.bowDrop ??= actors.prop(id)
+      slot.prop = id === 'item_bow' ? slot.bowDrop : actors.prop(id)
+    }
+    slot.prop.visible = id !== 'empty'
+    group.add(slot.prop)
+  }
+  function equip(id) {
+    bow = null
+    equipped = id
+    axe = id === 'item_woodcutters_ax'
+    arms[0].fallback.geometry = model(id ? 'grip' : 'hand').geometry
+    if (weapon) hand.remove(weapon)
+    weapon = null
+    if (!id) return
+    const loaded = actors?.request(id)
+    if (loaded && id === 'item_bow') {
+      arms[0].archery ??= actors.bow()
+      bow = arms[0].archery
+      weapon = bow.root
+    } else {
+      weapon = loaded ? actors.prop(id, true) : model(id === 'item_bow' ? 'item_bow_held' : id)
+    }
+    if (!loaded) weapon.position.y = axe ? 0.045 : id === 'item_bow' ? 0 : 0.215
+    if (id === 'item_bow') weapon.rotation.set(0.18, 1.5, 0.12, 'YZX')
+    if (id === 'item_shot_sword') weapon.rotation.x = loaded ? -0.32 : -0.55
+    hand.add(weapon)
+  }
+  import('./actors.js?v=2')
+    .then(({ createActors }) => {
+      actors = createActors(id => {
+        if (id === 'glove') {
+          for (const arm of arms) {
+            arm.glove = actors.glove()
+            arm.fallback.visible = false
+            arm.part.add(arm.glove.root)
+          }
+        }
+        // The player may already be in a different zone or have switched weapons.
+        for (const slot of slots) if (slot.id === id) display(slot)
+        if (equipped === id) equip(id)
+        path.refresh(id)
+      })
+      actors.request('glove')
+      path.connect(actors)
+      for (const slot of slots) actors.request(slot.id)
+      actors.request(equipped)
+    })
+    .catch(error => console.warn('Using procedural models', error))
   function sync(state, prev) {
     visible = true
     resize()
@@ -123,25 +187,10 @@ export function createStage(canvas, targets) {
       if (!next && slot.id === id) continue
       slot.id = id
       slot.birth = performance.now()
-      if (slot.prop) slot.group.remove(slot.prop)
-      slot.shade.visible = id !== 'empty'
-      slot.prop = model(id)
-      slot.prop.visible = id !== 'empty'
-      slot.group.add(slot.prop)
+      display(slot)
     }
-    const id = state.bag.find((i) => i.active)?.id
     enemyIndex = state.slots.findIndex((k) => state.enemies[k])
-    axe = id === 'item_woodcutters_ax'
-    hand.geometry = model(id ? 'grip' : 'hand').geometry
-    if (weapon) hand.remove(weapon)
-    weapon = null
-    if (id) {
-      weapon = model(id === 'item_bow' ? 'item_bow_held' : id)
-      weapon.position.y = axe ? 0.045 : id === 'item_bow' ? 0 : 0.215
-      if (id === 'item_bow') weapon.rotation.set(0.18, 1.5, 0.12, 'YZX')
-      if (id === 'item_shot_sword') weapon.rotation.x = -0.55
-      hand.add(weapon)
-    }
+    equip(state.bag.find((i) => i.active)?.id)
     if (!tick) tick = requestAnimationFrame(frame)
   }
   function setTheme(zone) {
@@ -205,12 +254,15 @@ export function createStage(canvas, targets) {
       group.position.y = floorY - (move ? 1.86 * (1 - move.fade) : 0)
       group.visible = !move || move.fade > 0
       if (!prop.visible) continue
-      const weaponDrop = id.startsWith('item_')
-      const loot = weaponDrop || ['live', 'coin', 'armor', 'energy'].includes(id)
+      const weaponDrop = id.startsWith('item_') && id !== 'item_smarty_hat'
+      const loot = weaponDrop || ['live', 'coin', 'armor', 'energy', 'item_smarty_hat'].includes(id)
       const a = t * 2.7 + i * 2
       const pop = T.MathUtils.clamp((now - birth) / 370, 0, 1)
       const intro = 1 - (1 - pop) ** 3 * Math.cos(pop * 5)
-      const focus = i === actionIndex ? hit : 0
+      const reaction = bow && attack
+        ? Math.sin(Math.PI * T.MathUtils.clamp((elapsed - 151) / 179, 0, 1))
+        : hit
+      const focus = i === actionIndex ? reaction : 0
       const size = (loot ? 0.89 : 1) * intro * (1 - focus * 0.31)
       prop.position.z = focus * (loot ? 0.52 : -0.31)
       prop.scale.setScalar(Math.max(0.001, size))
@@ -219,6 +271,11 @@ export function createStage(canvas, targets) {
         (id === 'coin' ? 0.75 : 0.24) * Math.sin(a * 0.65) - Math.sign(group.position.x) * 0.139
       prop.rotation.x = (id === 'slot_machine' ? -0.49 : loot ? -0.43 : -0.18) - focus * 0.41
       prop.rotation.z = (weaponDrop ? -0.56 : 0) + 0.052 * Math.sin(a)
+      if (slots[i].actor) {
+        slots[i].actor.pose(t + i * 0.53, focus)
+        prop.scale.setScalar(Math.max(0.001, size * (id === 'enemy_devil' ? 0.78 : 0.81)))
+        prop.rotation.x = -0.29
+      }
       if (id === 'item_bow') {
         prop.position.y += 0.09
         prop.position.x = 0.11
@@ -226,9 +283,10 @@ export function createStage(canvas, targets) {
       }
       shade.scale.setScalar(size * (loot ? 0.8 : 1))
     }
-    for (const { part, sleeve, s } of arms) {
+    for (const { part, sleeve, s, glove } of arms) {
       const reaching = attack || actionIndex % 2 !== 0 ? 1 : -1
-      const swing = s === reaching ? hit : 0
+      const swing = s === reaching ? hit * (bow && attack ? 0.56 : 1) : 0
+      glove?.pose(s === 1 && weapon ? 1 : 0.83 + 0.07 * Math.sin(t * 2 + s) + (attack ? 0.1 : -0.72) * swing)
       const side = actionIndex % 2 === 0 ? -1 : 1
       const chopping = axe && s === 1
       const scale = 0.355 + lift * 0.042
@@ -249,7 +307,13 @@ export function createStage(canvas, targets) {
         s * 0.64,
         s * (0.23 + swing * 0.29) + sway * 0.17,
       )
-      if (chopping) {
+      if (s === 1 && bow) {
+        part.position.x -= 0.17 * camera.aspect * (1 - swing)
+        part.position.y += 0.075
+        part.rotation.y += 0.28 * (1 - swing)
+      }
+      const fencing = s === 1 && equipped === 'item_shot_sword' && weapon.isGroup
+      if (chopping || (fencing && attack && swing > 0)) {
         const target = slots[attack && swing > 0 ? actionIndex : enemyIndex]
         // Point the cutting edge down the trail, then turn into the selected lane.
         const bearing = target
@@ -258,13 +322,13 @@ export function createStage(canvas, targets) {
               camera.position.z - target.group.position.z - 2,
             )
           : 0
-        weapon.rotation.y = Math.PI / 2 - part.rotation.y - bearing + 0.32 + 0.19 * (1 - swing)
+        if (chopping) weapon.rotation.y = Math.PI / 2 - part.rotation.y - bearing + 0.32 + 0.19 * (1 - swing)
         if (attack && swing > 0 && target) {
           // Match the projected edge to the enemy while keeping the hand in camera space.
-          contact.set(0, 0.69, 0).multiply(target.group.scale).add(target.group.position)
+          contact.set(0, fencing ? 0.86 : 0.69, 0).multiply(target.group.scale).add(target.group.position)
           camera.worldToLocal(contact)
           edge
-            .set(0.455, 0.54, 0)
+            .set(chopping ? 0.455 : -0.08, chopping ? 0.54 : 1.08, 0)
             .applyQuaternion(weapon.quaternion)
             .add(weapon.position)
             .multiplyScalar(scale)
@@ -280,6 +344,7 @@ export function createStage(canvas, targets) {
       sleeve.scale.setScalar(scale)
       sleeve.quaternion.setFromUnitVectors(up, wrist.sub(elbow).normalize())
     }
+    bow?.shoot(attack ? elapsed : 330, slots[actionIndex]?.group)
     renderer.render(scene, camera)
     if (overlay.hidden) tick = requestAnimationFrame(frame)
   }

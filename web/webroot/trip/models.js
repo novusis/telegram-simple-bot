@@ -396,6 +396,20 @@ function bracer() {
   add(gem, mint, 0, -0.31, 0.26, 0.144, 0.183, 0.07)
   for (const s of sides) add(bud, gold, s * 0.139, -0.31, 0.183, 0.043)
 }
+// Clipped corners with a shallow bevel keep the road readable at grazing angles.
+function paving(cut) {
+  const profile = new T.Shape([
+    [-0.46 + cut, -0.45], [0.38, -0.45], [0.46, -0.37], [0.46, 0.45 - cut],
+    [0.46 - cut, 0.45], [-0.39, 0.45], [-0.46, 0.38], [-0.46, -0.45 + cut],
+  ].map(([x, y]) => new T.Vector2(x, y)))
+  const stone = new T.ExtrudeGeometry(profile, {
+    depth: 0.12, bevelSegments: 1, bevelSize: 0.035, bevelThickness: 0.028,
+  })
+  stone.rotateX(-Math.PI / 2)
+  stone.center()
+  return stone
+}
+
 function make(id) {
   if (id === 'hand' || id === 'grip') return fist(id === 'grip')
   if (id === 'bracer') return bracer()
@@ -472,22 +486,29 @@ function make(id) {
     add(ball, red, 0.665, 1.01, 0, 0.239)
     add(ball, bone, 0.627, 1.061, 0.091, 0.052)
   } else if (id === 'trail') {
+    const stones = [paving(0.054), paving(0.095), paving(0.147)]
     add(block, 0x574336, 0, -0.562, -5.0, 8, 0.26, 20)
     for (let i = 0; i < 22; i++) {
       for (let j = -3; j <= 3; j++) {
         const n = Math.abs(Math.sin((i % 8) * 127 + j * 27))
         add(
-          block,
-          [0xc7a27f, 0xe4c29c, 0xd3af8c][((i % 8) + j + 3) % 3],
-          j * 1.08 + 0.21 * (i % 2),
-          -0.38 - n * 0.045,
+          stones[Math.floor(n * 2.99)],
+          [0xcaa981, 0xe4c29c, 0xd3af8c][((i % 8) + j + 3) % 3],
+          j * 1.08 + 0.317 * (i % 2),
+          -0.38 - n * 0.031,
           4 - i * 0.94,
-          1.067,
-          0.18,
-          0.924,
+          1.074,
+          1,
+          0.955,
           0,
-          n * 0.052,
+          n * 0.029,
         )
+        if (n > 0.79) {
+          const x = j * 1.08 + 0.317 * (i % 2) - 0.341
+          const z = 4.278 - i * 0.94
+          add(gem, 0xb99673, x, -0.293 - n * 0.031, z, 0.139, 0.012, 0.076)
+          add(gem, 0xebcaa8, x + 0.127, -0.293 - n * 0.031, z - 0.063, 0.074, 0.013, 0.055)
+        }
       }
       for (const s of sides) {
         const x = s * (2.7 + Math.sin(i % 8) * 0.44),
@@ -508,7 +529,14 @@ function make(id) {
             0,
             r * 0.62,
           )
-          if (j % 3 === 0) add(bud, j === 0 ? 0xffbe22 : bone, x + r * 0.48, 0.15, z + j * 0.089, 0.134)
+          if (j % 3 === 0) {
+            const px = x + r * 0.48, pz = z + j * 0.089
+            for (let k = 0; k < 5; k++) {
+              const a = k * Math.PI * 0.4
+              add(bud, j === 0 ? 0xff8834 : bone, px + 0.071 * Math.cos(a), 0.16 + 0.071 * Math.sin(a), pz, 0.093)
+            }
+            add(bud, sun, px, 0.16, pz + 0.027, 0.102)
+          }
         }
       }
     }

@@ -390,7 +390,7 @@ async function play(opening = false) {
   close()
   const stageReady = stage
     ? null
-    : import('./scene.js?v=11')
+    : import('./scene.js?v=13')
         .then((m) => {
           stage = m.createStage($('#world'), targets)
         })
