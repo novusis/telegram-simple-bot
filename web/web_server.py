@@ -5,7 +5,7 @@ from pathlib import Path
 
 from aiohttp import web
 from data.game_config import GameConfig
-from web import benchmarks
+from web import benchmarks, trip
 from web.rubber_release import DEFAULT_URL, RubberRelease
 from web.certificates import CertificateManager
 from web.game_api import VERSION, GameApi
@@ -63,6 +63,7 @@ class WebServer:
         app.router.add_get("/api/me", self.handle_me)
         app.router.add_post("/api/v1/rpc", self.handle_rpc)
         app.router.add_get("/benchmarks", self.handle_benchmarks)
+        trip.register(app, self.config.get("trip_endpoint"))
         app.router.add_get("/{path:.*}", self.handle_file)
         return app
 
