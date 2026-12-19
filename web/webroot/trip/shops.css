@@ -20,10 +20,6 @@ button svg {
   width: 21px;
   height: 21px;
 }
-.sound svg {
-  width: 7.5cqw;
-  height: 7.5cqw;
-}
 button[aria-pressed='false'][data-act='sound'] {
   background: linear-gradient(#404961, #222a41);
 }
