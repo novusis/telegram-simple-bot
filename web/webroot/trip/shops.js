@@ -1,5 +1,3 @@
-import { sound, spinSound } from './audio.js?v=7'
-
 const symbols = ['grape', 'seven', 'lemon', 'bar']
 const captions = { grape: 'Виноград', seven: 'Семёрка', lemon: 'Лимон', bar: 'BAR' }
 const art = (id) => '<svg aria-hidden="true"><use href="#' + id + '"/></svg>'
@@ -69,7 +67,7 @@ function faces(r) {
   return r ? [r.first, r.second, r.third] : symbols.slice(0, 3)
 }
 let selected
-export function casino(state) {
+export function casino(state, sound) {
   const machine = node('div', 'cabinet')
   const marquee = node('div', 'marquee')
   marquee.innerHTML = art('star') + '<b>777</b>' + art('star')
@@ -117,7 +115,7 @@ export function casino(state) {
 }
 
 // The server supplies the final faces. Intermediate symbols are decorative.
-export function roll() {
+export function roll(sound, spinSound) {
   const cabinet = document.querySelector('.cabinet')
   cabinet.classList.remove('winner')
   cabinet.classList.add('rolling')

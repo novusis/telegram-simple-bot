@@ -74,16 +74,34 @@ function duck(seconds) {
   }, seconds * 1000)
 }
 
-window.addEventListener('pagehide', () => track.pause())
+let telegramActive = true
+function pauseAudio() {
+  track.pause()
+  context?.suspend().catch(() => {})
+}
+
+// Telegram can minimize the Mini App while WebKit still reports a visible page.
+export function bindTelegramAudio(app) {
+  telegramActive = app?.isActive !== false
+  if (!telegramActive) pauseAudio()
+  app?.onEvent?.('deactivated', () => {
+    telegramActive = false
+    pauseAudio()
+  })
+  app?.onEvent?.('activated', () => {
+    telegramActive = true
+    wake()
+  })
+}
+
+window.addEventListener('pagehide', pauseAudio)
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    track.pause()
-    context?.suspend().catch(() => {})
-  } else wake()
+  if (document.hidden) pauseAudio()
+  else wake()
 })
 
 export function wake() {
-  if (document.hidden) return
+  if (document.hidden || !telegramActive) return
   if (musicEnabled && track.paused) {
     if (track.src !== source) track.src = source
     if (!restoreVolume) track.volume = volume

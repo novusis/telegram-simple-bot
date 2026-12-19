@@ -1,5 +1,6 @@
-import { sound, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=8'
-import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=8'
+// Import audio only here. Different URL versions create independent music players.
+import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=9'
+import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=9'
 
 const $ = (selector) => document.querySelector(selector)
 const names = {
@@ -329,7 +330,7 @@ function inventory() {
 function shop(id) {
   if (!state.shops[id]) return close()
   const slots = id === 'slot_machine'
-  const rows = slots ? [...casino(state), button('Таблица выплат', 'payouts')] : [el('div', '', 'awning')]
+  const rows = slots ? [...casino(state, sound), button('Таблица выплат', 'payouts')] : [el('div', '', 'awning')]
   rows.push(...merchandise(id, state, names), button('Дальше', 'resume'))
   modal(id, '', slots ? 'Казино' : names[id], ...rows)
   wallet(state.coins)
@@ -615,7 +616,7 @@ async function act(a) {
     const collectingCoins = id === 'coin' || (a === 'collect_all' && state.slots.includes('coin'))
     if (!collectingCoins) sound(fight ? 'fight' : a === 'collect_all' || i >= 0 ? 'loot' : 'walk')
   }
-  const settle = a.startsWith('spin:') ? roll() : null
+  const settle = a.startsWith('spin:') ? roll(sound, spinSound) : null
   let next
   try {
     ;[next] = await Promise.all([request(a), delay(moving ? 235 : 0)])
@@ -770,6 +771,7 @@ document.addEventListener('click', (e) => {
   if (b) dispatch(b.dataset.act)
 })
 window.addEventListener('load', () => {
+  bindTelegramAudio(tg())
   if (!$('#intro').hidden) wake()
   tg()?.ready()
   tg()?.expand()
