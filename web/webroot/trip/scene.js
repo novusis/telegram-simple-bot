@@ -1,0 +1,312 @@
+import * as T from './vendor/three.module.min.js'
+import { roadside, journey, glow } from './journey.js?v=11'
+import { model } from './models.js?v=11'
+
+export function createStage(canvas, targets) {
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true })
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(55, 1, 0.1, 45)
+  scene.add(camera)
+  const sun = new T.DirectionalLight(0xffedd2, 2.09)
+  sun.position.set(-4, 8, 4)
+  const rim = new T.DirectionalLight(0xffdd8b, 2.31)
+  rim.position.set(1, 2, -5)
+  const light = new T.HemisphereLight(0xfffaff, 0xffc0ad, 1.31)
+  scene.add(light, sun, rim)
+  const ground = model('trail')
+  ground.material = ground.material.clone()
+  ground.material.roughness = 0.97
+  ground.material.transparent = true
+  ground.renderOrder = -3
+  // Fade only the distant paving into the painting. Tall props can cross the skyline.
+  ground.material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      'diffuseColor.a *= 1.0 - smoothstep(9.5, 14.0, vViewPosition.z);\n#include <opaque_fragment>',
+    )
+  }
+  const path = roadside(scene, ground)
+  const land = document.querySelector('#land')
+  let trip = null
+  const floorY = -0.27
+  const rowZ = (i) => (i < 2 ? -2.05 : 0.94)
+  const shadowPlane = new T.PlaneGeometry(2, 1.5)
+  const shadowMaterial = new T.MeshBasicMaterial({
+    map: glow,
+    color: 0x201021,
+    transparent: true,
+    opacity: 0.84,
+    depthWrite: false,
+  })
+  const slots = targets.map((button, i) => {
+    const group = new T.Group()
+    const shade = new T.Mesh(shadowPlane, shadowMaterial)
+    shade.rotation.x = -Math.PI / 2
+    group.add(shade)
+    scene.add(group)
+    return { group, shade, button, i }
+  })
+  const hand = model('hand'),
+    palm = model('hand')
+  const arms = [hand, palm].map((part, i) => {
+    const sleeve = model('bracer')
+    camera.add(part, sleeve)
+    return { part, sleeve, s: i === 0 ? 1 : -1 }
+  })
+  const wrist = new T.Vector3(),
+    elbow = new T.Vector3(),
+    up = new T.Vector3(0, 1, 0)
+  const contact = new T.Vector3(),
+    edge = new T.Vector3()
+  let axe = false,
+    enemyIndex = -1
+  const motes = new T.BufferGeometry()
+  const dots = Float32Array.from(
+    { length: 540 },
+    (_, i) => Math.random() * (i % 3 === 2 ? 13 : 8) - (i % 3 === 2 ? 9 : 4),
+  )
+  let fallSpeed = 0.126
+  motes.setAttribute('position', new T.Float32BufferAttribute(dots, 3))
+  const sparks = new T.Points(
+    motes,
+    new T.PointsMaterial({
+      color: 0xffef85,
+      map: glow,
+      depthWrite: false,
+      size: 0.114,
+      transparent: true,
+      opacity: 0.9,
+      blending: T.AdditiveBlending,
+    }),
+  )
+  scene.add(sparks)
+  let visible = false,
+    tick = 0,
+    slash = -1000,
+    weapon,
+    actionIndex = -1,
+    attack = false
+  let width, height
+  function resize() {
+    const w = canvas.clientWidth,
+      h = canvas.clientHeight
+    if (!w || !h || (width === w && height === h)) return
+    width = w
+    height = h
+    renderer.setPixelRatio(Math.min(2, devicePixelRatio, Math.sqrt(1150000 / (w * h))))
+    renderer.setSize(w, h, false)
+    camera.aspect = w / h
+    camera.fov = 55
+    camera.updateProjectionMatrix()
+    camera.position.set(0, 4.8, 6.2)
+    camera.rotation.x = -0.55
+    camera.updateMatrixWorld()
+    const scale = Math.min(1, camera.aspect / 0.552)
+    for (const { group, i, button } of slots) {
+      const far = i < 2
+      group.position.set((i % 2 ? 1 : -1) * (far ? 1.33 : 1.01) * scale, floorY, rowZ(i))
+      group.scale.setScalar((far ? 1.19 : 0.935) * scale)
+      const p = group.position.clone().project(camera)
+      button.style.left = (p.x + 1) * 50 + '%'
+      button.style.top = (1 - p.y) * 50 + '%'
+      button.style.height = scale * 18 + '%'
+    }
+  }
+  new ResizeObserver(resize).observe(canvas)
+  function sync(state, prev) {
+    visible = true
+    resize()
+    const next = !prev || prev.step !== state.step
+    setTheme(state.zone)
+    for (const slot of slots) {
+      const id = state.slots[slot.i]
+      if (!next && slot.id === id) continue
+      slot.id = id
+      slot.birth = performance.now()
+      if (slot.prop) slot.group.remove(slot.prop)
+      slot.shade.visible = id !== 'empty'
+      slot.prop = model(id)
+      slot.prop.visible = id !== 'empty'
+      slot.group.add(slot.prop)
+    }
+    const id = state.bag.find((i) => i.active)?.id
+    enemyIndex = state.slots.findIndex((k) => state.enemies[k])
+    axe = id === 'item_woodcutters_ax'
+    hand.geometry = model(id ? 'grip' : 'hand').geometry
+    if (weapon) hand.remove(weapon)
+    weapon = null
+    if (id) {
+      weapon = model(id === 'item_bow' ? 'item_bow_held' : id)
+      weapon.position.y = axe ? 0.045 : id === 'item_bow' ? 0 : 0.215
+      if (id === 'item_bow') weapon.rotation.set(0.18, 1.5, 0.12, 'YZX')
+      if (id === 'item_shot_sword') weapon.rotation.x = -0.55
+      hand.add(weapon)
+    }
+    if (!tick) tick = requestAnimationFrame(frame)
+  }
+  function setTheme(zone) {
+    path.setZone(zone)
+    fallSpeed = zone === 2 ? -1.1 : zone === 15 ? 0.98 : zone === 12 ? 0.53 : 0.127
+    sparks.material.color.set(
+      [
+        0xffee75, 0xaaff61, 0xffffff, 0xffbb67, 0xacf8ff, 0x58ffe8, 0xff7534, 0xffeb90, 0xff8cfa, 0xffdc54,
+        0xffb021, 0xc6ffcb, 0x9dfaff, 0xb2e3ff, 0xa8ef58, 0xff581b, 0xffeda4,
+      ][zone],
+    )
+    sparks.material.size = zone === 2 || zone === 12 ? 0.18 : 0.112
+    const tint = [
+      0xffffff, 0xb4dfad, 0xa5dcff, 0xffb165, 0xcffaff, 0x508c96, 0xa67067, 0xffdd89, 0xc68bdc, 0x9edb76,
+      0xffc348, 0xaebbcc, 0x489dda, 0xc3c9f0, 0xa4d786, 0xfd5847, 0xfff9df,
+    ][zone]
+    ground.material.color.set(tint)
+    rim.color.set(tint)
+    light.color.set([5, 6, 8, 11, 12, 15].includes(zone) ? 0x9bcfff : 0xfffaff)
+  }
+  function frame(now) {
+    tick = 0
+    if (!visible || document.hidden) return
+    const t = now * 0.001
+    const move = trip ? journey(Math.max(0, (now - trip.start) / 1000), trip.chapter, trip.step) : null
+    const lift = move?.lift || 0,
+      bob = move?.bob || 0,
+      sway = move?.sway || 0
+    const stride = move?.offset || 0
+    path.update(t, stride, camera.aspect)
+    const elapsed = now - slash
+    const hit = elapsed > 0 && elapsed < 330 ? Math.sin((Math.PI * elapsed) / 330) : 0
+    const impact = attack ? hit : 0
+    camera.position.set(
+      sway * 0.113,
+      4.8 - 2.86 * lift + 0.082 * bob + Math.sin(t * 2.2) * 0.023 - hit * 0.15,
+      6.2 - 0.22 * impact,
+    )
+    camera.rotation.set(
+      -0.55 + lift * 0.43 + 0.014 * bob - 0.02 * impact,
+      (move?.direction || 0) * 0.035 * sway,
+      0.021 * sway + 0.032 * impact,
+    )
+    if (move) {
+      land.style.transform = `translateX(${-sway * 1.3}%) scale(${1 + 0.31 * lift})`
+    }
+    const positions = motes.attributes.position
+    for (let i = 0; i < positions.count; i++) {
+      const y = dots[3 * i + 1] + t * fallSpeed
+      const z = dots[3 * i + 2] + stride
+      positions.setXYZ(
+        i,
+        dots[i * 3] + 0.34 * Math.sin(i + t * 0.82),
+        y - 8 * Math.floor((y + 1) / 8),
+        z - 13 * Math.floor((z + 9) / 13),
+      )
+    }
+    positions.needsUpdate = true
+    for (const { group, prop, id, i, birth, shade } of slots) {
+      group.position.z = rowZ(i) + (move?.approach || 0)
+      group.position.y = floorY - (move ? 1.86 * (1 - move.fade) : 0)
+      group.visible = !move || move.fade > 0
+      if (!prop.visible) continue
+      const weaponDrop = id.startsWith('item_')
+      const loot = weaponDrop || ['live', 'coin', 'armor', 'energy'].includes(id)
+      const a = t * 2.7 + i * 2
+      const pop = T.MathUtils.clamp((now - birth) / 370, 0, 1)
+      const intro = 1 - (1 - pop) ** 3 * Math.cos(pop * 5)
+      const focus = i === actionIndex ? hit : 0
+      const size = (loot ? 0.89 : 1) * intro * (1 - focus * 0.31)
+      prop.position.z = focus * (loot ? 0.52 : -0.31)
+      prop.scale.setScalar(Math.max(0.001, size))
+      prop.position.y = loot ? 0.82 + 0.084 * Math.sin(a) : 0.055 + 0.025 * Math.sin(a)
+      prop.rotation.y =
+        (id === 'coin' ? 0.75 : 0.24) * Math.sin(a * 0.65) - Math.sign(group.position.x) * 0.139
+      prop.rotation.x = (id === 'slot_machine' ? -0.49 : loot ? -0.43 : -0.18) - focus * 0.41
+      prop.rotation.z = (weaponDrop ? -0.56 : 0) + 0.052 * Math.sin(a)
+      if (id === 'item_bow') {
+        prop.position.y += 0.09
+        prop.position.x = 0.11
+        prop.rotation.z += 1.12
+      }
+      shade.scale.setScalar(size * (loot ? 0.8 : 1))
+    }
+    for (const { part, sleeve, s } of arms) {
+      const reaching = attack || actionIndex % 2 !== 0 ? 1 : -1
+      const swing = s === reaching ? hit : 0
+      const side = actionIndex % 2 === 0 ? -1 : 1
+      const chopping = axe && s === 1
+      const scale = 0.355 + lift * 0.042
+      part.scale.set(s * scale, scale, scale)
+      part.position.set(
+        s * (camera.aspect * 0.73 - swing * camera.aspect * 0.6) +
+          swing * side * camera.aspect * 0.35 +
+          0.039 * sway,
+        -0.801 +
+          Math.sin(t * 2 + s) * 0.015 +
+          (0.37 + (actionIndex < 2 ? 0.28 : 0)) * swing +
+          0.08 * lift +
+          0.105 * s * sway,
+        -2 - 0.42 * swing + 0.14 * s * bob,
+      )
+      part.rotation.set(
+        -0.18 - (chopping ? 0.67 : 0.36) * swing + 0.18 * s * bob,
+        s * 0.64,
+        s * (0.23 + swing * 0.29) + sway * 0.17,
+      )
+      if (chopping) {
+        const target = slots[attack && swing > 0 ? actionIndex : enemyIndex]
+        // Point the cutting edge down the trail, then turn into the selected lane.
+        const bearing = target
+          ? Math.atan2(
+              target.group.position.x - camera.aspect * 0.73,
+              camera.position.z - target.group.position.z - 2,
+            )
+          : 0
+        weapon.rotation.y = Math.PI / 2 - part.rotation.y - bearing + 0.32 + 0.19 * (1 - swing)
+        if (attack && swing > 0 && target) {
+          // Match the projected edge to the enemy while keeping the hand in camera space.
+          contact.set(0, 0.69, 0).multiply(target.group.scale).add(target.group.position)
+          camera.worldToLocal(contact)
+          edge
+            .set(0.455, 0.54, 0)
+            .applyQuaternion(weapon.quaternion)
+            .add(weapon.position)
+            .multiplyScalar(scale)
+            .applyQuaternion(part.quaternion)
+          contact.multiplyScalar((part.position.z + edge.z) / contact.z).sub(edge)
+          part.position.lerp(contact, swing * swing)
+        }
+      }
+      // Keep the sleeve attached to the moving wrist and extend it off camera.
+      wrist.set(0.04, -0.08, 0.193).multiply(part.scale).applyQuaternion(part.quaternion).add(part.position)
+      elbow.set(s * camera.aspect * 1.42, -1.35, -1.04)
+      sleeve.position.copy(wrist)
+      sleeve.scale.setScalar(scale)
+      sleeve.quaternion.setFromUnitVectors(up, wrist.sub(elbow).normalize())
+    }
+    renderer.render(scene, camera)
+    if (overlay.hidden) tick = requestAnimationFrame(frame)
+  }
+  const overlay = document.querySelector('#modal')
+  new MutationObserver(() => {
+    if (visible && overlay.hidden && !tick) tick = requestAnimationFrame(frame)
+  }).observe(overlay, { attributeFilter: ['hidden'] })
+  document.addEventListener('visibilitychange', () => {
+    if (visible && !tick && !document.hidden) tick = requestAnimationFrame(frame)
+  })
+  return {
+    sync,
+    setTheme,
+    hide() {
+      visible = false
+    },
+    travel(chapter, step) {
+      trip = { start: performance.now(), chapter, step }
+    },
+    settle() {
+      trip = null
+      land.style.removeProperty('transform')
+    },
+    animate(i, fight) {
+      actionIndex = i
+      attack = fight
+      slash = performance.now()
+    },
+  }
+}

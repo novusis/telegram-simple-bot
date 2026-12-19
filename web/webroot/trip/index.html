@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
+    />
+    <meta name="theme-color" content="#11263a" />
+    <title>Treasure Trip</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="style.css?v=6" />
+    <link rel="stylesheet" href="shops.css?v=5" />
+    <script>
+      if (location.hash.includes('tgWebAppData')) {
+        const api = document.createElement('script')
+        api.src = 'https://telegram.org/js/telegram-web-app.js'
+        document.head.append(api)
+      }
+    </script>
+  </head>
+  <body>
+    <svg
+      style="position: absolute; width: 0; height: 0"
+      aria-hidden="true"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <symbol id="bolt" viewBox="0 0 24 24">
+        <path d="M14 2 4 14h7l-1 8 10-13h-7z" fill="url(#gilt)" stroke="#ffec91" stroke-width="1.4" />
+      </symbol>
+      <symbol id="equipped" viewBox="0 0 24 24">
+        <path d="m5 12 5 5 9-10" stroke="#142d32" stroke-width="4" />
+      </symbol>
+      <symbol id="fists" viewBox="0 0 32 32">
+        <g stroke="#482138" stroke-width="1.5" fill="#e99053">
+          <path d="M7 14Q2 6 9 5l3 1q3-6 8-1 6-2 6 4 6 1 2 10l-5 6-13-1z" />
+          <path d="M12 6v6m8-7-1 8m7-4-2 6M7 23Q0 13 7 11l10 2q3 4-5 5" />
+          <path fill="#933f2c" d="M7 21h17v8H7z" />
+          <path fill="url(#gilt)" d="M12 21h7v7h-7z" />
+        </g>
+      </symbol>
+      <symbol id="trophy" viewBox="0 0 24 24">
+        <path fill="#ffc330" d="M6 3h12v5q0 7-6 8-6-1-6-8zM6 5H2q0 7 6 7m10-7h4q0 7-6 7m-4 4v4m-5 1h10" />
+      </symbol>
+      <defs>
+        <linearGradient id="gilt" x2="0" y2="1">
+          <stop stop-color="#fff690" />
+          <stop offset=".45" stop-color="#ffc40f" />
+          <stop offset="1" stop-color="#ff8012" />
+        </linearGradient>
+        <linearGradient id="ruby" x2=".3" y2="1">
+          <stop stop-color="#ff9a75" />
+          <stop offset=".37" stop-color="#ff3538" />
+          <stop offset="1" stop-color="#bc043d" />
+        </linearGradient>
+        <linearGradient id="leaf" x2="0" y2="1">
+          <stop stop-color="#ccff54" />
+          <stop offset="1" stop-color="#20a548" />
+        </linearGradient>
+        <radialGradient id="berry" cx=".32" cy=".24" r=".8">
+          <stop stop-color="#ffa7fc" />
+          <stop offset=".45" stop-color="#b752e3" />
+          <stop offset="1" stop-color="#5d1fa4" />
+        </radialGradient>
+        <linearGradient id="goldEdge" x2="0" y2="1">
+          <stop stop-color="#fff6ad" />
+          <stop offset=".4" stop-color="#ffc328" />
+          <stop offset=".55" stop-color="#fff672" />
+          <stop offset="1" stop-color="#ff9f18" />
+        </linearGradient>
+        <radialGradient id="citrus" cx=".33" cy=".27" r=".75">
+          <stop stop-color="#fffdb7" />
+          <stop offset=".39" stop-color="#fff328" />
+          <stop offset=".75" stop-color="#ffce06" />
+          <stop offset="1" stop-color="#ff9302" />
+        </radialGradient>
+        <radialGradient id="pulp">
+          <stop stop-color="#ffb805" />
+          <stop offset="1" stop-color="#ffdf19" />
+        </radialGradient>
+        <linearGradient id="enamel" x2="0" y2="1">
+          <stop stop-color="#844bae" />
+          <stop offset=".48" stop-color="#311442" />
+          <stop offset="1" stop-color="#191136" />
+        </linearGradient>
+      </defs>
+      <symbol id="speaker" viewBox="0 0 24 24">
+        <path fill="currentColor" d="M2 9h4l6-5v16l-6-5H2z" />
+        <path d="M16 8q4 4 0 8m3-11q7 7 0 14" />
+      </symbol>
+      <symbol id="silent" viewBox="0 0 24 24">
+        <path fill="currentColor" d="M2 9h4l6-5v16l-6-5H2z" />
+        <path stroke="#ff9b91" stroke-width="2.8" d="m16 9 6 6m0-6-6 6" />
+      </symbol>
+      <symbol id="star" viewBox="0 0 24 24">
+        <path
+          fill="url(#gilt)"
+          stroke="#fff8a8"
+          stroke-width="1.3"
+          d="m12 1 3.4 7 7.6 1-5.5 5.5 1.3 7.5-6.8-3.6L5 22l1.4-7.5L1 9l7.6-1z"
+        />
+      </symbol>
+      <symbol id="item_shot_sword" viewBox="0 0 32 32">
+        <g stroke-width="1.5" stroke="#14244d">
+          <path fill="#dbfbff" d="M8 18 22 4 30 2l-2 8-14 14z" />
+          <path fill="#56b6ef" stroke="none" d="M11 21 29 3l-2 7-13 13z" />
+          <path fill="#8d381c" d="m2 27 8-8 3 3-8 8z" />
+          <path fill="url(#gilt)" d="m5 13 14 14-4 1L4 17z" />
+          <circle fill="#57f1fb" cx="11.5" cy="20.5" r="3" />
+          <circle fill="#ffb723" cx="4" cy="28" r="2.5" />
+        </g>
+      </symbol>
+      <symbol id="item_woodcutters_ax" viewBox="0 0 32 32">
+        <path fill="#c47537" stroke="#50253b" d="m4 27 18-24 4 3L8 30z" />
+        <path fill="#608eca" stroke="#182750" stroke-width="1.5" d="M13 6 18 2q6 8 12 9 0 9-7 13l-5-7 1-4z" />
+        <path stroke="#daf5ff" stroke-width="3" d="M28 12q-1 6-5 9" />
+        <path stroke="#ffd652" stroke-width="4" d="m16 6 6 5" />
+      </symbol>
+      <symbol id="item_bow" viewBox="0 0 32 32">
+        <path stroke="#fff2ca" stroke-width="1.4" d="M3 4 28 29" />
+        <path stroke="#54263a" stroke-width="6" d="M4 4Q27 5 28 28" />
+        <path stroke="url(#gilt)" stroke-width="3" d="M4 4Q27 5 28 28" />
+        <path stroke="#ffc763" d="M4 28 26 6" />
+        <path fill="#8eeaff" stroke="#dfffff" stroke-width="1" d="m29 3-3 9-6-6z" />
+        <path stroke="#ff6757" d="m3 24 5 5m-3-8 6 6" />
+      </symbol>
+      <symbol id="chest" viewBox="0 0 32 32">
+        <g stroke="#482239" stroke-width="1.8">
+          <path fill="#c46923" d="M2 14v-3q0-6 6-6h16q6 0 6 6v3zM3 15h26v12H3z" />
+          <path fill="url(#gilt)" d="M6 5h4v22H6zm16 0h4v22h-4zM2 13h28v4H2z" />
+          <path fill="#ffda4a" d="M12 13h8v7l-4 2-4-2z" />
+          <circle cx="16" cy="17" r=".9" fill="#381f1f" />
+        </g>
+      </symbol>
+      <symbol id="back" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7" /></symbol>
+      <symbol id="forward" viewBox="0 0 24 24"><path d="m5 5 7 7-7 7m8-14 7 7-7 7" /></symbol>
+      <symbol id="rotate" viewBox="0 0 24 24"><path d="M21 11a9 9 0 1 0-1 5M21 4v7h-7" /></symbol>
+      <symbol id="map" viewBox="0 0 24 24">
+        <path d="M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17m6-14v17" />
+      </symbol>
+      <symbol id="help" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <path d="M9 9a3 3 0 1 1 5 2l-2 2v1m0 3v.2" />
+      </symbol>
+      <symbol id="journal" viewBox="0 0 24 24">
+        <path d="M5 20V3h15v18H6a2 2 0 0 1 0-4h14M9 8h7m-7 4h4" />
+      </symbol>
+      <symbol id="friends" viewBox="0 0 24 24">
+        <circle cx="9" cy="8" r="4" />
+        <path d="M2 20a7 6 0 0 1 14 0m0-16a4 4 0 0 1 0 8m2 2q4 1 4 6" />
+      </symbol>
+      <symbol id="prefix" viewBox="0 0 24 24">
+        <path stroke="#ffdc73" d="m3 6 5 5 4-8 4 8 5-5-2 11H5zm3 14h12" />
+      </symbol>
+      <symbol id="home" viewBox="0 0 24 24"><path d="m2 11 10-9 10 9m-18-1v11h6v-7h4v7h6V10" /></symbol>
+      <symbol id="paylist" viewBox="0 0 24 24">
+        <rect x="2" y="4" width="20" height="16" rx="3" stroke="#ffdd72" />
+        <path d="M3 10h18m-18 5h18M10 5v14" stroke="#ffdd72" />
+      </symbol>
+      <symbol id="seven" viewBox="0 0 96 96">
+        <g transform="skewX(-5) translate(5 0)">
+          <path
+            fill="#7e231f"
+            stroke="#661b27"
+            stroke-width="5"
+            d="M12 10h73v23C67 48 57 63 54 87H24Q28 59 51 36H32l-3 8H10z"
+          />
+          <path
+            fill="url(#ruby)"
+            stroke="url(#goldEdge)"
+            stroke-width="4"
+            d="M12 8h72v21Q54 55 53 82H25Q28 56 53 32H31l-3 8H11z"
+          />
+          <path stroke="none" fill="#ff956d" d="M15 11h65L68 20H21l-6 14z" />
+          <path stroke="none" fill="#ab022a" d="M80 26Q53 49 50 79H31l10-8Q51 44 80 26" />
+          <path stroke="#fff4ce" stroke-width="4" d="M17 25v-11h44M33 71q3-14 13-25" />
+          <path fill="#fff" stroke="none" d="m68 6 2 7 7 2-7 2-2 7-2-7-7-2 7-2z" />
+        </g>
+      </symbol>
+      <symbol id="lemon" viewBox="0 0 96 96">
+        <path
+          fill="url(#leaf)"
+          stroke="#175929"
+          stroke-width="3.5"
+          d="M67 26C49 28 33 20 29 5 51 2 66 6 67 26Z"
+        />
+        <path stroke="#468522" stroke-width="2.6" d="M64 24Q56 16 41 11" />
+        <path
+          fill="#ffb211"
+          stroke="#873d0c"
+          stroke-width="3.6"
+          d="M10 60C8 39 28 18 54 19 64 20 66 13 73 19 79 24 73 28 77 37 85 62 59 85 30 81 22 79 17 87 10 81 3 75 11 69 10 60Z"
+        />
+        <path
+          fill="url(#citrus)"
+          stroke="none"
+          d="M12 59C12 39 30 21 53 21 62 22 67 16 71 20 75 24 70 29 74 37 78 58 55 79 30 76 22 75 16 83 12 79 9 76 14 70 12 59Z"
+        />
+        <path stroke="#fffed2" stroke-width="6" d="M20 51Q26 33 44 29" />
+        <circle cx="19" cy="60" r="3" fill="#fffbc2" stroke="none" />
+        <g transform="rotate(13 65 64)">
+          <circle cx="65" cy="64" r="25.5" fill="#ffb50c" stroke="#994516" stroke-width="3" />
+          <circle cx="65" cy="64" r="21" fill="#fffbd5" stroke="none" />
+          <g fill="url(#pulp)" stroke="#fffeda" stroke-width="2.4">
+            <path d="M65 64V45a19 19 0 0 1 0 38 19 19 0 0 1 0-38z" />
+            <path fill="none" d="M65 82V64M47 64h36M52 51l26 26M52 77l26-26" />
+          </g>
+          <circle cx="65" cy="64" r="3" fill="#fffeda" stroke="none" />
+        </g>
+      </symbol>
+      <symbol id="grape" viewBox="0 0 96 96">
+        <path d="M47 30Q49 14 65 7" stroke="#5d2820" stroke-width="8" />
+        <path d="M47 28Q49 14 65 6" stroke="#c6722f" stroke-width="3" />
+        <g fill="url(#leaf)" stroke="#1d562c" stroke-width="3.4">
+          <path d="M46 27Q23 34 12 9 43 3 46 27Z" />
+          <path d="M53 24Q66 9 85 16 72 37 53 24Z" />
+        </g>
+        <path d="M44 26 24 15m31 9 18-4" stroke="#478224" stroke-width="2.7" />
+        <g fill="url(#berry)" stroke="#40125d" stroke-width="3.2">
+          <circle cx="49" cy="77" r="13.5" />
+          <circle cx="35" cy="59" r="15.6" />
+          <circle cx="63" cy="58" r="15" />
+          <circle cx="22" cy="39" r="15" />
+          <circle cx="74" cy="39" r="15" />
+          <circle cx="48" cy="40" r="18" />
+        </g>
+        <path
+          stroke="#ffe2ff"
+          stroke-width="4.5"
+          d="M14 37q1-5 6-6m19 6q2-6 9-7m23 1q5-2 8 2M27 59l2-2m27 1 3-2"
+        />
+      </symbol>
+      <symbol id="bar" viewBox="0 0 96 96">
+        <g transform="rotate(-6 48 48)">
+          <rect
+            x="3"
+            y="21"
+            width="90"
+            height="57"
+            rx="12"
+            fill="#84301f"
+            stroke="#531537"
+            stroke-width="3"
+          />
+          <rect
+            x="3"
+            y="18"
+            width="90"
+            height="56"
+            rx="12"
+            fill="url(#enamel)"
+            stroke="url(#goldEdge)"
+            stroke-width="5"
+          />
+          <path stroke="#fff9c2" stroke-width="2.5" d="M10 28q0-5 6-5h60" />
+          <path fill="#ffffff" opacity=".17" stroke="none" d="M8 31Q8 23 16 23h65q7 0 7 7v6L8 53Z" />
+          <path
+            fill="url(#goldEdge)"
+            stroke="#280e34"
+            stroke-width="1.4"
+            fill-rule="evenodd"
+            d="M12 29h13q13 0 9 14l-3 3q6 2 4 12-1 6-10 6H12zm9 8v6h3q5-3 0-6zm0 13v6h4q4-3 0-6zM35 64l8-35h12l7 35H52l-1-7h-6l-1 7zm12-14h4l-2-12zM62 29h12q12 0 12 12 0 8-5 10l6 13H76l-4-12h-1v12h-9zm9 8v8h3q6-4 0-8z"
+          />
+        </g>
+      </symbol>
+      <symbol id="bag" viewBox="0 0 24 24">
+        <path d="M9 6V3h6v3M4 12Q4 6 9 6h6q5 0 5 6v8q0 2-2 2H6q-2 0-2-2zM8 20v-6h8v6M9 10h6" />
+      </symbol>
+      <symbol id="menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16" /></symbol>
+      <symbol id="live" viewBox="0 0 24 24">
+        <path fill="#ff3656" stroke="#ff9f97" d="M12 21C-9 6 6-1 12 6 18-1 33 6 12 21Z" />
+      </symbol>
+      <symbol id="armor" viewBox="0 0 24 24">
+        <path fill="#46afff" stroke="#c1edff" d="M12 2 3 5q0 13 9 17 9-4 9-17z" />
+      </symbol>
+      <symbol id="coin" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" stroke="#ffed7d" fill="#ffad0e" />
+        <path stroke="#ffed7d" fill="#ffdc35" d="M12 6l4 6-4 6-4-6z" />
+      </symbol>
+      <symbol id="go" viewBox="0 0 24 24"><path fill="currentColor" d="M5 3v18l15-9z" /></symbol>
+    </svg>
+    <main>
+      <section id="intro">
+        <div class="sparkles"></div>
+        <div class="start">
+          <button data-act="top" aria-label="Рекорды">
+            <svg><use href="#trophy" /></svg>
+          </button>
+          <button class="primary" data-act="play">
+            <svg><use href="#go" /></svg>Играть
+          </button>
+          <button class="sound" data-act="sound" aria-label="Звук" aria-pressed="true">
+            <svg><use href="#speaker" /></svg>
+          </button>
+        </div>
+      </section>
+      <section id="game" hidden>
+        <div id="land"></div>
+        <canvas id="world"></canvas>
+        <div id="shade"></div>
+        <header>
+          <div id="resources"></div>
+          <button data-act="menu" aria-label="Меню">
+            <svg><use href="#menu" /></svg>
+          </button>
+        </header>
+        <div id="place">
+          <small id="step"></small>
+          <h1 id="zone"></h1>
+          <div class="track"><i></i></div>
+        </div>
+        <div id="targets"></div>
+        <div id="tip"></div>
+        <footer>
+          <button data-act="bag" aria-label="Рюкзак">
+            <svg><use href="#bag" /></svg>
+          </button>
+          <button id="main" class="primary"></button>
+          <button id="alt" data-act="run" aria-label="Уйти за одну жизнь" hidden>
+            Уйти
+            <span
+              >−1<svg><use href="#live" /></svg
+            ></span>
+          </button>
+        </footer>
+      </section>
+      <div id="fx"></div>
+      <div id="modal" hidden>
+        <article>
+          <div class="window-title">
+            <button class="close" data-act="close" aria-label="Закрыть">×</button> <small id="label"></small>
+            <h2></h2>
+          </div>
+          <div id="content"></div>
+        </article>
+      </div>
+      <div id="toast" hidden></div>
+    </main>
+    <script type="module" src="client.js?v=13"></script>
+  </body>
+</html>
