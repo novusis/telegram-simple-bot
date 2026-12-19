@@ -5,6 +5,7 @@ import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=9'
 const $ = (selector) => document.querySelector(selector)
 const names = {
   coin: 'Монета',
+  chest: 'Сундук золота',
   live: 'Сердце',
   armor: 'Щит',
   energy: 'Энергия',
@@ -133,6 +134,24 @@ function home() {
   $('#intro').hidden = false
   stage?.hide()
 }
+// Align newly drawn icons with the 3D sweep on the document timeline.
+function shineIcons(selector) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  for (const svg of document.querySelectorAll(selector)) {
+    const shine = svg.firstElementChild.cloneNode()
+    shine.style.filter = 'brightness(2.8) saturate(.5)'
+    svg.append(shine)
+    const left = 'polygon(-60% 0, -36% 0, 0 100%, -24% 100%)'
+    const right = 'polygon(104% 0, 128% 0, 164% 100%, 140% 100%)'
+    const motion = shine.animate([
+      { clipPath: left, offset: 0 },
+      { clipPath: left, offset: 0.04 },
+      { clipPath: right, offset: 0.24 },
+      { clipPath: right, offset: 1 },
+    ], { duration: 3200, iterations: Infinity })
+    motion.startTime = 0
+  }
+}
 function modal(id, label, title, ...content) {
   $('#toast').hidden = true
   windowId = id
@@ -142,6 +161,7 @@ function modal(id, label, title, ...content) {
   $('#label').textContent = label
   $('#modal h2').textContent = title
   $('#content').replaceChildren(...content)
+  shineIcons('#content .product > svg, #content .bag-stats > div:first-child svg')
   $('#modal').hidden = false
   $('article').scrollTop = 0
 }
@@ -156,7 +176,17 @@ async function request(action) {
   return res.json()
 }
 function panorama(node, zone) {
-  node.style.backgroundImage = 'url(' + (zone < 9 ? 'lands' : 'lands2') + '.jpg)'
+  if (node.dataset.zone === String(zone)) return
+  if (node.id === 'land' && node.dataset.zone && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const old = el('div', '', 'previous-land')
+    old.style.backgroundImage = node.style.backgroundImage
+    old.style.backgroundPosition = node.style.backgroundPosition
+    node.replaceChildren(old)
+    old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1250, easing: 'ease-in-out' })
+      .finished.then(() => old.remove())
+  }
+  node.dataset.zone = zone
+  node.style.backgroundImage = 'url(' + landscape(zone) + ')'
   node.style.backgroundPosition = [1, 50, 99][zone % 3] + '% ' + [1, 50, 99][Math.floor((zone % 9) / 3)] + '%'
 }
 function map() {
@@ -188,7 +218,33 @@ function map() {
   const article = $('article')
   article.scrollTop = Math.max(0, $('.here').offsetTop - article.clientHeight / 2)
 }
+function showLosses(prev, next) {
+  const stats = document.querySelectorAll('.stat')
+  for (const [key, id, anchor] of [
+    ['lives', 'live', stats[0]], ['armor', 'armor', stats[1]],
+    ['coins', 'coin', stats[2]], ['energy', 'bolt', $('[data-act=bag]')],
+  ]) {
+    const amount = prev[key] - next[key]
+    if (!(amount > 0)) continue
+    const rect = anchor.getBoundingClientRect()
+    const chip = el('div', '', 'loss')
+    chip.innerHTML = icon(id)
+    chip.append('−' + amount)
+    chip.style.left = rect.left + rect.width / 2 + 'px'
+    const top = Math.min(rect.bottom, innerHeight - 162)
+    chip.style.top = top + 'px'
+    document.body.append(chip)
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+    chip.animate([
+      { opacity: 0, transform: 'translateY(-10px)' },
+      { opacity: 1, offset: 0.12 },
+      { opacity: 1, offset: 0.68 },
+      { opacity: 0, transform: 'translateY(' + (reduced ? 0 : 124) + 'px)' },
+    ], { duration: 950, easing: 'ease-in' }).finished.then(() => chip.remove())
+  }
+}
 function reward(id, i) {
+  if (id === 'chest') id = 'coin'
   const from = targets[i].getBoundingClientRect()
   const target = ['live', 'armor', 'coin'].indexOf(id)
   const to = (
@@ -239,6 +295,7 @@ function redraw(prev) {
   ]
     .map(([k, v]) => '<div class="stat" aria-label="' + names[k] + '">' + icon(k) + v + '</div>')
     .join('')
+  shineIcons('.stat svg')
   targets.forEach((b, i) => {
     const id = s.slots[i],
       danger = s.enemies[id]
@@ -372,7 +429,9 @@ function menu() {
 function results() {
   music('end')
   const camp = el('div', '', 'camp')
-  panorama(camp, 17)
+  const painting = el('div', '', 'painting')
+  panorama(painting, 17)
+  camp.append(painting)
   camp.append(el('strong', lands[finished.zone][0]))
   modal(
     'end',
@@ -395,18 +454,66 @@ function flash(color) {
     350,
   )
 }
+const landscape = zone => zone < 9 ? 'lands.jpg' : 'lands2.jpg'
+const paintings = new Map()
+function loadPainting(zone) {
+  const url = landscape(zone)
+  if (!paintings.has(url)) {
+    const image = new Image()
+    image.src = url
+    paintings.set(url, image.decode().then(() => image).catch(() => paintings.delete(url)))
+  }
+  return paintings.get(url)
+}
+
+// Count completed resources. Fast cached loads never show the overlay.
+async function prepareLocation(zone) {
+  const overlay = $('#loading')
+  const progress = $('#progress')
+  let active = true
+  const update = value => {
+    if (!active) return
+    progress.value = value
+    overlay.querySelector('span').textContent = value + '%'
+  }
+  update(0)
+  const timer = setTimeout(() => {
+    document.body.classList.remove('waiting')
+    overlay.hidden = false
+  }, 220)
+  try {
+    if (zone == null) {
+      await Promise.all([
+        request('state').then(data => {
+          state = data
+          update(10)
+        }),
+        stage ? null : import('./scene.js?v=16')
+          .then(m => { stage = m.createStage($('#world'), targets) })
+          .catch(() => notify('Режим без 3D')),
+      ])
+    }
+    update(20)
+    zone ??= state.zone
+    const painting = loadPainting(zone)
+    const models = (await stage?.preload(state, zone)) ?? []
+    const tasks = [painting, ...models]
+    let done = 0
+    await Promise.race([
+      Promise.all(tasks.map(task => task.then(() => update(20 + Math.floor(80 * ++done / tasks.length))))),
+      delay(8000), // Slow models can still replace their procedural stand-ins later.
+    ])
+  } finally {
+    active = false
+    clearTimeout(timer)
+    overlay.hidden = true
+  }
+}
 async function play(opening = false) {
   finishChapter?.()
   finished = null
   close()
-  const stageReady = stage
-    ? null
-    : import('./scene.js?v=14')
-        .then((m) => {
-          stage = m.createStage($('#world'), targets)
-        })
-        .catch(() => notify('Режим без 3D'))
-  ;[state] = await Promise.all([request('state'), stageReady])
+  await prepareLocation()
   redraw()
   if (opening) return reveal(true, state.zone, showBonus)
   showBonus()
@@ -477,6 +584,7 @@ async function act(a) {
     const scroll = $('article').scrollTop
     close()
     finishChapter?.()
+    await prepareLocation(zone)
     panorama($('#land'), zone)
     stage?.setTheme(zone)
     return reveal(true, zone, () => {
@@ -507,7 +615,7 @@ async function act(a) {
         'Как играть',
         el(
           'p',
-          'Собирай добычу на четырёх площадках. Раз в ' + state.interval + ' шагов открывается новая земля.',
+          'Собирай добычу на четырёх площадках. В сундуке от 5 до 15 монет. Раз в ' + state.interval + ' шагов открывается новая земля.',
         ),
         el(
           'p',
@@ -613,7 +721,8 @@ async function act(a) {
       setTimeout(() => strike.remove(), 300)
     }
     if (!walk) stage?.animate(i, fight)
-    const collectingCoins = id === 'coin' || (a === 'collect_all' && state.slots.includes('coin'))
+    const isGold = (kind) => kind === 'coin' || kind === 'chest'
+    const collectingCoins = isGold(id) || (a === 'collect_all' && state.slots.some(isGold))
     if (!collectingCoins) sound(fight ? 'fight' : a === 'collect_all' || i >= 0 ? 'loot' : 'walk')
   }
   const settle = a.startsWith('spin:') ? roll(sound, spinSound) : null
@@ -635,6 +744,7 @@ async function act(a) {
     })
     return
   }
+  if (a !== 'restart') showLosses(prev, next.end ?? next)
   if (fight && (next.end ?? next).kills > prev.kills) defeat(id)
   if (next.end) {
     finished = next.end
@@ -659,8 +769,9 @@ async function act(a) {
     flash('#df1635')
     if (tg()?.isVersionAtLeast?.('6.1')) tg().HapticFeedback?.impactOccurred('medium')
   }
-  redraw(prev)
   const chapter = next.zone !== prev.zone || a === 'restart'
+  if (chapter) await prepareLocation(next.zone)
+  redraw(prev)
   if (chapter) {
     close()
     return reveal(true, next.zone, a === 'restart' ? showBonus : undefined)
@@ -717,7 +828,7 @@ async function dispatch(a) {
   if (busy) return
   busy = true
   const pending = setTimeout(() => {
-    if (!$('#chapter') && !$('.rolling')) document.body.classList.add('waiting')
+    if ($('#loading').hidden && !$('#chapter') && !$('.rolling')) document.body.classList.add('waiting')
   }, 600)
   try {
     await act(a)

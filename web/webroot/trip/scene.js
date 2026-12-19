@@ -1,6 +1,6 @@
 import * as T from './vendor/three.module.min.js'
-import { roadside, journey, glow } from './journey.js?v=13'
-import { model } from './models.js?v=13'
+import { roadside, journey, glow } from './journey.js?v=14'
+import { model } from './models.js?v=14'
 
 export function createStage(canvas, targets) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true })
@@ -116,6 +116,54 @@ export function createStage(canvas, targets) {
     }
   }
   new ResizeObserver(resize).observe(canvas)
+  // Share one sweep across the loot meshes without changing held gear or scenery.
+  const sweep = { value: 0 }
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  const polished = new Map()
+  const resources = new Map()
+  function polish(mesh, resource) {
+    const materials = resource ? resources : polished
+    if (!mesh.isMesh || mesh.material.userData.polished) return
+    const base = mesh.material
+    if (!materials.has(base)) {
+      const material = base.clone()
+      material.userData.polished = true
+      if (resource) {
+        material.defines.RESOURCE = 1
+        material.roughness = 0.34
+      }
+      material.onBeforeCompile = shader => {
+        shader.uniforms.sweep = sweep
+        shader.vertexShader = 'varying vec2 vLoot;\n' + shader.vertexShader.replace(
+          '#include <project_vertex>',
+          `#include <project_vertex>
+          vec2 local = mvPosition.xy - modelViewMatrix[3].xy;
+          vLoot = local / max(length(modelViewMatrix[0].xyz), 0.001);`,
+        )
+        shader.fragmentShader = 'uniform float sweep; varying vec2 vLoot;\n' + shader.fragmentShader.replace(
+          '#include <opaque_fragment>',
+          `#ifdef RESOURCE
+            // Keep the painted colors luminous even under the darker chapter lights.
+            float top = smoothstep(-0.52, 0.52, vLoot.y);
+            vec3 pigment = diffuseColor.rgb;
+            float vivid = smoothstep(0.24, 0.85, max(max(pigment.r, pigment.g), pigment.b));
+            outgoingLight = outgoingLight * 0.92 + pigment * (0.21 + 0.51 * top);
+            float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.0);
+            outgoingLight += (pigment + 0.1) * rim * 0.68;
+            // Curved reflection of a broad light above the object.
+            float arc = vLoot.y - 0.52 * vLoot.x * vLoot.x + 0.16 * vLoot.x;
+            float gloss = smoothstep(0.09, 0.11, arc) * (1.0 - smoothstep(0.11, 0.43, arc));
+            outgoingLight += gloss * vivid * (0.11 + 0.19 * pigment);
+          #endif
+          float stripe = 1.0 - smoothstep(0.0, 0.14, abs(dot(vLoot, vec2(1.0, 0.48)) - sweep));
+          outgoingLight += vec3(1.0, 0.94, 0.73) * stripe * 0.95;
+          #include <opaque_fragment>`,
+        )
+      }
+      materials.set(base, material)
+    }
+    mesh.material = materials.get(base)
+  }
   function display(slot) {
     const { id, group } = slot
     if (slot.prop) group.remove(slot.prop)
@@ -132,6 +180,7 @@ export function createStage(canvas, targets) {
       if (id === 'item_bow') slot.bowDrop ??= actors.prop(id)
       slot.prop = id === 'item_bow' ? slot.bowDrop : actors.prop(id)
     }
+    if (slot.loot) slot.prop.traverse(mesh => polish(mesh, !id.startsWith('item_')))
     slot.prop.visible = id !== 'empty'
     group.add(slot.prop)
   }
@@ -156,7 +205,7 @@ export function createStage(canvas, targets) {
     if (id === 'item_shot_sword') weapon.rotation.x = loaded ? -0.32 : -0.55
     hand.add(weapon)
   }
-  import('./actors.js?v=3')
+  const actorsReady = import('./actors.js?v=4')
     .then(({ createActors }) => {
       actors = createActors(id => {
         if (id === 'glove') {
@@ -186,6 +235,9 @@ export function createStage(canvas, targets) {
       const id = state.slots[slot.i]
       if (!next && slot.id === id) continue
       slot.id = id
+      slot.loot = id.startsWith('item_') || ['live', 'coin', 'armor', 'energy', 'chest'].includes(id)
+      slot.building = ['shop', 'items_shop', 'slot_machine'].includes(id)
+      if (slot.building) slot.yaw = (Math.random() - 0.5) * 0.38
       slot.birth = performance.now()
       display(slot)
     }
@@ -249,14 +301,14 @@ export function createStage(canvas, targets) {
       )
     }
     positions.needsUpdate = true
-    for (const { group, prop, id, i, birth, shade } of slots) {
+    sweep.value = reduced.matches ? -10 : (t % 3.2) * 2.9 - 1.3
+    for (const { group, prop, id, i, birth, shade, loot, building, yaw } of slots) {
       group.position.z = rowZ(i) + (move?.approach || 0)
       group.position.y = floorY - (move ? 1.86 * (1 - move.fade) : 0)
       group.visible = !move || move.fade > 0
       if (!prop.visible) continue
       const weaponDrop = id.startsWith('item_') && id !== 'item_smarty_hat'
-      const loot = weaponDrop || ['live', 'coin', 'armor', 'energy', 'item_smarty_hat'].includes(id)
-      const a = t * 2.7 + i * 2
+      const a = t * 2.7 + (loot ? 0 : i * 2)
       const pop = T.MathUtils.clamp((now - birth) / 370, 0, 1)
       const intro = 1 - (1 - pop) ** 3 * Math.cos(pop * 5)
       const reaction = bow && attack
@@ -266,11 +318,11 @@ export function createStage(canvas, targets) {
       const size = (loot ? 0.89 : 1) * intro * (1 - focus * 0.31)
       prop.position.z = focus * (loot ? 0.52 : -0.31)
       prop.scale.setScalar(Math.max(0.001, size))
-      prop.position.y = loot ? 0.82 + 0.084 * Math.sin(a) : 0.055 + 0.025 * Math.sin(a)
+      prop.position.y = loot ? 0.82 + 0.084 * Math.sin(a) : building ? 0.055 : 0.055 + 0.025 * Math.sin(a)
       prop.rotation.y =
-        (id === 'coin' ? 0.75 : 0.24) * Math.sin(a * 0.65) - Math.sign(group.position.x) * 0.139
+        (building ? yaw : (id === 'coin' ? 0.75 : 0.24) * Math.sin(a * 0.65)) - Math.sign(group.position.x) * 0.139
       prop.rotation.x = (id === 'slot_machine' ? -0.49 : loot ? -0.43 : -0.18) - focus * 0.41
-      prop.rotation.z = (weaponDrop ? -0.56 : 0) + 0.052 * Math.sin(a)
+      prop.rotation.z = building ? 0 : (weaponDrop ? -0.56 : 0) + 0.052 * Math.sin(a)
       if (slots[i].actor) {
         slots[i].actor.pose(t + i * 0.53, focus)
         prop.scale.setScalar(Math.max(0.001, size * (id === 'enemy_devil' ? 0.78 : 0.81)))
@@ -356,6 +408,13 @@ export function createStage(canvas, targets) {
     if (visible && !tick && !document.hidden) tick = requestAnimationFrame(frame)
   })
   return {
+    async preload(state, zone) {
+      await actorsReady
+      return actors?.preload([
+        'glove', 'coin', 'live', 'armor', 'enemy', path.landmark(zone),
+        ...state.slots, ...state.bag.map(item => item.id),
+      ]) ?? []
+    },
     sync,
     setTheme,
     hide() {

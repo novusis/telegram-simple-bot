@@ -575,12 +575,25 @@ h2 {
   opacity: 0.78;
 }
 .camp {
-  height: 112px;
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 2.25;
+  width: 100%;
   display: flex;
   align-items: end;
   justify-content: center;
 }
+.camp .painting {
+  position: absolute;
+  width: 100%;
+  aspect-ratio: 1;
+  top: 50%;
+  transform: translateY(-50%);
+  /* Keep the crop inside the bottom-right tile of the 3×3 panorama. */
+  background-size: 312% 312%;
+}
 .camp strong {
+  position: relative;
   width: 100%;
   padding: 15px 5px 10px;
   background: linear-gradient(transparent, #101933);
@@ -867,3 +880,59 @@ h2 {
   text-wrap: balance;
   font-size: clamp(11px, 3.25cqw, 16px);
 }
+
+.previous-land {
+  position: absolute;
+  inset: 0;
+  background-size: inherit;
+  pointer-events: none;
+}
+.loss {
+  position: fixed;
+  z-index: 10;
+  pointer-events: none;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #ffada1;
+  background: #411728ea;
+  border: 1px solid #ff8271;
+  box-shadow: 0 3px 8px #11081177;
+  text-shadow: 0 2px #380e21;
+  padding: 4px 9px;
+  border-radius: 20px;
+  font-size: 20px;
+}
+#loading {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  background: radial-gradient(ellipse, #254567ee, #08182afa);
+  color: #fff3ca;
+  font-size: 5cqw;
+}
+#loading svg {
+  width: 19cqw;
+  height: 19cqw;
+}
+#loading span {
+  font-size: 4cqw;
+  color: #ffdc68;
+}
+#progress {
+  appearance: none;
+  width: 66cqw;
+  height: 14px;
+  background: #0c1b31;
+  border: 2px solid #09162b;
+  border-radius: 10px;
+  overflow: hidden;
+  accent-color: #ffc13b;
+}
+#progress::-webkit-progress-bar { background: #0c1b31; }
+#progress::-webkit-progress-value { background: linear-gradient(#fff194, #ffa619); }

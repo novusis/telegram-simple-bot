@@ -17,18 +17,22 @@ const paint = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.67, 
 // Only request models used by this board. A slow or missing file leaves its procedural stand-in visible.
 export function createActors(ready) {
   const assets = new Map()
+  const pending = new Map()
   function request(id) {
     if (!supported.has(id)) return
     if (!assets.has(id)) {
       assets.set(id, null)
       const file = files[id] || id
-      loader.load(new URL('./rigs/' + file + '.glb?v=2', import.meta.url).href, asset => {
+      const url = new URL('./rigs/' + file + '.glb?v=2', import.meta.url)
+      const task = loader.loadAsync(url.href).then(asset => {
         asset.scene.traverse(node => {
           if (node.isMesh) node.material = paint
         })
         assets.set(id, asset)
         ready(id)
-      }, undefined, error => console.warn('Using procedural model', id, error))
+      }).catch(error => console.warn('Using procedural model', id, error))
+        .finally(() => pending.delete(id))
+      pending.set(id, task)
     }
     return assets.get(id)
   }
@@ -42,6 +46,10 @@ export function createActors(ready) {
   }
   return {
     request,
+    preload(ids) {
+      for (const id of ids) request(id)
+      return [...new Set(ids)].map(id => pending.get(id)).filter(Boolean)
+    },
     enemy(id) {
       const { root, mixer } = animated(id)
       const pivot = root.getObjectByName('Root')

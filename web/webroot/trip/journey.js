@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.min.js'
-import { model } from './models.js?v=13'
+import { model } from './models.js?v=14'
 
 // One period of the cobbles is eight rows. Moving the trail instead of
 // accumulating camera coordinates keeps depth precision stable on long runs.
@@ -104,7 +104,7 @@ export function roadside(scene, ground) {
       aura.scale.setScalar(size * (1.3 + 0.14 * Math.sin(t * 5 + j * 2 + side)))
     }
   }
-  return { setZone, update, connect, refresh }
+  return { setZone, update, connect, refresh, landmark: zone => styles[zone][0] }
 }
 
 export function journey(seconds, chapter, step) {
