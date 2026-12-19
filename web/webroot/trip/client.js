@@ -1,5 +1,5 @@
-import { sound, wake, footsteps, music } from './audio.js?v=4'
-import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=5'
+import { sound, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=7'
+import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=8'
 
 const $ = (selector) => document.querySelector(selector)
 const names = {
@@ -105,7 +105,8 @@ let state,
   busy = false,
   timer,
   windowId = '',
-  finished
+  finished,
+  finishChapter
 const tg = () => window.Telegram?.WebApp
 const raw = new URLSearchParams(location.hash.slice(1)).get('tgWebAppData')
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -117,11 +118,13 @@ function notify(text, ms = 1900) {
 }
 function close() {
   $('#modal').hidden = true
+  if ($('#chapter')) $('#chapter').inert = false
   windowId = ''
   if (finished) home()
 }
 function home() {
-  music(0)
+  finishChapter?.()
+  music('intro')
   finished = null
   $('#modal').hidden = true
   windowId = ''
@@ -132,6 +135,7 @@ function home() {
 function modal(id, label, title, ...content) {
   $('#toast').hidden = true
   windowId = id
+  if ($('#chapter')) $('#chapter').inert = true
   $('article').dataset.view = id
   $('#label').removeAttribute('aria-label')
   $('#label').textContent = label
@@ -220,7 +224,7 @@ function redraw(prev) {
   $('#intro').hidden = true
   const s = state
   const enemy = s.slots.find((id) => s.enemies[id])
-  music(s.zone, enemy ? 'battle' : 'travel')
+  music(enemy ? 'battle' : 'travel')
   const loot = s.slots.some((id) => id !== 'empty' && !s.shops[id])
   const weapon = s.bag.find((item) => item.active)
   panorama($('#land'), s.zone)
@@ -331,15 +335,20 @@ function shop(id) {
   wallet(state.coins)
 }
 function soundControl() {
-  const b = button('Звук', 'sound')
+  const b = button('Эффекты', 'sound')
   b.insertAdjacentHTML('afterbegin', icon('speaker'))
   return b
 }
 function syncAudio() {
   const on = !document.body.classList.contains('muted')
+  for (const b of document.querySelectorAll('[data-act=music]')) {
+    b.setAttribute('aria-pressed', String(musicEnabled))
+    b.title = musicEnabled ? 'Выключить музыку' : 'Включить музыку'
+    if (!b.querySelector('svg')) b.textContent = musicEnabled ? 'Музыка вкл.' : 'Музыка выкл.'
+  }
   for (const b of document.querySelectorAll('[data-act=sound]')) {
     b.setAttribute('aria-pressed', String(on))
-    b.title = on ? 'Выключить звук' : 'Включить звук'
+    b.title = on ? 'Выключить эффекты' : 'Включить эффекты'
     b.querySelector('use').setAttribute('href', on ? '#speaker' : '#silent')
   }
 }
@@ -350,8 +359,8 @@ function menu() {
     state.demo ? 'Локальное демо' : 'Treasure Trip',
     state.name,
     button('Продолжить', 'resume', 'primary'),
-    button('Рекорды', 'top'),
-    group(soundControl(), button('Правила', 'help')),
+    group(button('Рекорды', 'top'), button('Правила', 'help')),
+    group(soundControl(), button('Музыка', 'music')),
     group(button('Карта', 'map'), button('Журнал', 'journal')),
     group(button('Обращение', 'prefix'), button('Друзья', 'friends')),
     button('Начать заново', 'confirm'),
@@ -360,7 +369,7 @@ function menu() {
   syncAudio()
 }
 function results() {
-  music(finished.zone, 'end')
+  music('end')
   const camp = el('div', '', 'camp')
   panorama(camp, 17)
   camp.append(el('strong', lands[finished.zone][0]))
@@ -386,22 +395,26 @@ function flash(color) {
   )
 }
 async function play(opening = false) {
+  finishChapter?.()
   finished = null
   close()
   const stageReady = stage
     ? null
-    : import('./scene.js?v=13')
+    : import('./scene.js?v=14')
         .then((m) => {
           stage = m.createStage($('#world'), targets)
         })
         .catch(() => notify('Режим без 3D'))
   ;[state] = await Promise.all([request('state'), stageReady])
   redraw()
-  if (opening) await reveal(true)
+  if (opening) return reveal(true, state.zone, showBonus)
+  showBonus()
+}
+function showBonus() {
   if (state.bonus)
     modal('bonus', 'Друзья', 'Подарок', button('Забрать ' + state.bonus + ' монет', 'bonus', 'primary'))
 }
-async function reveal(chapter, zone = state.zone) {
+async function reveal(chapter, zone = state.zone, onContinue) {
   const { step } = state
   const [name, story] = lands[zone]
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -413,68 +426,70 @@ async function reveal(chapter, zone = state.zone) {
 
   const panel = el('div', '', 'caption')
   if (chapter) {
-    music(zone)
+    music('travel')
     screen.classList.add('opening')
     const medallion = el('div', '', 'compass')
     medallion.append(el('i'))
     panel.append(medallion, el('small', 'Глава ' + (zone + 1)), el('h2', name), el('p', story))
-    screen.append(el('button', 'Далее', 'primary'))
+    screen.append(button('Далее', 'continue', 'primary'))
   } else {
     panel.append(el('strong', 'Шаг ' + step))
   }
   screen.append(panel)
   $('main').append(screen)
+  $('#game').inert = true
   $('#game').classList.add('travelling')
   let stop
+  function settle() {
+    screen.remove()
+    $('#game').inert = false
+    $('#game').classList.remove('travelling')
+    stop?.()
+    stage?.settle()
+    if (chapter) music(state.slots.some((id) => state.enemies[id]) ? 'battle' : 'travel')
+  }
   try {
     if (!reduced) stage?.travel(chapter, step)
     stop = footsteps(chapter, reduced)
     if (chapter) {
-      const next = screen.querySelector('button')
-      next.focus({ preventScroll: true })
-      await new Promise((resolve) => {
-        next.onclick = (event) => {
-          event.stopPropagation()
-          resolve()
-        }
-      })
-    } else {
-      screen.style.setProperty('--duration', stepDuration + 'ms')
-      await delay(stepDuration)
+      // Waiting for “Далее” must leave the menu free to handle actions.
+      if (!$('#options').open) screen.querySelector('button').focus({ preventScroll: true })
+      finishChapter = (proceed) => {
+        finishChapter = null
+        settle()
+        if (proceed) onContinue?.()
+      }
+      return
     }
+    screen.style.setProperty('--duration', stepDuration + 'ms')
+    await delay(stepDuration)
   } finally {
-    screen.remove()
-    $('#game').classList.remove('travelling')
-    stop?.()
-    stage?.settle()
-    if (chapter) music(state.zone, state.slots.some((id) => state.enemies[id]) ? 'battle' : 'travel')
+    if (!finishChapter) settle()
   }
 }
 async function act(a) {
-  wake()
-  if (!/^(spin:|slot[1-4]$|fight_weapon$|walk$|collect_all$|run$)/.test(a)) sound(a)
+  if (a === 'play') music('travel')
+  else wake()
+  if (!/^(play$|buy:|spin:|slot[1-4]$|fight_weapon$|walk$|collect_all$|run$)/.test(a)) sound(a)
   if (a.startsWith('preview:')) {
     const zone = Number(a.slice(8))
     const scroll = $('article').scrollTop
     close()
-    try {
-      panorama($('#land'), zone)
-      stage?.setTheme(zone)
-      await reveal(true, zone)
-    } finally {
+    finishChapter?.()
+    panorama($('#land'), zone)
+    stage?.setTheme(zone)
+    return reveal(true, zone, () => {
       panorama($('#land'), state.zone)
       stage?.setTheme(state.zone)
       map()
       $('article').scrollTop = scroll
-    }
-    return
+    })
   }
   switch (a) {
     case 'play':
       return play(true)
-    case 'sound':
-      syncAudio()
-      return
+    case 'continue':
+      return finishChapter?.(true)
     case 'resume':
     case 'close':
       return close()
@@ -597,7 +612,8 @@ async function act(a) {
       setTimeout(() => strike.remove(), 300)
     }
     if (!walk) stage?.animate(i, fight)
-    sound(fight ? 'fight' : a === 'collect_all' || i >= 0 ? 'loot' : 'walk')
+    const collectingCoins = id === 'coin' || (a === 'collect_all' && state.slots.includes('coin'))
+    if (!collectingCoins) sound(fight ? 'fight' : a === 'collect_all' || i >= 0 ? 'loot' : 'walk')
   }
   const settle = a.startsWith('spin:') ? roll() : null
   let next
@@ -618,6 +634,7 @@ async function act(a) {
     })
     return
   }
+  if (fight && (next.end ?? next).kills > prev.kills) defeat(id)
   if (next.end) {
     finished = next.end
     flash('#ff152b')
@@ -628,16 +645,27 @@ async function act(a) {
     const hurt = next.lives < prev.lives || next.armor < prev.armor
     sound(hurt ? 'damage' : 'victory')
   }
-  if (a === 'restart') close()
+  if (a.startsWith('spin:')) {
+    const jackpot = ['first', 'second', 'third'].every(key => next.reels[key] === 'seven')
+    sound(!next.win ? 'noWin' : jackpot ? 'jackpot' : 'payout')
+  } else if (a.startsWith('buy:') && next.coins < prev.coins) {
+    sound('spend')
+  } else if (a !== 'restart' && next.coins > prev.coins) {
+    sound('collect')
+  }
+  if (a === 'restart') finishChapter?.()
   if (a !== 'restart' && next.lives < prev.lives) {
     flash('#df1635')
     if (tg()?.isVersionAtLeast?.('6.1')) tg().HapticFeedback?.impactOccurred('medium')
   }
   redraw(prev)
   const chapter = next.zone !== prev.zone || a === 'restart'
-  if (chapter || next.step !== prev.step) await reveal(chapter)
+  if (chapter) {
+    close()
+    return reveal(true, next.zone, a === 'restart' ? showBonus : undefined)
+  }
+  if (next.step !== prev.step) await reveal(false)
   if (a.startsWith('buy:') || a.startsWith('spin:')) {
-    if (next.win || a.startsWith('buy:')) sound('loot')
     const scroll = $('article').scrollTop
     shop(windowId)
     if (a.startsWith('buy:')) {
@@ -655,27 +683,36 @@ async function act(a) {
     return
   }
   close()
-  if (a === 'restart' && next.bonus)
-    return modal('bonus', 'Друзья', 'Подарок', button('Забрать ' + next.bonus + ' монет', 'bonus', 'primary'))
-  if (a !== 'restart' && next.zone === prev.zone) {
-    const changes = []
-    for (const [k, n] of [
-      ['lives', 'Жизнь'],
-      ['armor', 'Броня'],
-      ['coins', 'Монеты'],
-      ['kills', 'Победы'],
-    ]) {
-      const delta = next[k] - prev[k]
-      if (delta) changes.push(n + ' ' + (delta > 0 ? '+' : '') + delta)
-    }
-    for (const item of next.bag) {
-      const before = prev.bag.find((old) => old.id === item.id)?.count || 0
-      if (item.count > before) changes.push(names[item.id] + ' +' + (item.count - before))
-    }
-    if (changes.length) notify(changes.join('  •  '), 2500)
+  notifyChanges(prev, next)
+}
+function notifyChanges(prev, next) {
+  const changes = []
+  for (const [k, n] of [
+    ['lives', 'Жизнь'],
+    ['armor', 'Броня'],
+    ['coins', 'Монеты'],
+    ['kills', 'Победы'],
+  ]) {
+    const delta = next[k] - prev[k]
+    if (delta) changes.push(n + ' ' + (delta > 0 ? '+' : '') + delta)
   }
+  for (const item of next.bag) {
+    const before = prev.bag.find((old) => old.id === item.id)?.count || 0
+    if (item.count > before) changes.push(names[item.id] + ' +' + (item.count - before))
+  }
+  if (changes.length) notify(changes.join('  •  '), 2500)
 }
 async function dispatch(a) {
+  if (a === 'sound' || a === 'music') {
+    if (a === 'music') toggleMusic()
+    else sound('sound')
+    return syncAudio()
+  }
+  if (a === 'dismiss') return $('#options').close()
+  if (a === 'options') {
+    if (busy || windowId || !$('#intro').hidden) return $('#options').showModal()
+    a = 'menu'
+  }
   if (busy) return
   busy = true
   const pending = setTimeout(() => {
@@ -684,6 +721,7 @@ async function dispatch(a) {
   try {
     await act(a)
   } catch (e) {
+    if (!$('#intro').hidden) music('intro')
     if (e.message === '409') {
       await play().catch(() => home())
       notify('Сохранение обновлено')
@@ -723,11 +761,16 @@ document.addEventListener('pointerdown', (event) => {
   button.classList.add('pressed')
 })
 for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, releasePress)
+// Browsers may require a gesture before the title music can start.
+$('#intro').addEventListener('click', (event) => {
+  if (!event.target.closest('button')) wake()
+})
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button')
   if (b) dispatch(b.dataset.act)
 })
 window.addEventListener('load', () => {
+  if (!$('#intro').hidden) wake()
   tg()?.ready()
   tg()?.expand()
 })

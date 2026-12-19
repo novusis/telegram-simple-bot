@@ -97,7 +97,7 @@ main button:enabled:is(:active, .pressed) {
   transform: translateY(3px);
   transition-duration: 40ms;
 }
-:is(#intro, #game, #modal, #chapter) button:enabled:is(:active, .pressed):not(:where(#targets button)) {
+:is(#intro, #game, #modal, #chapter, #controls, #options) button:enabled:is(:active, .pressed):not(:where(#targets button)) {
   padding-block: 4px 0;
   box-shadow:
     inset 0 3px 5px #100e284f,
@@ -223,7 +223,32 @@ footer .primary {
 #shade {
   background: linear-gradient(#071b37bd, transparent 28%, transparent 72%, #0c132590);
 }
+#controls {
+  position: absolute;
+  z-index: 7;
+  top: var(--top);
+  right: 4%;
+  display: flex;
+  gap: 1.5cqw;
+}
+#controls button {
+  padding: 0;
+  min-width: 0;
+  width: clamp(36px, 12cqw, 48px);
+}
+#controls [aria-pressed='false'] {
+  background: linear-gradient(#404961, #222a41);
+}
+#controls .slash {
+  stroke: #ff8f80;
+  stroke-width: 3;
+}
+#controls [aria-pressed='true'] .slash {
+  display: none;
+}
 header {
+  padding-right: calc(2 * clamp(36px, 12cqw, 48px) + 3cqw);
+  min-height: 48px;
   top: var(--top);
   bottom: auto;
 }
@@ -329,6 +354,7 @@ h2 {
   pointer-events: none;
 }
 #toast {
+  z-index: 7;
   top: 19%;
   width: max-content;
   max-width: 88%;
@@ -354,12 +380,28 @@ h2 {
   font-size: 3.4cqw;
 }
 #modal {
+  z-index: 6;
+  padding-top: calc(var(--top) + 54px);
+  grid-template-rows: minmax(0, 1fr);
   display: grid;
   place-items: center;
   background: #081828aa;
   backdrop-filter: blur(5px);
 }
-article {
+#options::backdrop {
+  background: #081828aa;
+}
+#options {
+  position: fixed;
+  color: inherit;
+  max-width: 320px;
+}
+#options button:not(.close) {
+  width: 100%;
+  margin-top: 10px;
+}
+article,
+#options {
   position: relative;
   width: 90%;
   padding: 26px 17px 20px;
@@ -369,7 +411,7 @@ article {
   box-shadow:
     inset 0 3px #92c9dd77,
     0 5px #0e1624;
-  max-height: 88%;
+  max-height: 96%;
   overflow: auto;
   animation: pop 0.22s;
 }
@@ -438,7 +480,10 @@ h2 {
   #place {
     top: 51px;
   }
-  header button {
+  header {
+    min-height: 38px;
+  }
+  #controls button {
     height: 38px;
   }
   #tip {

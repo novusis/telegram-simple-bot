@@ -1,4 +1,4 @@
-import { sound } from './audio.js?v=4'
+import { sound, spinSound } from './audio.js?v=7'
 
 const symbols = ['grape', 'seven', 'lemon', 'bar']
 const captions = { grape: 'Виноград', seven: 'Семёрка', lemon: 'Лимон', bar: 'BAR' }
@@ -134,7 +134,7 @@ export function roll() {
     drum.append(strip)
     return strip
   })
-  sound('spin')
+  const stopSound = spinSound()
   return async (result) => {
     const timers = []
     try {
@@ -163,6 +163,7 @@ export function roll() {
         ),
       )
     } finally {
+      stopSound()
       timers.forEach(clearTimeout)
       cabinet.classList.remove('rolling')
       controls.forEach((b) => (b.disabled = false))

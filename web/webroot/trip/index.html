@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#11263a" />
     <title>Treasure Trip</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="style.css?v=6" />
+    <link rel="stylesheet" href="style.css?v=7" />
     <link rel="stylesheet" href="shops.css?v=5" />
     <script>
       if (location.hash.includes('tgWebAppData')) {
@@ -289,9 +289,6 @@
           <button class="primary" data-act="play">
             <svg><use href="#go" /></svg>Играть
           </button>
-          <button class="sound" data-act="sound" aria-label="Звук" aria-pressed="true">
-            <svg><use href="#speaker" /></svg>
-          </button>
         </div>
       </section>
       <section id="game" hidden>
@@ -300,9 +297,6 @@
         <div id="shade"></div>
         <header>
           <div id="resources"></div>
-          <button data-act="menu" aria-label="Меню">
-            <svg><use href="#menu" /></svg>
-          </button>
         </header>
         <div id="place">
           <small id="step"></small>
@@ -324,6 +318,25 @@
           </button>
         </footer>
       </section>
+      <nav id="controls" aria-label="Опции">
+        <button data-act="music" aria-label="Музыка" aria-pressed="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 17V5l12-2v12M9 8l12-2" />
+            <ellipse cx="6" cy="18" rx="3" ry="2.5" />
+            <ellipse cx="18" cy="16" rx="3" ry="2.5" />
+            <path class="slash" d="M3 3l18 18" />
+          </svg>
+        </button>
+        <button data-act="options" aria-label="Меню" title="Опции">
+          <svg><use href="#menu" /></svg>
+        </button>
+      </nav>
+      <dialog id="options" aria-labelledby="options-title">
+        <button class="close" data-act="dismiss" aria-label="Закрыть">×</button>
+        <h2 id="options-title">Опции</h2>
+        <button data-act="sound"><svg><use href="#speaker" /></svg>Звуковые эффекты</button>
+        <button data-act="music">Музыка</button>
+      </dialog>
       <div id="fx"></div>
       <div id="modal" hidden>
         <article>
@@ -336,6 +349,6 @@
       </div>
       <div id="toast" hidden></div>
     </main>
-    <script type="module" src="client.js?v=15"></script>
+    <script type="module" src="client.js?v=18"></script>
   </body>
 </html>

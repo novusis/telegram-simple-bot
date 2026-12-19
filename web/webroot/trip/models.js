@@ -424,11 +424,9 @@ function make(id) {
     add(hoop, sun, 0, 0, 0.103, 1.02)
     add(ball, 0xff8a04, 0, 0, 0.09, 0.79, 0.79, 0.065)
     add(gem, sun, 0, 0, 0.146, 0.6, 0.78, 0.14)
-    add(gem, 0xffc219, 0, 0, 0.2, 0.27, 0.44, 0.08)
   } else if (id === 'armor') {
-    add(shield, gold, 0, 0, -0.07, 1)
+    add(shield, 0xc4e7ff, 0, 0, -0.07, 1)
     add(shield, blue, 0, 0, 0.05, 0.81)
-    add(gem, mint, 0, 0, 0.22, 0.43, 0.68, 0.2)
   } else if (id === 'shop' || id === 'items_shop') {
     add(block, leather, 0, 0.23, 0, 1.12, 0.51, 0.69)
     for (const s of sides) add(barrel, bark, s * 0.46, 0.61, 0, 0.09, 0.9, 0.09)

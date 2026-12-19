@@ -1,6 +1,6 @@
 import * as T from './vendor/three.module.min.js'
-import { roadside, journey, glow } from './journey.js?v=12'
-import { model } from './models.js?v=12'
+import { roadside, journey, glow } from './journey.js?v=13'
+import { model } from './models.js?v=13'
 
 export function createStage(canvas, targets) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true })
@@ -156,7 +156,7 @@ export function createStage(canvas, targets) {
     if (id === 'item_shot_sword') weapon.rotation.x = loaded ? -0.32 : -0.55
     hand.add(weapon)
   }
-  import('./actors.js?v=2')
+  import('./actors.js?v=3')
     .then(({ createActors }) => {
       actors = createActors(id => {
         if (id === 'glove') {

@@ -22,7 +22,7 @@ export function createActors(ready) {
     if (!assets.has(id)) {
       assets.set(id, null)
       const file = files[id] || id
-      loader.load(new URL('./rigs/' + file + '.glb', import.meta.url).href, asset => {
+      loader.load(new URL('./rigs/' + file + '.glb?v=2', import.meta.url).href, asset => {
         asset.scene.traverse(node => {
           if (node.isMesh) node.material = paint
         })
