@@ -23,6 +23,10 @@ button svg {
 button[aria-pressed='false'][data-act='sound'] {
   background: linear-gradient(#404961, #222a41);
 }
+main:has(#modal:not([hidden]) > article:is([data-view='shop'], [data-view='items_shop'], [data-view='slot_machine'])) #game header {
+  z-index: 7;
+  pointer-events: none;
+}
 article:is([data-view='bag'], [data-view='shop'], [data-view='items_shop'], [data-view='slot_machine']) {
   width: 94%;
   max-height: 94%;

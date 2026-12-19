@@ -1,8 +1,9 @@
+const musicLevel = 0.8
 let context,
   master,
   noise,
   restoreVolume,
-  volume = 1,
+  volume = musicLevel,
   musicEnabled = true,
   enabled = true
 try {
@@ -52,7 +53,8 @@ if (tabs) {
 
 export function music(scene) {
   const next = scene === 'intro' ? titleUrl : gameUrl
-  volume = scene === 'intro' ? 1 : scene === 'end' ? 0.14 : scene === 'battle' ? 0.26 : 0.34
+  const sceneLevel = scene === 'intro' ? 1 : scene === 'end' ? 0.14 : scene === 'battle' ? 0.26 : 0.34
+  volume = musicLevel * sceneLevel
   if (source !== next) {
     track.pause()
     clearTimeout(restoreVolume)
@@ -65,7 +67,7 @@ export function music(scene) {
 function duck(seconds) {
   if (track.paused) return
   clearTimeout(restoreVolume)
-  track.volume = 0.10
+  track.volume = musicLevel * 0.1
   restoreVolume = setTimeout(() => {
     restoreVolume = null
     track.volume = volume

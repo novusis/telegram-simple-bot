@@ -1,4 +1,4 @@
-import { sound, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=7'
+import { sound, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=8'
 import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=8'
 
 const $ = (selector) => document.querySelector(selector)
