@@ -896,12 +896,7 @@ h2 {
   align-items: center;
   gap: 4px;
   color: #ffada1;
-  background: #411728ea;
-  border: 1px solid #ff8271;
-  box-shadow: 0 3px 8px #11081177;
-  text-shadow: 0 2px #380e21;
-  padding: 4px 9px;
-  border-radius: 20px;
+  text-shadow: 0 2px #380e21, 0 0 4px #380e21;
   font-size: 20px;
 }
 #loading {

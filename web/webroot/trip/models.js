@@ -144,6 +144,11 @@ function bow(held) {
     add(gem, mint, 0, s * 0.26, 0.085, 0.078, 0.092, 0.04)
     add(ball, gold, -0.44, s * 0.748, 0, 0.091, 0.112, 0.089)
     sculpt([[-0.44, s * 0.748, 0, 0.012], nock], bone, [0, 0, 1])
+  }
+  if (!held) arrow(rest)
+}
+function arrow(rest) {
+  for (const s of sides) {
     add(ball, red, -0.542, rest + s * 0.037, 0.082, 0.238, 0.067, 0.042, 0, 0, -s * 0.29)
   }
   add(barrel, 0xffcd61, -0.048, rest, 0.082, 0.043, 1.24, 0.043, 0, 0, -Math.PI / 2)
@@ -411,6 +416,7 @@ function paving(cut) {
 }
 
 function make(id) {
+  if (id === 'arrow') return arrow(0.285)
   if (id === 'hand' || id === 'grip') return fist(id === 'grip')
   if (id === 'bracer') return bracer()
   if (['lamp', 'obelisk', 'fungus', 'crystal'].includes(id)) return landmark(id)

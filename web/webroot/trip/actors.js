@@ -53,11 +53,16 @@ export function createActors(ready) {
     enemy(id) {
       const { root, mixer } = animated(id)
       const pivot = root.getObjectByName('Root')
+      const arm = root.getObjectByName('Blade') || root.getObjectByName('Right')
+      const rest = arm.quaternion.clone()
       return {
         root,
-        pose(t, hit) {
+        pose(t, hit, windup, lunge) {
+          arm.quaternion.copy(rest)
           mixer.setTime(t)
-          pivot.rotation.x = -0.48 * hit
+          arm.rotateX(-1.1 * windup + 0.72 * lunge)
+          arm.rotateZ(0.55 * windup - 0.48 * lunge)
+          pivot.rotation.x = -0.48 * hit - 0.24 * windup + 0.38 * lunge
           pivot.rotation.z = 0.22 * hit
         },
       }
@@ -76,34 +81,13 @@ export function createActors(ready) {
     bow() {
       const { root, mixer, action, duration } = animated('item_bow')
       const arrow = root.getObjectByName('Arrow')
-      const origin = arrow.position.clone()
-      const aim = new T.Vector3()
-      const forward = new T.Vector3(1, 0, 0)
-      const rest = arrow.quaternion.clone()
       action.paused = true
       return {
-        root,
-        shoot(ms, target) {
-          const drawing = ms < 114
-          action.time = duration * (drawing ? ms / 114 : Math.max(0, 1 - (ms - 114) / 30))
+        root, arrow,
+        draw(amount) {
+          arrow.position.set(0, 0, 0)
+          action.time = duration * amount
           mixer.update(0)
-          arrow.position.copy(origin)
-          arrow.quaternion.copy(rest)
-          arrow.scale.setScalar(1)
-          if (ms <= 114 || ms >= 330 || !target) return
-          if (ms > 200) {
-            arrow.scale.setScalar(Math.max(0.001, (ms - 286) / 44))
-            return
-          }
-          // Aim in the string bone's local frame. The shaft extends 1.324 units past the nock.
-          aim.set(0, 0.84, 0)
-          target.localToWorld(aim)
-          arrow.parent.worldToLocal(aim)
-          aim.sub(origin)
-          const travel = Math.max(0, aim.length() - 1.324)
-          aim.normalize()
-          arrow.quaternion.setFromUnitVectors(forward, aim).multiply(rest)
-          arrow.position.addScaledVector(aim, travel * ((ms - 114) / 86))
         },
       }
     },

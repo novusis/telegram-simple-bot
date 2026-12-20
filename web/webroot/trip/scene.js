@@ -1,6 +1,6 @@
 import * as T from './vendor/three.module.min.js'
-import { roadside, journey, glow } from './journey.js?v=14'
-import { model } from './models.js?v=14'
+import { roadside, journey, glow } from './journey.js?v=15'
+import { model } from './models.js?v=15'
 
 export function createStage(canvas, targets) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true })
@@ -47,6 +47,19 @@ export function createStage(canvas, targets) {
     return { group, shade, button, i }
   })
   let actors, equipped, bow
+  const drawTime = 320, flightTime = 255, counterTime = 390
+  let released = -Infinity, counterStart = -Infinity, missed = false
+  const forward = new T.Vector3(1, 0, 0)
+  const aim = new T.Vector3()
+  const nock = new T.Vector3()
+  const launch = new T.Vector3()
+  const trail = new T.Mesh(
+    new T.CylinderGeometry(0.025, 0, 1, 8),
+    new T.MeshBasicMaterial({ color: 0xffda69, transparent: true, opacity: 0.85, depthWrite: false }),
+  )
+  scene.add(trail)
+  const aimedRotation = new T.Quaternion()
+  const restRotation = new T.Quaternion()
   const hand = new T.Group(),
     palm = new T.Group()
   const arms = [hand, palm].map((part, i) => {
@@ -201,11 +214,25 @@ export function createStage(canvas, targets) {
       weapon = loaded ? actors.prop(id, true) : model(id === 'item_bow' ? 'item_bow_held' : id)
     }
     if (!loaded) weapon.position.y = axe ? 0.045 : id === 'item_bow' ? 0 : 0.215
-    if (id === 'item_bow') weapon.rotation.set(0.18, 1.5, 0.12, 'YZX')
+    if (id === 'item_bow') {
+      if (!loaded) {
+        const arrow = model('arrow')
+        const string = new T.Group()
+        arrow.position.set(0.65, -0.285, -0.082)
+        string.add(arrow)
+        weapon.add(string)
+        bow = {
+          root: weapon, arrow: string,
+          draw(amount) { string.position.set(-0.65 - 0.26 * amount, 0.285, 0.082) },
+        }
+      }
+      weapon.rotation.set(0.18, 1.5, 0.12, 'YZX')
+      restRotation.copy(weapon.quaternion)
+    }
     if (id === 'item_shot_sword') weapon.rotation.x = loaded ? -0.32 : -0.55
     hand.add(weapon)
   }
-  const actorsReady = import('./actors.js?v=4')
+  const actorsReady = import('./actors.js?v=5')
     .then(({ createActors }) => {
       actors = createActors(id => {
         if (id === 'glove') {
@@ -227,6 +254,8 @@ export function createStage(canvas, targets) {
     })
     .catch(error => console.warn('Using procedural models', error))
   function sync(state, prev) {
+    attack = false
+    counterStart = -Infinity
     visible = true
     resize()
     const next = !prev || prev.step !== state.step
@@ -274,7 +303,14 @@ export function createStage(canvas, targets) {
     const stride = move?.offset || 0
     path.update(t, stride, camera.aspect)
     const elapsed = now - slash
-    const hit = elapsed > 0 && elapsed < 330 ? Math.sin((Math.PI * elapsed) / 330) : 0
+    const shooting = bow && attack
+    const flight = now - released
+    const draw = shooting ? T.MathUtils.smoothstep(elapsed, 0, drawTime) : 0
+    const hold = draw * (1 - T.MathUtils.smoothstep(flight, 0, flightTime))
+    const counter = (now - counterStart) / counterTime
+    const windup = Math.sin(Math.PI * T.MathUtils.clamp(counter / 0.58, 0, 1))
+    const lunge = T.MathUtils.smoothstep(counter, 0.44, 0.94) * (1 - T.MathUtils.smoothstep(counter, 1, 1.35))
+    const hit = !shooting && elapsed > 0 && elapsed < 330 ? Math.sin((Math.PI * elapsed) / 330) : 0
     const impact = attack ? hit : 0
     camera.position.set(
       sway * 0.113,
@@ -311,20 +347,25 @@ export function createStage(canvas, targets) {
       const a = t * 2.7 + (loot ? 0 : i * 2)
       const pop = T.MathUtils.clamp((now - birth) / 370, 0, 1)
       const intro = 1 - (1 - pop) ** 3 * Math.cos(pop * 5)
-      const reaction = bow && attack
-        ? Math.sin(Math.PI * T.MathUtils.clamp((elapsed - 151) / 179, 0, 1))
+      const selected = i === actionIndex
+      const reaction = shooting
+        ? missed ? 0 : Math.sin(Math.PI * T.MathUtils.clamp((flight - flightTime) / 180, 0, 1))
         : hit
-      const focus = i === actionIndex ? reaction : 0
+      const focus = selected ? reaction : 0
+      const strike = selected ? lunge : 0
+      const pull = selected ? windup : 0
       const size = (loot ? 0.89 : 1) * intro * (1 - focus * 0.31)
-      prop.position.z = focus * (loot ? 0.52 : -0.31)
+      prop.position.x = -group.position.x * strike * 0.65
+      prop.position.z = focus * (loot ? 0.52 : -0.31) + strike * 1.65 - pull * 0.32
       prop.scale.setScalar(Math.max(0.001, size))
       prop.position.y = loot ? 0.82 + 0.084 * Math.sin(a) : building ? 0.055 : 0.055 + 0.025 * Math.sin(a)
+      prop.position.y += strike * 1.02 - pull * 0.1
       prop.rotation.y =
         (building ? yaw : (id === 'coin' ? 0.75 : 0.24) * Math.sin(a * 0.65)) - Math.sign(group.position.x) * 0.139
       prop.rotation.x = (id === 'slot_machine' ? -0.49 : loot ? -0.43 : -0.18) - focus * 0.41
       prop.rotation.z = building ? 0 : (weaponDrop ? -0.56 : 0) + 0.052 * Math.sin(a)
       if (slots[i].actor) {
-        slots[i].actor.pose(t + i * 0.53, focus)
+        slots[i].actor.pose(t + i * 0.53, focus, pull, strike)
         prop.scale.setScalar(Math.max(0.001, size * (id === 'enemy_devil' ? 0.78 : 0.81)))
         prop.rotation.x = -0.29
       }
@@ -333,11 +374,13 @@ export function createStage(canvas, targets) {
         prop.position.x = 0.11
         prop.rotation.z += 1.12
       }
+      if (!slots[i].actor) prop.rotation.x += strike * 0.42 - pull * 0.28
       shade.scale.setScalar(size * (loot ? 0.8 : 1))
     }
+    trail.visible = false
     for (const { part, sleeve, s, glove } of arms) {
       const reaching = attack || actionIndex % 2 !== 0 ? 1 : -1
-      const swing = s === reaching ? hit * (bow && attack ? 0.56 : 1) : 0
+      const swing = s === reaching ? hit : 0
       glove?.pose(s === 1 && weapon ? 1 : 0.83 + 0.07 * Math.sin(t * 2 + s) + (attack ? 0.1 : -0.72) * swing)
       const side = actionIndex % 2 === 0 ? -1 : 1
       const chopping = axe && s === 1
@@ -360,9 +403,46 @@ export function createStage(canvas, targets) {
         s * (0.23 + swing * 0.29) + sway * 0.17,
       )
       if (s === 1 && bow) {
-        part.position.x -= 0.17 * camera.aspect * (1 - swing)
-        part.position.y += 0.075
-        part.rotation.y += 0.28 * (1 - swing)
+        part.position.x -= (0.17 + (side > 0 ? 0.82 : 0.09) * hold) * camera.aspect
+        part.position.y += 0.075 + 0.37 * hold
+        part.rotation.y += 0.28
+        weapon.quaternion.copy(restRotation)
+        const arrow = bow.arrow
+        arrow.scale.setScalar(1)
+        arrow.quaternion.identity()
+        bow.draw(draw * (1 - T.MathUtils.smoothstep(flight, 0, 48)))
+        if (shooting) {
+          const target = slots[actionIndex].group
+          aim.set(missed ? -Math.sign(target.position.x) * 1.12 : 0, 0.9, 0)
+          target.localToWorld(aim)
+          part.worldToLocal(contact.copy(aim))
+          weapon.quaternion.slerp(aimedRotation.setFromUnitVectors(forward, contact.normalize()), hold)
+          arrow.getWorldPosition(nock)
+          camera.worldToLocal(nock)
+          nock.x -= 0.082
+          nock.y -= 0.065
+          if (flight >= 0 && flight <= flightTime) {
+            // Keep the trajectory fixed in world space as the hands lower.
+            const progress = flight / flightTime
+            const zoom = 1 + progress * 1.25
+            contact.subVectors(aim, launch).normalize()
+            const length = Math.min(1.75, progress * launch.distanceTo(aim))
+            trail.visible = true
+            trail.scale.y = length
+            trail.quaternion.setFromUnitVectors(up, contact)
+            trail.position.lerpVectors(launch, aim, progress).addScaledVector(contact, -length / 2)
+            arrow.parent.worldToLocal(aim)
+            arrow.parent.worldToLocal(arrow.position.copy(launch))
+            aim.sub(arrow.position)
+            const travel = aim.length() - 1.324 * zoom
+            arrow.quaternion.setFromUnitVectors(forward, aim.normalize())
+            arrow.position.addScaledVector(aim, progress * travel)
+            arrow.scale.setScalar(zoom)
+          } else if (flight > flightTime) arrow.scale.setScalar(0.001)
+        }
+      } else if (s === -1 && hold) {
+        part.position.lerp(nock, hold)
+        glove?.pose(0.96)
       }
       const fencing = s === 1 && equipped === 'item_shot_sword' && weapon.isGroup
       if (chopping || (fencing && attack && swing > 0)) {
@@ -396,7 +476,6 @@ export function createStage(canvas, targets) {
       sleeve.scale.setScalar(scale)
       sleeve.quaternion.setFromUnitVectors(up, wrist.sub(elbow).normalize())
     }
-    bow?.shoot(attack ? elapsed : 330, slots[actionIndex]?.group)
     renderer.render(scene, camera)
     if (overlay.hidden) tick = requestAnimationFrame(frame)
   }
@@ -427,10 +506,28 @@ export function createStage(canvas, targets) {
       trip = null
       land.style.removeProperty('transform')
     },
+    release(miss) {
+      bow?.arrow.getWorldPosition(launch)
+      missed = miss
+      released = performance.now()
+      return flightTime + (miss ? 0 : 100)
+    },
+    cancelShot() {
+      attack = false
+      slash = -1000
+    },
+    counter() {
+      counterStart = performance.now()
+      return counterTime
+    },
     animate(i, fight) {
+      counterStart = -Infinity
+      released = Infinity
+      missed = false
       actionIndex = i
       attack = fight
       slash = performance.now()
+      return fight && bow ? drawTime : 235
     },
   }
 }

@@ -233,6 +233,9 @@ export function sound(id) {
       note(hz, i * 0.25, 1.36, 'triangle', 0.132)
       note(hz / 2, i * 0.25, 1.52, 'sine', 0.115)
     }
+  } else if (id === 'shoot') {
+    note(680, 0, 0.09, 'triangle', 0.13, 145)
+    note(1250, 0.025, 0.19, 'sine', 0.045, 380)
   } else if (id === 'fight') {
     note(440, 0, 0.17, 'triangle', 0.16, 64)
     note(123, 0.09, 0.2, 'triangle', 0.12, 42)

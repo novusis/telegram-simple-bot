@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.min.js'
-import { model } from './models.js?v=14'
+import { model } from './models.js?v=15'
 
 // One period of the cobbles is eight rows. Moving the trail instead of
 // accumulating camera coordinates keeps depth precision stable on long runs.

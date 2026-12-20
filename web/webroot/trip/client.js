@@ -1,5 +1,5 @@
 // Import audio only here. Different URL versions create independent music players.
-import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=9'
+import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=10'
 import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=9'
 
 const $ = (selector) => document.querySelector(selector)
@@ -9,6 +9,7 @@ const names = {
   live: 'Сердце',
   armor: 'Щит',
   energy: 'Энергия',
+  fists: 'Кулаки',
   enemy: 'Скелет',
   enemy_devil: 'Демон',
   enemy_ghost_boss: 'Призрак',
@@ -218,6 +219,25 @@ function map() {
   const article = $('article')
   article.scrollTop = Math.max(0, $('.here').offsetTop - article.clientHeight / 2)
 }
+async function flatShot(target, missed) {
+  const from = $('#main').getBoundingClientRect()
+  const to = target.getBoundingClientRect()
+  const x = from.left + from.width / 2
+  const y = from.top
+  const dx = to.left + to.width / 2 - x
+  const dy = to.top + to.height / 2 - y
+  const arrow = el('div', '➤')
+  arrow.style.cssText = `position:fixed;left:${x}px;top:${y}px;z-index:5;pointer-events:none;
+    color:#ffda69;font-size:32px;translate:-50% -50%;text-shadow:0 2px 4px #381620`
+  document.body.append(arrow)
+  const endX = missed ? dx - Math.sign(dx) * to.width * 0.75 : dx
+  const angle = Math.atan2(dy, endX)
+  await arrow.animate([
+    { transform: `rotate(${angle}rad)` },
+    { transform: `translate(${endX}px, ${dy}px) rotate(${angle}rad)` },
+  ], 280).finished
+  arrow.remove()
+}
 function showLosses(prev, next) {
   const stats = document.querySelectorAll('.stat')
   for (const [key, id, anchor] of [
@@ -315,7 +335,7 @@ function redraw(prev) {
   $('#tip').textContent = enemy
     ? weapon
       ? names[weapon.id] + ' × ' + weapon.count + '  •  Шанс ' + Math.round(weapon.chance * 100) + '%'
-      : 'Кулаки  •  Уход стоит одно сердце'
+      : 'Кулаки  •  Шанс ' + Math.round(s.fistsChance * 100) + '%'
     : s.step < 4
       ? 'Нажми на добычу или забери всё'
       : loot
@@ -338,14 +358,12 @@ function gearCard(item, canEquip) {
   const info = el('span', title, 'gear-name')
   if (!fists) info.append(el('span', 'Заряды × ' + item.count, 'amount'))
   card.append(image, info)
-  if (!fists) {
-    const chance = Math.round(item.chance * 100)
-    const odds = el('span', 'Шанс атаки', 'odds')
-    const bar = el('span', '', 'odds-bar')
-    bar.style.setProperty('--chance', chance + '%')
-    odds.append(el('strong', chance + '%'), bar)
-    card.append(odds)
-  } else card.append(el('span', 'Без оружия', 'amount'))
+  const chance = Math.round(item.chance * 100)
+  const odds = el('span', 'Шанс атаки', 'odds')
+  const bar = el('span', '', 'odds-bar')
+  bar.style.setProperty('--chance', chance + '%')
+  odds.append(el('strong', chance + '%'), bar)
+  card.append(odds)
   if (item.active) {
     const badge = el('span', '', 'gear-check')
     badge.innerHTML = icon('equipped')
@@ -357,7 +375,7 @@ function gearCard(item, canEquip) {
 function inventory() {
   const canEquip = state.bag.length > 0 && state.slots.some((id) => state.enemies[id])
   const list = el('div', '', 'loadout')
-  const fists = { id: 'fists', active: !state.bag.some((item) => item.active) }
+  const fists = { id: 'fists', chance: state.fistsChance, active: !state.bag.some((item) => item.active) }
   for (const item of [...state.bag, fists]) list.append(gearCard(item, canEquip))
   const stats = el('div', '', 'bag-stats')
   for (const [id, name, value] of [
@@ -369,9 +387,7 @@ function inventory() {
     stat.append(el('strong', value))
     stats.append(stat)
   }
-  const note = state.bag.length
-    ? 'Шанс атаки — вероятность победить без урона. Один удар оружием тратит один заряд.'
-    : 'Оружия пока нет. Ищи его в добыче или в оружейной.'
+  const note = 'Шанс атаки — вероятность победить без урона. Удар оружием тратит один заряд, кулаки доступны всегда.'
   modal(
     'bag',
     '',
@@ -488,7 +504,7 @@ async function prepareLocation(zone) {
           state = data
           update(10)
         }),
-        stage ? null : import('./scene.js?v=16')
+        stage ? null : import('./scene.js?v=17')
           .then(m => { stage = m.createStage($('#world'), targets) })
           .catch(() => notify('Режим без 3D')),
       ])
@@ -575,7 +591,7 @@ async function reveal(chapter, zone = state.zone, onContinue) {
     if (!finishChapter) settle()
   }
 }
-async function act(a) {
+async function act(a, pending) {
   if (a === 'play') music('travel')
   else wake()
   if (!/^(play$|buy:|spin:|slot[1-4]$|fight_weapon$|walk$|collect_all$|run$)/.test(a)) sound(a)
@@ -619,7 +635,7 @@ async function act(a) {
         ),
         el(
           'p',
-          'Нажми на врага, чтобы выбрать цель. Щит поглощает часть урона. Оружие даёт шанс победить без потерь. Сменить его можно в рюкзаке во время боя.',
+          'Нажми на врага, чтобы выбрать цель. Щит поглощает часть урона. Можно победить без урона даже кулаками. Оружие повышает шанс. Выбери его в рюкзаке во время боя.',
         ),
         el(
           'p',
@@ -653,7 +669,7 @@ async function act(a) {
         'Журнал',
         ...(logs.length
           ? logs.map(([id, count, why]) =>
-              line((names[id] || id) + (why ? ' · ' + why : ''), (count > 0 ? '+' : '') + count),
+              line((names[id] || id) + (why ? ' · ' + why : ''), count ? (count > 0 ? '+' : '') + count : ''),
             )
           : [el('p', 'На этом поле ещё нет событий')]),
         button('Назад', 'menu'),
@@ -705,32 +721,55 @@ async function act(a) {
   const id = state.slots[i]
   if (state.shops[id]) return shop(id)
   const fight = !!state.enemies[id]
+  const shooting = fight && state.bag.some(item => item.active && item.id === 'item_bow')
   if (i >= 0 && !fight && state.slots.some((k) => state.enemies[k]))
     return notify('Сначала победи врагов или уйди')
   const walk = ['walk', 'run', 'collect_all'].includes(a)
   const moving = i >= 0 || walk
+  let animationTime = moving ? 235 : 0
   if (moving) {
     if (!fight)
       state.slots.forEach((kind, index) => {
         if ((index === i || a === 'collect_all') && kind !== 'empty' && !state.shops[kind])
           reward(kind, index)
       })
-    else {
+    else if (!shooting) {
       const strike = el('div', '', 'strike')
       targets[i].append(strike)
       setTimeout(() => strike.remove(), 300)
     }
-    if (!walk) stage?.animate(i, fight)
+    if (!walk && stage) animationTime = stage.animate(i, fight)
     const isGold = (kind) => kind === 'coin' || kind === 'chest'
     const collectingCoins = isGold(id) || (a === 'collect_all' && state.slots.some(isGold))
-    if (!collectingCoins) sound(fight ? 'fight' : a === 'collect_all' || i >= 0 ? 'loot' : 'walk')
+    if (!collectingCoins && !shooting) sound(fight ? 'fight' : a === 'collect_all' || i >= 0 ? 'loot' : 'walk')
   }
   const settle = a.startsWith('spin:') ? roll(sound, spinSound) : null
   let next
   try {
-    ;[next] = await Promise.all([request(a), delay(moving ? 235 : 0)])
+    ;[next] = await Promise.all([request(a), delay(animationTime)])
+  } catch (error) {
+    if (shooting) stage?.cancelShot()
+    throw error
   } finally {
     if (settle) await settle(next?.reels)
+  }
+  if (fight) {
+    clearTimeout(pending)
+    document.body.classList.remove('waiting')
+    const missed = (next.end ?? next).kills === prev.kills
+    if (shooting) {
+      sound('shoot')
+      if (stage) await delay(stage.release(missed))
+      else await flatShot(targets[i], missed)
+    }
+    if (missed) {
+      if (stage) await delay(stage.counter())
+      else await targets[i].animate([
+        { transform: 'none' },
+        { transform: 'translateY(-10%) scale(0.92)', offset: 0.45 },
+        { transform: 'translateY(18%) scale(1.24)' },
+      ], 390).finished
+    }
   }
   state = next
   if (next.invoice) {
@@ -831,7 +870,7 @@ async function dispatch(a) {
     if ($('#loading').hidden && !$('#chapter') && !$('.rolling')) document.body.classList.add('waiting')
   }, 600)
   try {
-    await act(a)
+    await act(a, pending)
   } catch (e) {
     if (!$('#intro').hidden) music('intro')
     if (e.message === '409') {
