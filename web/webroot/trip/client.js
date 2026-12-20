@@ -1,5 +1,5 @@
 // Import audio only here. Different URL versions create independent music players.
-import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=14'
+import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=17'
 import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=11'
 
 const $ = (selector) => document.querySelector(selector)
@@ -426,7 +426,7 @@ function redraw(prev) {
   $('#intro').hidden = true
   const s = state
   const enemy = s.slots.find((id) => s.enemies[id])
-  music(enemy ? 'battle' : 'travel')
+  music(enemy ? 'battle' : 'travel', s.zone)
   panorama($('#land'), s.zone)
 
   $('#resources').innerHTML = [
@@ -864,7 +864,7 @@ async function reveal(chapter, zone = state.zone, onContinue) {
 
   const panel = el('div', '', 'caption')
   if (chapter) {
-    music('travel')
+    music('travel', zone)
     screen.classList.add('opening')
     sound('chapter')
     if (!reduced) $('#world').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1050, easing: 'ease-out' })
@@ -889,7 +889,7 @@ async function reveal(chapter, zone = state.zone, onContinue) {
     $('#game').classList.remove('travelling')
     stop?.()
     stage?.settle()
-    if (chapter) music(state.slots.some((id) => state.enemies[id]) ? 'battle' : 'travel')
+    if (chapter) music(state.slots.some((id) => state.enemies[id]) ? 'battle' : 'travel', state.zone)
   }
   try {
     if (!reduced) stage?.travel(chapter, step)
@@ -920,8 +920,7 @@ async function reveal(chapter, zone = state.zone, onContinue) {
   }
 }
 async function act(a, pending) {
-  if (a === 'play') music('travel')
-  else wake()
+  wake()
   if (!/^(play$|buy:|spin:|slot[1-4]$|fight_weapon$|walk$|collect_all$|run$)/.test(a)) sound(a)
   if (a.startsWith('preview:')) {
     const zone = Number(a.slice(8))

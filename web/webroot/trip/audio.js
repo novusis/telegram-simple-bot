@@ -18,7 +18,7 @@ export function toggleMusic() {
     localStorage.setItem('trip-music', musicEnabled ? 'on' : 'off')
   } catch {}
   if (musicEnabled) wake()
-  else track.pause()
+  else stopMusic()
 }
 export { musicEnabled }
 
@@ -37,46 +37,124 @@ function note(hz, delay, duration, type = 'sine', vol = 0.1, end = hz) {
   osc.start(t)
   osc.stop(t + duration + 0.01)
 }
-// One looping player owns both scores. Web Audio is reserved for short effects.
 const titleUrl = new URL('./intro.mp3', import.meta.url).href
-const gameUrl = 'https://storage.googleapis.com/treasure-trip/media/first_them.mp3'
+// The GCS download API supports cross-origin decoding. Keep local files for playFile().
+const mediaRoot = 'https://storage.googleapis.com/download/storage/v1/b/treasure-trip/o/media%2F'
+const original = 'https://storage.googleapis.com/treasure-trip/media/first_them.mp3'
+const trail = new URL('./music/adventure-trail.mp3', import.meta.url).href
+const mist = new URL('./music/secrets-of-the-ancient-forest.mp3', import.meta.url).href
+const pass = new URL('./music/march-to-battle.mp3', import.meta.url).href
+
+// In map order. Keep each chapter stable, including visits from the map.
+function shuffleChapters() {
+  const route = []
+  for (const choices of [
+    [original], [mist, pass], [trail], [pass, mist], [mist, original],
+    [pass, mist], [mist, pass], [trail], [trail, mist], [mist, trail],
+    [trail, original, pass], [pass, mist], [mist, trail], [trail, mist, original],
+    [mist, trail], [pass], [trail, original],
+  ]) {
+    const pool = choices.filter(url => url !== route.at(-1))
+    route.push(pool[Math.floor(Math.random() * pool.length)])
+  }
+  return route
+}
+let route = shuffleChapters()
+let source = titleUrl
 const track = new Audio()
 track.loop = true
-let source = titleUrl
-
-// When two game windows are visible, only the most recently started one should play.
+let loop, scoreGain, loading, decoded, offset = 0, started = 0
 const tabs = window.BroadcastChannel && new BroadcastChannel('treasure-trip-music')
 if (tabs) {
-  tabs.onmessage = () => track.pause()
+  tabs.onmessage = stopMusic
   track.addEventListener('play', () => tabs.postMessage('playing'))
 }
 
-export function music(scene) {
-  const next = scene === 'intro' ? titleUrl : gameUrl
+function setLevel(level) {
+  track.volume = level
+  scoreGain?.gain.setTargetAtTime(level, context.currentTime, .035)
+}
+
+function stopMusic() {
+  track.pause()
+  loading?.abort()
+  loading = null
+  if (loop) {
+    offset = (context.currentTime - started) % loop.buffer.duration
+    scoreGain.gain.setTargetAtTime(0, context.currentTime, .018)
+    loop.stop(context.currentTime + .1)
+    loop = scoreGain = null
+  }
+}
+
+function playFile() {
+  if (track.src !== source) track.src = source
+  track.play().catch(() => {}) // Retry on the next gesture if autoplay is blocked.
+}
+
+async function playMusic() {
+  if (!musicEnabled || loading || loop || !track.paused) return
+  setLevel(restoreVolume ? musicLevel * .1 : volume)
+  if (source === titleUrl || !context) return playFile()
+
+  // Loop decoded samples without a media-element seek at the seam.
+  if (!decoded) {
+    const request = loading = new AbortController()
+    try {
+      const filename = source.split('/').pop()
+      const response = await fetch(mediaRoot + filename + '?alt=media', { signal: request.signal })
+      if (!response.ok) throw new Error(response.statusText)
+      const buffer = await context.decodeAudioData(await response.arrayBuffer())
+      if (request.signal.aborted) return
+      decoded = buffer
+    } catch {
+      if (!request.signal.aborted) playFile()
+      return
+    } finally {
+      if (loading === request) loading = null
+    }
+  }
+  loop = context.createBufferSource()
+  loop.buffer = decoded
+  loop.loop = true
+  scoreGain = context.createGain()
+  scoreGain.gain.value = 0
+  loop.connect(scoreGain).connect(context.destination)
+  setLevel(restoreVolume ? musicLevel * .1 : volume)
+  started = context.currentTime - offset
+  loop.start(0, offset)
+  tabs?.postMessage('playing')
+}
+
+export function music(scene, zone) {
+  if (scene === 'intro' && source !== titleUrl) route = shuffleChapters()
+  const next = scene === 'intro' ? titleUrl : route[zone] ?? source
   const sceneLevel = scene === 'intro' ? 1 : scene === 'end' ? 0.14 : scene === 'battle' ? 0.26 : 0.34
   volume = musicLevel * sceneLevel
   if (source !== next) {
-    track.pause()
+    stopMusic()
+    decoded = null
+    offset = 0
     clearTimeout(restoreVolume)
     restoreVolume = null
     source = next
     wake()
   }
-  if (!restoreVolume) track.volume = volume
+  if (!restoreVolume) setLevel(volume)
 }
 function duck(seconds) {
-  if (track.paused) return
+  if (!loop && track.paused && !loading) return
   clearTimeout(restoreVolume)
-  track.volume = musicLevel * 0.1
+  setLevel(musicLevel * .1)
   restoreVolume = setTimeout(() => {
     restoreVolume = null
-    track.volume = volume
+    setLevel(volume)
   }, seconds * 1000)
 }
 
 let telegramActive = true
 function pauseAudio() {
-  track.pause()
+  stopMusic()
   context?.suspend().catch(() => {})
 }
 
@@ -102,12 +180,7 @@ document.addEventListener('visibilitychange', () => {
 
 export function wake() {
   if (document.hidden || !telegramActive) return
-  if (musicEnabled && track.paused) {
-    if (track.src !== source) track.src = source
-    if (!restoreVolume) track.volume = volume
-    track.play().catch(() => {}) // Retry on the next gesture if autoplay is blocked.
-  }
-  if (!window.AudioContext) return
+  if (!window.AudioContext) return playMusic()
   if (!context) {
     context = new AudioContext()
     master = context.createGain()
@@ -117,6 +190,7 @@ export function wake() {
     for (let i = 0; i < samples.length; i++) samples[i] = 2 * Math.random() - 1
   }
   if (context.state !== 'running') context.resume().catch(() => {})
+  playMusic()
 }
 
 function burst(hz, delay, length, level, end = hz) {
