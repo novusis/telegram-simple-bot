@@ -1,9 +1,11 @@
 import * as T from './vendor/three.module.min.js'
-import { roadside, journey, glow } from './journey.js?v=16'
-import { model } from './models.js?v=16'
+import { roadside, journey, glow } from './journey.js?v=17'
+import { summon, enchant } from './magic.js?v=1'
+import { model } from './models.js?v=17'
 
 export function createStage(canvas, targets) {
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true })
+  const renderer = new T.WebGLRenderer({ canvas, antialias: false, alpha: true })
+  const effects = enchant(renderer)
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(55, 1, 0.1, 45)
   scene.add(camera)
@@ -45,7 +47,7 @@ export function createStage(canvas, targets) {
     shade.rotation.x = -Math.PI / 2
     group.add(shade)
     scene.add(group)
-    return { group, shade, button, i }
+    return { group, shade, button, i, magic: summon(group, glow) }
   })
   let actors, equipped, bow, portraitRenderer
   const drawTime = 320, flightTime = 255, counterTime = 525, dodgeTime = 285, deathTime = 600
@@ -66,10 +68,9 @@ export function createStage(canvas, targets) {
     palm = new T.Group()
   const arms = [hand, palm].map((part, i) => {
     const sleeve = model('bracer')
-    const fallback = model('hand')
-    part.add(fallback)
+    sleeve.visible = false
     camera.add(part, sleeve)
-    return { part, sleeve, fallback, s: i === 0 ? 1 : -1 }
+    return { part, sleeve, s: i === 0 ? 1 : -1 }
   })
   const wrist = new T.Vector3(),
     elbow = new T.Vector3(),
@@ -113,6 +114,7 @@ export function createStage(canvas, targets) {
     height = h
     renderer.setPixelRatio(Math.min(2, devicePixelRatio, Math.sqrt(1150000 / (w * h))))
     renderer.setSize(w, h, false)
+    effects.resize()
     camera.aspect = w / h
     camera.fov = 55
     camera.updateProjectionMatrix()
@@ -184,11 +186,16 @@ export function createStage(canvas, targets) {
   function display(slot) {
     const { id, group } = slot
     if (slot.prop) group.remove(slot.prop)
-    slot.shade.visible = id !== 'empty'
-    slot.actor = null
+    slot.actor = slot.prop = null
+    slot.shade.visible = false
+    if (id === 'empty' || slot.taken) return
     if (!actors?.request(id)) {
-      slot.prop = model(id)
-    } else if (id.startsWith('enemy')) {
+      slot.magic.reset(true, slot.enemy ? 1 : .82)
+      return
+    }
+    slot.magic.release()
+    slot.shade.visible = true
+    if (id.startsWith('enemy')) {
       slot.cast ??= new Map()
       if (!slot.cast.has(id)) slot.cast.set(id, actors.character(id))
       slot.actor = slot.cast.get(id)
@@ -199,57 +206,40 @@ export function createStage(canvas, targets) {
     }
     if (id === 'chest') slot.lid = slot.prop.getObjectByName('Lid')
     else if (slot.loot) slot.prop.traverse(mesh => polish(mesh, !id.startsWith('item_')))
-    slot.prop.visible = id !== 'empty'
     group.add(slot.prop)
   }
   function equip(id) {
     bow = null
     equipped = id
     axe = id === 'item_woodcutters_ax'
-    arms[0].fallback.geometry = model(id ? 'grip' : 'hand').geometry
     if (weapon) hand.remove(weapon)
     weapon = null
-    if (!id) return
-    const loaded = actors?.request(id)
-    if (loaded && id === 'item_bow') {
+    if (!id || !actors?.request(id) || !arms[0].glove) return
+    if (id === 'item_bow') {
       arms[0].archery ??= actors.bow()
       bow = arms[0].archery
       weapon = bow.root
-    } else {
-      weapon = loaded ? actors.prop(id, true) : model(id === 'item_bow' ? 'item_bow_held' : id)
-    }
-    if (!loaded) weapon.position.y = axe ? 0.045 : id === 'item_bow' ? 0 : 0.215
-    if (id === 'item_bow') {
-      if (!loaded) {
-        const arrow = model('arrow')
-        const string = new T.Group()
-        arrow.position.set(0.65, -0.285, -0.082)
-        string.add(arrow)
-        weapon.add(string)
-        bow = {
-          root: weapon, arrow: string,
-          draw(amount) { string.position.set(-0.65 - 0.26 * amount, 0.285, 0.082) },
-        }
-      }
       weapon.rotation.set(0.18, 1.5, 0.12, 'YZX')
       restRotation.copy(weapon.quaternion)
+    } else {
+      weapon = actors.prop(id, true)
+      if (id === 'item_shot_sword') weapon.rotation.x = -0.32
     }
-    if (id === 'item_shot_sword') weapon.rotation.x = loaded ? -0.32 : -0.55
     hand.add(weapon)
   }
-  const actorsReady = import('./actors.js?v=10')
+  const actorsReady = import('./actors.js?v=11')
     .then(({ createActors }) => {
       actors = createActors(id => {
         if (id === 'glove') {
           for (const arm of arms) {
             arm.glove = actors.glove()
-            arm.fallback.visible = false
+            arm.sleeve.visible = true
             arm.part.add(arm.glove.root)
           }
         }
         // The player may already be in a different zone or have switched weapons.
         for (const slot of slots) if (slot.id === id) display(slot)
-        if (equipped === id) equip(id)
+        if (equipped === id || id === 'glove') equip(equipped)
         path.refresh(id)
       })
       actors.request('glove')
@@ -257,7 +247,7 @@ export function createStage(canvas, targets) {
       for (const slot of slots) actors.request(slot.id)
       actors.request(equipped)
     })
-    .catch(error => console.warn('Using procedural models', error))
+    .catch(error => console.warn('3D library unavailable', error))
   function sync(state, prev) {
     attack = false
     deathStart = counterStart = -Infinity
@@ -280,6 +270,7 @@ export function createStage(canvas, targets) {
       if (slot.building !== building) layoutChanged = true
       slot.building = building
       if (building) slot.yaw = (slot.i % 2 ? -1 : 1) * (id === 'slot_machine' ? .04 : .16)
+      slot.magic.reset(false, 0)
       slot.birth = performance.now()
       display(slot)
     }
@@ -362,7 +353,8 @@ export function createStage(canvas, targets) {
       group.position.z = rowZ(i) + (move?.approach || 0)
       group.position.y = floorY - (move && !trip.chapter ? 1.86 * (1 - move.fade) : 0)
       group.visible = !move || move.fade > 0
-      if (!prop.visible) continue
+      if (group.visible) slots[i].magic.update(now, reduced.matches, slots[i].taken)
+      if (!prop) continue
       const weaponDrop = id.startsWith('item_') && id !== 'item_smarty_hat'
       const a = t * 2.7 + (loot ? 0 : i * 2)
       const pop = T.MathUtils.clamp((now - birth) / 450, 0, 1)
@@ -421,7 +413,7 @@ export function createStage(canvas, targets) {
       const swing = s === reaching ? hit : 0
       glove?.pose(s === 1 && weapon ? 1 : 0.83 + 0.07 * Math.sin(t * 2 + s) + (attack ? 0.1 : -0.72) * swing)
       const side = actionIndex % 2 === 0 ? -1 : 1
-      const chopping = axe && s === 1
+      const chopping = axe && weapon && s === 1
       const scale = 0.355 + lift * 0.042
       part.scale.set(s * scale, scale, scale)
       part.position.set(
@@ -482,7 +474,7 @@ export function createStage(canvas, targets) {
         part.position.lerp(nock, hold)
         glove?.pose(0.96)
       }
-      const fencing = s === 1 && equipped === 'item_shot_sword' && weapon.isGroup
+      const fencing = s === 1 && equipped === 'item_shot_sword' && weapon?.isGroup
       if (chopping || (fencing && attack && swing > 0)) {
         const target = slots[attack && swing > 0 ? actionIndex : enemyIndex]
         // Point the cutting edge down the trail, then turn into the selected lane.
@@ -514,7 +506,7 @@ export function createStage(canvas, targets) {
       sleeve.scale.setScalar(scale)
       sleeve.quaternion.setFromUnitVectors(up, wrist.sub(elbow).normalize())
     }
-    renderer.render(scene, camera)
+    effects.draw(scene, camera)
     if (overlay.hidden) tick = requestAnimationFrame(frame)
   }
   const overlay = document.querySelector('#modal')
@@ -619,7 +611,10 @@ export function createStage(canvas, targets) {
     },
     take(i) {
       const slot = slots[i]
-      const point = slot.prop.getWorldPosition(new T.Vector3()).project(camera)
+      const point = new T.Vector3()
+      if (slot.prop) slot.prop.getWorldPosition(point)
+      else slot.group.localToWorld(point.set(0, .82, 0))
+      point.project(camera)
       const rect = canvas.getBoundingClientRect()
       slot.taken = performance.now()
       return { x: rect.left + (1 + point.x) * rect.width / 2, y: rect.top + (1 - point.y) * rect.height / 2 }

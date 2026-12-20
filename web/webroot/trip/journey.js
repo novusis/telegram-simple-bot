@@ -1,5 +1,4 @@
 import * as T from './vendor/three.module.min.js'
-import { model } from './models.js?v=15'
 
 // One period of the cobbles is eight rows. Moving the trail instead of
 // accumulating camera coordinates keeps depth precision stable on long runs.
@@ -57,7 +56,7 @@ export function roadside(scene, ground) {
 
   for (const side of [-1, 1]) {
     for (let j = 0; j < 3; j++) {
-      const figure = model('lamp'),
+      const figure = new T.Group(),
         aura = new T.Sprite(lampLight)
       scene.add(figure, aura)
       props.push({ figure, aura, side, j })
@@ -75,8 +74,11 @@ export function roadside(scene, ground) {
   let theme = -1, actors
   function refresh(id) {
     if (theme < 0 || styles[theme][0] !== id) return
-    const geometry = actors?.request(id)?.scene.children[0].geometry ?? model(id).geometry
-    for (const p of props) p.figure.geometry = geometry
+    const asset = actors?.request(id)
+    for (const { figure } of props) {
+      figure.clear()
+      if (asset) figure.add(actors.prop(id))
+    }
   }
   function connect(library) {
     actors = library

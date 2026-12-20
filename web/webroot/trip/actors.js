@@ -1,6 +1,8 @@
 import * as T from './vendor/three.module.min.js'
 import { GLTFLoader, clone } from './vendor/rigs.js'
 
+import { graphic } from './graphics.js'
+
 const files = {
   enemy: 'cast/skeleton',
   enemy_devil: 'cast/demon',
@@ -24,17 +26,32 @@ const supported = new Set([
 const loader = new GLTFLoader()
 const paint = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.67, metalness: 0.04 })
 
-// Only request models used by this board. A slow or missing file leaves its procedural stand-in visible.
-export function createActors(ready) {
+async function load(url) {
+  for (let attempt = 0; ; attempt++) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 15000)
+    try {
+      const response = await fetch(new Request(url, { signal: controller.signal, cache: attempt ? 'reload' : 'default' }))
+      if (!response.ok) throw new Error('HTTP ' + response.status)
+      return await loader.parseAsync(await response.arrayBuffer(), '')
+    } catch (error) {
+      if (attempt >= 2) throw error
+    } finally {
+      clearTimeout(timer)
+    }
+    await new Promise(resolve => setTimeout(resolve, 650 * 3 ** attempt))
+  }
+}
+
+export function createActors(ready, resolve = graphic) {
   const assets = new Map()
   const pending = new Map()
   function request(id) {
     if (!supported.has(id)) return
-    if (!assets.has(id)) {
-      assets.set(id, null)
+    if (!assets.has(id) && !pending.has(id)) {
       const file = files[id] || id
-      const url = new URL('./rigs/' + file + '.glb?v=5', import.meta.url)
-      const task = loader.loadAsync(url.href).then(asset => {
+      const url = resolve('rigs/' + file + '.glb')
+      const task = load(url).then(asset => {
         asset.scene.traverse(node => {
           if (!node.isMesh) return
           const cast = file.startsWith('cast/')
@@ -55,7 +72,7 @@ export function createActors(ready) {
         })
         assets.set(id, asset)
         ready(id)
-      }).catch(error => console.warn('Using procedural model', id, error))
+      }).catch(error => console.warn('Model unavailable', id, error))
         .finally(() => pending.delete(id))
       pending.set(id, task)
     }

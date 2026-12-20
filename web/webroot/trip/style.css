@@ -28,7 +28,7 @@ body:before {
   inset: -30px;
   background:
     linear-gradient(#0e223b88, #102339cc),
-    url(cover.jpg) center/cover;
+    var(--cover) center/cover;
   filter: blur(24px);
 }
 section,
@@ -56,7 +56,7 @@ main {
 #intro {
   background:
     linear-gradient(transparent 70%, #10222c 94%),
-    url(cover.jpg) center top/100% 100%;
+    var(--cover) center top/100% 100%;
 }
 @media (max-aspect-ratio: 1/2) {
   #intro {
@@ -214,6 +214,7 @@ footer .primary {
   background: #78604a;
 }
 #land {
+  filter: brightness(1.04) contrast(1.045);
   position: absolute;
   inset: 0 0 auto;
   height: max(49%, 100cqw);
@@ -979,7 +980,7 @@ article[data-view=story] .buttons button {
   box-shadow: 0 2px 0 #784720, 0 3px 6px #07152c99;
 }
 .prize svg { width: 84%; height: 84%; filter: drop-shadow(0 2px 1px #17092688) }
-.prize.princess { background: url('comic/princess.jpg') 51% 0 / 290% }
+.prize.princess { background: var(--comic-princess) 51% 0 / 290% }
 .tableau {
   position: relative;
   margin: 0 auto;
@@ -1049,10 +1050,10 @@ article[data-view=story] .buttons button {
   width: 100%;
   height: 100%;
   border-radius: 14px;
-  background: url('comic/4.jpg') center 42% / cover;
+  background: var(--comic-4) center 42% / cover;
 }
-.tableau.together:not(.rendered)::before { background-image: url('comic/1.jpg'); background-position: center 26% }
-.tableau.waiting-guard:not(.rendered)::before { background-image: url('comic/2.jpg') }
+.tableau.together:not(.rendered)::before { background-image: var(--comic-1); background-position: center 26% }
+.tableau.waiting-guard:not(.rendered)::before { background-image: var(--comic-2) }
 #targets button:nth-child(-n+2) span { transform: translateY(-5px) }
 
 /* Resource notifications temporarily replace the hint. */
@@ -1194,7 +1195,7 @@ article:is([data-view=end],[data-view=reunion]) #content { min-height: 100% }
   gap: min(2dvh,4cqw);
   padding: 4cqw 6cqw;
   background: linear-gradient(#110f3044, transparent 24%, #111d36ed 53%, #0c172d 80%),
-              url('comic/4.jpg') center top / 100% auto no-repeat, #101b34;
+              var(--comic-4) center top / 100% auto no-repeat, #101b34;
   font-size: 4.2cqw;
 }
 .road h2, .reunion h2 {

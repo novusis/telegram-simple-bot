@@ -17,7 +17,7 @@ const fetchBlob = globalThis.fetch
 globalThis.fetch = async request => String(request.url || request).startsWith('blob:')
   ? fetchBlob(request) : new Response(await readFile(new URL(request.url)))
 
-const actors = createActors(() => {})
+const actors = createActors(() => {}, path => new URL('../web/webroot/trip/' + path, import.meta.url))
 for (const id of ['enemy', 'enemy_ghost_boss', 'enemy_crocodile', 'enemy_devil', 'enemy_wizard', 'fox', 'guard', 'princess']) {
   test(id + ' loops smoothly and restores its idle pose after a strike', async () => {
     await Promise.all(actors.preload([id]))
@@ -86,4 +86,23 @@ test('chests have independent closed lids, hinged behind the coin pile', async (
   assert.ok(before.max.z > .35 && after.max.z < 0)
   assert.ok(after.max.y > before.max.y + .15)
   assert.equal(Math.abs(second.getObjectByName('Lid').rotation.x), 0)
+})
+
+test('a delayed model shares one request and retries a temporary failure', async () => {
+  const original = globalThis.fetch
+  let attempts = 0
+  const loaded = []
+  const library = createActors(id => loaded.push(id), path => new URL('../web/webroot/trip/' + path, import.meta.url))
+  try {
+    globalThis.fetch = request => ++attempts === 1 ? Promise.resolve(new Response(null, { status: 503 })) : original(request)
+    const [first] = library.preload(['coin'])
+    assert.equal(library.request('coin'), undefined)
+    assert.equal(library.preload(['coin'])[0], first)
+    await first
+    assert.equal(attempts, 2)
+    assert.deepEqual(loaded, ['coin'])
+    assert.ok(library.request('coin').scene)
+  } finally {
+    globalThis.fetch = original
+  }
 })

@@ -2,6 +2,12 @@
 import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=17'
 import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=11'
 
+import { graphic } from './graphics.js'
+
+for (const name of ['cover', 'comic/1', 'comic/2', 'comic/4', 'comic/princess']) {
+  document.documentElement.style.setProperty('--' + name.replace('/', '-'), 'url("' + graphic(name + '.jpg') + '")')
+}
+
 const $ = (selector) => document.querySelector(selector)
 const names = {
   coin: 'Монета',
@@ -610,7 +616,7 @@ try { seenStory = localStorage.getItem(storyKey) === '1' } catch {}
 function comicPanel(id, description, speech, speaker, caption) {
   const panel = el('div', '', 'comic-panel panel-' + id)
   const art = el('img')
-  art.src = 'comic/' + id + '.jpg'
+  art.src = graphic('comic/' + id + '.jpg')
   art.alt = description
   panel.append(art)
   if (caption) panel.append(el('span', caption, 'comic-time'))
@@ -794,7 +800,7 @@ function flash(color) {
     350,
   )
 }
-const landscape = zone => zone < 9 ? 'lands.jpg' : 'lands2.jpg'
+const landscape = zone => graphic(zone < 9 ? 'lands.jpg' : 'lands2.jpg')
 const paintings = new Map()
 function loadPainting(zone) {
   const url = landscape(zone)
@@ -828,7 +834,7 @@ async function prepareLocation(zone) {
           state = data
           update(10)
         }),
-        stage ? null : import('./scene.js?v=25')
+        stage ? null : import('./scene.js?v=26')
           .then(m => { stage = m.createStage($('#world'), targets) })
           .catch(() => notify('Режим без 3D')),
       ])
@@ -841,7 +847,7 @@ async function prepareLocation(zone) {
     let done = 0
     await Promise.race([
       Promise.all(tasks.map(task => task.then(() => update(20 + Math.floor(80 * ++done / tasks.length))))),
-      delay(8000), // Slow models can still replace their procedural stand-ins later.
+      delay(850), // The field can open while the remaining models materialize.
     ])
   } finally {
     active = false
