@@ -381,6 +381,11 @@ article[data-view='slot_machine'] h2 {
   font-size: 4.1cqw;
   margin: 2.6cqw auto 0;
 }
+.reward.payout-coin {
+  z-index: 12;
+  width: clamp(21px, 6vw, 29px);
+}
+.win-amount { display: inline-block; color: #fffac4 }
 .winner .readout {
   color: #fff36a;
   text-shadow: 0 0 8px orange;
@@ -728,4 +733,52 @@ article[data-view='bag'] .window-title h2 {
 }
 article[data-view='bag'] #label:empty {
   display: none;
+}
+
+.stars-promo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2cqw;
+  padding: 9px 2.5cqw;
+  background: linear-gradient(115deg, #76254c, #b52e46);
+  border: 2px solid #ffcc64;
+  border-radius: 13px;
+  box-shadow: inset 0 2px #fff4, 0 3px #10172c;
+  color: #fff4db;
+  font-size: clamp(11px, 3cqw, 15px);
+  text-align: left;
+}
+.stars-promo strong, .promo-clock {
+  display: block;
+  color: #ffdf77;
+  font-size: 1.22em;
+  text-shadow: 0 2px #53152b;
+}
+.promo-time {
+  flex: none;
+  padding: 5px 2cqw;
+  border-radius: 8px;
+  text-align: center;
+  background: #481635a6;
+}
+.promo-clock {
+  font: bold clamp(15px, 4.3cqw, 22px) monospace;
+}
+.offer:has(.promo-badge) {
+  position: relative;
+}
+.promo-badge {
+  position: absolute;
+  top: -7px;
+  right: -5px;
+  transform: rotate(6deg);
+  background: linear-gradient(#fb5155, #bf153c);
+  border: 1.5px solid #ffd669;
+  border-radius: 6px;
+  padding: 2px 6px;
+  color: white;
+  font: 900 clamp(11px, 3cqw, 15px)/1 system-ui;
+  text-shadow: 0 1px #72122a;
+  box-shadow: 0 2px 3px #10172c88;
 }

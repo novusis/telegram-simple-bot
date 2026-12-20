@@ -141,6 +141,7 @@ header,
 }
 .start,
 footer,
+#chapter button,
 header {
   position: absolute;
   bottom: var(--bottom);
@@ -149,7 +150,7 @@ header {
 }
 .start {
   bottom: calc(5% + var(--bottom));
-  animation: pop 0.44s;
+  animation: arrive .92s ease-out both;
 }
 .start button,
 footer button {
@@ -173,6 +174,7 @@ footer button {
   letter-spacing: 0.02em;
 }
 .start .primary,
+#chapter .primary,
 footer .primary {
   flex: 1;
   height: clamp(56px, 16cqw, 78px);
@@ -193,7 +195,7 @@ footer .primary {
   background: #fff3a0;
   border-radius: 50%;
   box-shadow: 0 0 8px 3px #ffb225;
-  animation: rise 3s infinite both;
+  animation: rise 5.2s infinite both;
 }
 @keyframes rise {
   0% {
@@ -215,7 +217,13 @@ footer .primary {
   position: absolute;
   inset: 0 0 auto;
   height: max(49%, 100cqw);
-  background-size: 304% 304%;
+}
+#land,
+.thumbnail,
+.camp .painting {
+  /* Keep the 1%, 50%, 99% crops inside each tile of the 3×3 atlas. */
+  --atlas-size: 312%;
+  background-size: var(--atlas-size) var(--atlas-size);
 }
 #world {
   pointer-events: none;
@@ -490,6 +498,7 @@ h2 {
     top: 79%;
   }
   footer .primary,
+  #chapter .primary,
   .start .primary {
     height: 46px;
     font-size: 16px;
@@ -559,7 +568,6 @@ h2 {
 }
 .thumbnail,
 .camp {
-  background-size: 304% 304%;
   border-radius: 10px;
   box-shadow: 0 2px 3px #0c1528;
 }
@@ -589,8 +597,6 @@ h2 {
   aspect-ratio: 1;
   top: 50%;
   transform: translateY(-50%);
-  /* Keep the crop inside the bottom-right tile of the 3×3 panorama. */
-  background-size: 312% 312%;
 }
 .camp strong {
   position: relative;
@@ -652,7 +658,7 @@ h2 {
 }
 .flat #land {
   height: 100%;
-  background-size: auto 304%;
+  background-size: auto var(--atlas-size);
 }
 #alt[data-act='run'] {
   width: 31cqw;
@@ -698,21 +704,22 @@ h2 {
   opacity: 0;
   pointer-events: none;
 }
-#game :is(footer, #place, #targets, #tip) {
-  transition: opacity 0.14s;
+@media (prefers-reduced-motion: no-preference) {
+  #game :is(footer, #place, #targets, #tip) { transition: opacity .36s }
+  #game.travelling :is(footer, #place, #targets, #tip) { transition-duration: .18s }
 }
 #land {
   transform-origin: center top;
 }
 #chapter:not(.opening) .caption {
-  animation: passage var(--duration) linear;
+  opacity: 0;
+  animation: passage var(--duration) linear both;
 }
 @keyframes passage {
-  0%,
-  100% {
+  0%, 20%, 100% {
     opacity: 0;
   }
-  11%,
+  36%,
   78% {
     opacity: 1;
   }
@@ -748,7 +755,7 @@ h2 {
   top: auto;
   bottom: 17%;
   padding: 0 6%;
-  animation: arrive 0.48s both;
+
 }
 #chapter h2 {
   font-size: 8.7cqw;
@@ -784,57 +791,14 @@ h2 {
   max-width: 90%;
   text-wrap: balance;
 }
-#chapter button {
-  position: absolute;
-  z-index: 1;
-  bottom: var(--bottom);
-  right: 5%;
-  min-width: 34%;
-  height: clamp(46px, 6.5dvh, 56px);
-  font-size: clamp(15px, 4.5cqw, 21px);
-}
-.compass {
-  position: relative;
-  margin: 0 auto 2.7cqw;
-  width: 15cqw;
-  aspect-ratio: 1;
-  border: 1cqw solid #ffd856;
-  border-radius: 50%;
-  background:
-    repeating-conic-gradient(#ffc753 0deg 2deg, transparent 2deg 30deg), radial-gradient(#198a8d, #13284b);
-  box-shadow:
-    0 0 0 2px #78331c,
-    0 4px #391d1c,
-    0 0 25px #ffa527bf,
-    inset 0 0 0 2px #844123;
-}
-.compass i {
-  position: absolute;
-  inset: -11% 28%;
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
-  background: conic-gradient(#fd532b 0 25%, #ffe798 25% 50%, #fff6d0 50% 75%, #ff9662 75%);
-  transform: rotate(26deg);
-  animation: needle 1.4s both;
-}
-@keyframes needle {
-  0% {
-    transform: rotate(-190deg);
-  }
-  60% {
-    transform: rotate(48deg);
-  }
-  82% {
-    transform: rotate(16deg);
-  }
-}
+#chapter button { z-index: 1 }
 @keyframes arrive {
   from {
-    opacity: 0.85;
-    transform: translateY(28px);
+    opacity: 0;
+    transform: translateY(16px);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .compass i,
   #chapter.opening .caption {
     animation: none;
   }
@@ -858,15 +822,15 @@ h2 {
   flex-shrink: 0;
 }
 #game.travelling.flat #land {
-  animation: hike 2.8s ease-out both;
+  animation: hike 3.65s ease-out both;
   transform-origin: 50% 45%;
 }
 @keyframes hike {
   from {
     transform: scale(1);
   }
-  to {
-    transform: scale(1.12);
+  55% {
+    transform: scale(1.08);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -874,13 +838,6 @@ h2 {
     animation: none;
   }
 }
-#tip.armed {
-  width: 40%;
-  left: 30%;
-  text-wrap: balance;
-  font-size: clamp(11px, 3.25cqw, 16px);
-}
-
 .previous-land {
   position: absolute;
   inset: 0;
@@ -931,3 +888,363 @@ h2 {
 }
 #progress::-webkit-progress-bar { background: #0c1b31; }
 #progress::-webkit-progress-value { background: linear-gradient(#fff194, #ffa619); }
+
+/* Each page fills the game viewport. Keep art and dialogue independent. */
+#modal:has(article:is([data-view=story],[data-view=end],[data-view=reunion])) {
+  z-index: 9;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  background: #11101d;
+}
+article:is([data-view=story],[data-view=end],[data-view=reunion]) {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  animation: none;
+}
+article:is([data-view=story],[data-view=end],[data-view=reunion]) .window-title { display: none }
+article[data-view=story] #content {
+  height: 100%;
+  grid-template-rows: repeat(2, minmax(0, 1fr)) auto;
+  gap: 5px;
+  padding: 5px 5px 0;
+}
+.comic-panel {
+  position: relative;
+  overflow: hidden;
+  background: #334665;
+}
+.comic-panel img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.comic-time, .speech {
+  position: absolute;
+  top: 4%;
+  left: 3%;
+  padding: 2.3cqw 3.3cqw;
+  background: #fff9e9;
+  color: #211629;
+  border: 2px solid #211629;
+  box-shadow: 2px 3px #211629;
+  white-space: pre-line;
+  font-size: min(3.85cqw, 2.05dvh, 20px);
+  line-height: 1.22;
+}
+.speech {
+  border-radius: 5cqw;
+  max-width: 73%;
+  text-wrap: balance;
+}
+.speech.guard { right: 3%; left: auto }
+.speech::after {
+  content: '';
+  position: absolute;
+  top: calc(100% - 2px);
+  left: 28%;
+  width: 4cqw;
+  height: 3.5cqw;
+  background: #fff9e9;
+  border: solid #211629;
+  border-width: 0 0 3px 2px;
+  transform: skew(-24deg) rotate(-19deg);
+  clip-path: polygon(0 0,100% 0,0 100%);
+}
+.guard::after { left: 68%; transform: scaleX(-1) skew(-24deg) rotate(-19deg) }
+.comic-time { background: #ffd562; font-size: 3.1cqw; transform: rotate(-3deg) }
+article[data-view=story] .buttons {
+  padding: 1cqw 2cqw 3cqw;
+  color: #ffe29a;
+  font-size: 3.6cqw;
+}
+article[data-view=story] .buttons button {
+  height: min(6.4dvh, 50px);
+  font-size: min(3.6cqw, 16px);
+}
+
+/* Story rewards at the end of a trip. */
+.prize {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 2.55em;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 2px solid #ffdb78;
+  background: radial-gradient(circle at 44% 30%, #4e72ad, #20284e);
+  box-shadow: 0 2px 0 #784720, 0 3px 6px #07152c99;
+}
+.prize svg { width: 84%; height: 84%; filter: drop-shadow(0 2px 1px #17092688) }
+.prize.princess { background: url('comic/princess.jpg') 51% 0 / 290% }
+.tableau {
+  position: relative;
+  margin: 0 auto;
+  width: 100%;
+  height: min(42cqw, 24dvh);
+  pointer-events: none;
+  background: radial-gradient(closest-side at 50% 89%, #07112699, transparent 82%);
+}
+.tableau canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 2px #06132999);
+}
+#chapter .tableau { height: min(54cqw, 31dvh); margin-bottom: 1.5dvh }
+.camp .tableau { height: 98% }
+.camp .prize { position: absolute; top: 8px; right: 10px; width: 13%; height: auto }
+.camp.celebrate { border: 2px solid #ffe375; box-shadow: 0 0 16px #ffcf4c66 }
+.camp.celebrate::before {
+  content: '';
+  position: absolute;
+  inset: -100%;
+  background: repeating-conic-gradient(#ffea7f44 0deg 8deg, transparent 8deg 18deg);
+  z-index: 1;
+}
+.celebrate > :is(.tableau,.prize) { z-index: 2 }
+@media (prefers-reduced-motion: no-preference) {
+  .comic-panel { animation: reveal-panel .65s both }
+  .comic-panel + .comic-panel { animation-delay: .56s }
+  .comic-panel .speech { animation: balloon .55s .38s both }
+  .comic-panel + .comic-panel .speech { animation-delay: .98s }
+  .comic-panel img { animation: closer 13s ease-out both }
+  .tableau canvas, .celebrate .prize { animation: balloon .72s both }
+  .celebrate::before { animation: beams 24s linear infinite }
+}
+@keyframes reveal-panel { from { opacity: 0; transform: translateY(12px) scale(.97) } }
+@keyframes balloon { from { opacity: 0; scale: .75 } 70% { scale: 1.045 } }
+@keyframes closer { to { transform: scale(1.055) } }
+@keyframes beams { to { transform: rotate(1turn) } }
+@media (max-height: 640px) {
+  #chapter .tableau { height: 23dvh }
+  #chapter.opening .caption { bottom: 16% }
+  #chapter h2 { font-size: 7cqw }
+  #chapter p { font-size: 3.6cqw }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .release::after {
+    content: '';
+    position: absolute;
+    inset: -3% 0 0 50%;
+    background:
+      linear-gradient(transparent 72%, #192038 72% 74%, #707399 74% 77%, #303955 77% 80%, transparent 80%),
+      repeating-linear-gradient(90deg, #11192b 0 1%, #838dad 1% 2%, #424f73 2% 4%, #10182b 4% 5%, transparent 5% 18%);
+    box-shadow: inset 0 -8px #303955;
+    filter: drop-shadow(3px 1px 3px #10132877);
+    z-index: 3;
+    animation: unlock 1.1s .48s cubic-bezier(.68,-.05,.22,1) both;
+  }
+  .celebrate .prize { z-index: 4; animation-delay: 1.2s }
+  .celebrate .tableau { animation: homecoming 1.6s both }
+}
+@keyframes homecoming { from { filter: brightness(.7) } to { filter: brightness(1.14) } }
+@keyframes unlock { to { transform: translateY(-110%) } }
+.tableau:not(.rendered)::before {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 14px;
+  background: url('comic/4.jpg') center 42% / cover;
+}
+.tableau.together:not(.rendered)::before { background-image: url('comic/1.jpg'); background-position: center 26% }
+.tableau.waiting-guard:not(.rendered)::before { background-image: url('comic/2.jpg') }
+#targets button:nth-child(-n+2) span { transform: translateY(-5px) }
+
+/* Resource notifications temporarily replace the hint. */
+main:has(#game:not([hidden])):has(#modal[hidden]) #toast {
+  top: 81.2%;
+  font-size: min(3.35cqw, 15px);
+  padding: 6px 12px;
+  line-height: 1.1;
+}
+main:has(#toast:not([hidden])) #tip { visibility: hidden }
+
+/* Chapter titles stay on screen until the player chooses to leave. */
+#chapter.opening .tableau::after {
+  content: '';
+  position: absolute;
+  inset: -14% 0 -5%;
+  z-index: -1;
+  background: radial-gradient(ellipse, #fff3a790, #ffcd533d 37%, transparent 69%);
+}
+#chapter.opening .caption { isolation: isolate }
+#chapter.opening h2 {
+  position: relative;
+  color: #fff0b6;
+  text-wrap: balance;
+}
+#chapter.opening small { color: #ffe198 }
+#chapter.opening small::before, #chapter.opening small::after {
+  height: 6px;
+  background: linear-gradient(90deg, #ffcc5600, #ffe79f);
+  clip-path: polygon(0 42%, 88% 36%, 94% 0, 100% 50%, 94% 100%, 88% 64%, 0 58%);
+}
+#chapter.opening small::after { transform: scaleX(-1) }
+@media (prefers-reduced-motion: no-preference) {
+  #chapter.opening { animation: chapter-light .95s ease-out both }
+  #chapter.opening .tableau { animation: arrive 1.1s ease-out both }
+  #chapter.opening .tableau canvas { animation: chapter-light .85s ease-out both }
+  #chapter.opening small { animation: arrive .74s .16s ease-out both }
+  #chapter.opening h2 { animation: chapter-title 1.05s .28s cubic-bezier(.22,.68,.24,1) both }
+  #chapter.opening h2::after {
+    content: attr(data-title);
+    position: absolute;
+    inset: 0;
+    color: transparent;
+    text-shadow: none;
+    background: linear-gradient(108deg, transparent 40%, #fff 50%, transparent 60%) 100% 0 / 300% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    animation: gild 1.65s .85s both;
+  }
+  #chapter.opening p { animation: arrive .8s .53s ease-out both }
+  #chapter.opening button { animation: chapter-light .68s .82s both }
+  #chapter.opening.departing .caption { transition: transform .85s ease-in-out; transform: translateY(18px) }
+}
+@keyframes chapter-title {
+  from { opacity: 0; transform: translateY(9px) scale(.88) }
+  75% { opacity: 1; transform: scale(1.025) }
+  to { transform: scale(1) }
+}
+@keyframes chapter-light { from { opacity: 0 } to { opacity: 1 } }
+@keyframes gild { from { background-position: 100% 0 } to { background-position: 0 0 } }
+@media (prefers-reduced-motion: reduce) {
+  .start, .sparkles i { animation: none }
+  .sparkles i { opacity: .35 }
+}
+.reward {
+  z-index: 6;
+  width: clamp(28px, 8vw, 36px);
+  aspect-ratio: 1;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 2px 1px #35182699) drop-shadow(0 0 6px #ffe88eaa);
+}
+.reward svg { display: block; width: 100%; height: 100%; filter: none }
+.gold-drop {
+  border-radius: 50%;
+  background: linear-gradient(#ffec73, #ff8e13);
+  box-shadow: 0 2px #ac490d, 0 0 9px #ffc53985;
+  filter: none;
+}
+.gold-drop::after {
+  content: '';
+  position: absolute;
+  inset: 7%;
+  border-radius: 50%;
+  background: linear-gradient(140deg, #fffdaa 10%, transparent 52%, #fb84064d);
+}
+.treasure-flare {
+  position: fixed;
+  pointer-events: none;
+  translate: -50% -50%;
+  width: min(34vw, 150px);
+  aspect-ratio: 1;
+  z-index: 5;
+  background: radial-gradient(closest-side, #ffffdd, #ffe15680 42%, transparent),
+    repeating-conic-gradient(from 7deg, #fff696ab 0deg 5deg, transparent 6deg 24deg);
+  mask-image: radial-gradient(closest-side, black 15%, transparent);
+}
+
+/* Compact weapon controls above the action row. */
+#combat-gear, #weapon-info {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+#combat-gear {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 1dvh);
+  filter: drop-shadow(0 2px 2px #0b1029bd);
+}
+#weapon-art { display: flex }
+#weapon-art svg { width: clamp(28px, 9cqw, 42px); height: clamp(28px, 9cqw, 42px) }
+#weapon-uses {
+  font-size: clamp(18px, 5.6cqw, 26px);
+  color: #ffe577;
+  -webkit-text-stroke: 3px #131932;
+  paint-order: stroke fill;
+  font-variant-numeric: tabular-nums;
+}
+#game #switch-weapon,
+#game #switch-weapon:enabled:is(:active, .pressed) {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  min-width: 44px;
+  height: 44px;
+}
+#switch-weapon svg { width: 26px; height: 26px; stroke-width: 2.8; filter: drop-shadow(0 1px 1px #101732) }
+#switch-weapon:active svg { transform: rotate(35deg) }
+main:has(#combat-gear:not([hidden])):has(#modal[hidden]) #toast { top: 24%; pointer-events: none }
+
+/* Homeward journey and the story that follows settlement. */
+article:is([data-view=end],[data-view=reunion]) #content { min-height: 100% }
+.road, .reunion {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: min(2dvh,4cqw);
+  padding: 4cqw 6cqw;
+  background: linear-gradient(#110f3044, transparent 24%, #111d36ed 53%, #0c172d 80%),
+              url('comic/4.jpg') center top / 100% auto no-repeat, #101b34;
+  font-size: 4.2cqw;
+}
+.road h2, .reunion h2 {
+  font-size: 9cqw;
+  line-height: 1.1;
+  margin: 0;
+  text-shadow: 0 1cqw #491d30, 0 0 3cqw #341e30;
+  -webkit-text-stroke: .9cqw #3c2135;
+  paint-order: stroke fill;
+}
+.road h2 { margin: 3dvh auto auto; min-height: 19dvh }
+.trip-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: 100%;
+  background: #11213be6;
+  border: 1px solid #ffefbd61;
+  padding: 3cqw 0;
+  border-radius: 5cqw;
+  margin-bottom: 1dvh;
+  color: #b2dafa;
+}
+.trip-stats div + div { border-left: 1px solid #c0e6ff40 }
+.trip-stats b { display: block; font: 7cqw Trip; color: white }
+.road small, .reunion small { text-transform: uppercase; letter-spacing: .4cqw; color: #fff3c9 }
+.trip-loot { display: flex; align-items: center; gap: 2cqw; position: relative; color: #ffdc61; text-shadow: 0 .9cqw #793815 }
+.trip-loot b { font: 10cqw Trip }
+.trip-loot > svg { width: 10cqw; height: 10cqw }
+.trip-coin { position: absolute; left: 50%; pointer-events: none; z-index: 2 }
+.trip-coin svg { width: 6cqw; height: 6cqw }
+.trip-account {
+  width: 100%;
+  background: linear-gradient(#344d72,#203653);
+  border: 1px solid #91c8ff66;
+  border-radius: 5cqw;
+  padding: 4cqw;
+  text-align: left;
+}
+.trip-account .prize { float: left; width: 13cqw; height: 13cqw; margin-right: 3cqw }
+.trip-account strong, .reunion strong { color: #ffda77; font: 5.6cqw Trip }
+.trip-account b { display: block; font: 600 4cqw/1.6 system-ui }
+.trip-rail { clear: both; height: 2.6cqw; margin-top: 3cqw; background: #101b34; border-radius: 2cqw }
+.trip-rail i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(#fff494,#ff9612) }
+.trip-actions { display: grid; gap: 1.4dvh; width: 100%; min-height: min(22dvh, 33cqw); align-content: center }
+.reunion { background: radial-gradient(ellipse at 50% 30%,#875466,#302442 50%,#0c172d); gap: 2.4dvh }
+.reunion .camp { aspect-ratio: 1.42; border-radius: 6cqw }
+.reunion .camp .prize { width: 18% }
+.reunion blockquote { margin: 0 1cqw 1dvh; font: 5.6cqw/1.25 Trip; color: #fff4ce }
+#content .reunion p { padding: 0; font-size: 4cqw }
+@media (prefers-reduced-motion: no-preference) {
+  .road, .reunion { animation: reveal-panel .6s both }
+  .reunion blockquote { animation: balloon .6s 1s both }
+}

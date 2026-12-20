@@ -2,13 +2,23 @@ import * as T from './vendor/three.module.min.js'
 import { GLTFLoader, clone } from './vendor/rigs.js'
 
 const files = {
-  enemy: 'captain',
+  enemy: 'cast/skeleton',
+  enemy_devil: 'cast/demon',
+  enemy_ghost_boss: 'cast/ghost',
+  enemy_crocodile: 'cast/crocodile',
+  enemy_wizard: 'cast/wizard',
+  fox: 'cast/fox',
+  guard: 'cast/guard',
+  princess: 'cast/princess',
+  chest: 'chest',
+  shop: 'buildings/shop',
+  items_shop: 'buildings/items_shop',
+  slot_machine: 'buildings/slot_machine',
   item_shot_sword: 'cutlass',
 }
 const supported = new Set([
-  'glove', 'enemy', 'enemy_crocodile', 'enemy_devil', 'enemy_ghost_boss',
-  'item_shot_sword', 'item_bow', 'item_woodcutters_ax', 'item_smarty_hat',
-  'coin', 'armor', 'live', 'energy', 'shop', 'items_shop', 'slot_machine',
+  ...Object.keys(files), 'glove', 'item_bow', 'item_woodcutters_ax', 'item_smarty_hat',
+  'coin', 'armor', 'live', 'energy',
   'lamp', 'obelisk', 'crystal', 'fungus',
 ])
 const loader = new GLTFLoader()
@@ -23,10 +33,25 @@ export function createActors(ready) {
     if (!assets.has(id)) {
       assets.set(id, null)
       const file = files[id] || id
-      const url = new URL('./rigs/' + file + '.glb?v=2', import.meta.url)
+      const url = new URL('./rigs/' + file + '.glb?v=5', import.meta.url)
       const task = loader.loadAsync(url.href).then(asset => {
         asset.scene.traverse(node => {
-          if (node.isMesh) node.material = paint
+          if (!node.isMesh) return
+          const cast = file.startsWith('cast/')
+          if (cast) node.frustumCulled = false
+          const mat = node.material
+          if (!mat.map) {
+            if (!cast && node.geometry.hasAttribute('color')) node.material = paint
+            return
+          }
+          // Keep Unity's painted atlases legible under the blue nighttime light.
+          mat.emissiveMap = mat.map
+          if (cast) mat.emissive.setRGB(.41, .38, .41)
+          else {
+            mat.emissive.setRGB(.22, .22, .24)
+            mat.color.setScalar(.92)
+          }
+          mat.map.anisotropy = cast ? 2 : 4
         })
         assets.set(id, asset)
         ready(id)
@@ -50,20 +75,27 @@ export function createActors(ready) {
       for (const id of ids) request(id)
       return [...new Set(ids)].map(id => pending.get(id)).filter(Boolean)
     },
-    enemy(id) {
-      const { root, mixer } = animated(id)
-      const pivot = root.getObjectByName('Root')
-      const arm = root.getObjectByName('Blade') || root.getObjectByName('Right')
-      const rest = arm.quaternion.clone()
+    character(id) {
+      const asset = request(id)
+      const root = clone(asset.scene)
+      const mixer = new T.AnimationMixer(root)
+      const actions = new Map(asset.animations.map(clip => [clip.name, mixer.clipAction(clip)]))
+      let active
       return {
         root,
-        pose(t, hit, windup, lunge) {
-          arm.quaternion.copy(rest)
-          mixer.setTime(t)
-          arm.rotateX(-1.1 * windup + 0.72 * lunge)
-          arm.rotateZ(0.55 * windup - 0.48 * lunge)
-          pivot.rotation.x = -0.48 * hit - 0.24 * windup + 0.38 * lunge
-          pivot.rotation.z = 0.22 * hit
+        pose(time, name = 'Idle', progress = 0) {
+          const action = actions.get(name)
+          if (active !== action) {
+            active?.stop()
+            active = action
+            active.paused = true
+            active.setLoop(T.LoopOnce, 1)
+            active.clampWhenFinished = true
+            active.play()
+          }
+          const length = action.getClip().duration
+          action.time = name === 'Idle' ? (time + .5) % length : T.MathUtils.clamp(progress, 0, 1) * length
+          mixer.update(0)
         },
       }
     },

@@ -1,6 +1,6 @@
 import * as T from './vendor/three.module.min.js'
-import { roadside, journey, glow } from './journey.js?v=15'
-import { model } from './models.js?v=15'
+import { roadside, journey, glow } from './journey.js?v=16'
+import { model } from './models.js?v=16'
 
 export function createStage(canvas, targets) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true })
@@ -27,9 +27,10 @@ export function createStage(canvas, targets) {
   }
   const path = roadside(scene, ground)
   const land = document.querySelector('#land')
-  let trip = null
+  let trip = null, roadOffset = 0
   const floorY = -0.27
-  const rowZ = (i) => (i < 2 ? -2.05 : 0.94)
+  const enemyScale = 1.16
+  const rowZ = (i) => (i < 2 ? -2.32 : slots[i].enemy ? 1.23 : 0.99)
   const shadowPlane = new T.PlaneGeometry(2, 1.5)
   const shadowMaterial = new T.MeshBasicMaterial({
     map: glow,
@@ -46,8 +47,9 @@ export function createStage(canvas, targets) {
     scene.add(group)
     return { group, shade, button, i }
   })
-  let actors, equipped, bow
-  const drawTime = 320, flightTime = 255, counterTime = 390
+  let actors, equipped, bow, portraitRenderer
+  const drawTime = 320, flightTime = 255, counterTime = 525, dodgeTime = 285, deathTime = 600
+  let deathStart = -Infinity
   let released = -Infinity, counterStart = -Infinity, missed = false
   const forward = new T.Vector3(1, 0, 0)
   const aim = new T.Vector3()
@@ -103,10 +105,10 @@ export function createStage(canvas, targets) {
     actionIndex = -1,
     attack = false
   let width, height
-  function resize() {
+  function resize(force = false) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight
-    if (!w || !h || (width === w && height === h)) return
+    if (!w || !h || (!force && width === w && height === h)) return
     width = w
     height = h
     renderer.setPixelRatio(Math.min(2, devicePixelRatio, Math.sqrt(1150000 / (w * h))))
@@ -120,7 +122,9 @@ export function createStage(canvas, targets) {
     const scale = Math.min(1, camera.aspect / 0.552)
     for (const { group, i, button } of slots) {
       const far = i < 2
-      group.position.set((i % 2 ? 1 : -1) * (far ? 1.33 : 1.01) * scale, floorY, rowZ(i))
+      // Leave room for the lanterns beside the far buildings.
+      const lane = far ? (slots[i].building ? 1.15 : 1.33) : (slots[i].enemy ? .965 : 1.01)
+      group.position.set((i % 2 ? 1 : -1) * lane * scale, floorY, rowZ(i))
       group.scale.setScalar((far ? 1.19 : 0.935) * scale)
       const p = group.position.clone().project(camera)
       button.style.left = (p.x + 1) * 50 + '%'
@@ -128,7 +132,7 @@ export function createStage(canvas, targets) {
       button.style.height = scale * 18 + '%'
     }
   }
-  new ResizeObserver(resize).observe(canvas)
+  new ResizeObserver(() => resize()).observe(canvas)
   // Share one sweep across the loot meshes without changing held gear or scenery.
   const sweep = { value: 0 }
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -186,14 +190,15 @@ export function createStage(canvas, targets) {
       slot.prop = model(id)
     } else if (id.startsWith('enemy')) {
       slot.cast ??= new Map()
-      if (!slot.cast.has(id)) slot.cast.set(id, actors.enemy(id))
+      if (!slot.cast.has(id)) slot.cast.set(id, actors.character(id))
       slot.actor = slot.cast.get(id)
       slot.prop = slot.actor.root
     } else {
       if (id === 'item_bow') slot.bowDrop ??= actors.prop(id)
       slot.prop = id === 'item_bow' ? slot.bowDrop : actors.prop(id)
     }
-    if (slot.loot) slot.prop.traverse(mesh => polish(mesh, !id.startsWith('item_')))
+    if (id === 'chest') slot.lid = slot.prop.getObjectByName('Lid')
+    else if (slot.loot) slot.prop.traverse(mesh => polish(mesh, !id.startsWith('item_')))
     slot.prop.visible = id !== 'empty'
     group.add(slot.prop)
   }
@@ -232,7 +237,7 @@ export function createStage(canvas, targets) {
     if (id === 'item_shot_sword') weapon.rotation.x = loaded ? -0.32 : -0.55
     hand.add(weapon)
   }
-  const actorsReady = import('./actors.js?v=5')
+  const actorsReady = import('./actors.js?v=10')
     .then(({ createActors }) => {
       actors = createActors(id => {
         if (id === 'glove') {
@@ -255,21 +260,30 @@ export function createStage(canvas, targets) {
     .catch(error => console.warn('Using procedural models', error))
   function sync(state, prev) {
     attack = false
-    counterStart = -Infinity
+    deathStart = counterStart = -Infinity
     visible = true
-    resize()
+    let layoutChanged = false
     const next = !prev || prev.step !== state.step
     setTheme(state.zone)
     for (const slot of slots) {
       const id = state.slots[slot.i]
       if (!next && slot.id === id) continue
+      slot.taken = null
+      slot.opened = 0
+      slot.lid = null
       slot.id = id
+      const enemy = id.startsWith('enemy')
+      if (slot.enemy !== enemy) layoutChanged = true
+      slot.enemy = enemy
       slot.loot = id.startsWith('item_') || ['live', 'coin', 'armor', 'energy', 'chest'].includes(id)
-      slot.building = ['shop', 'items_shop', 'slot_machine'].includes(id)
-      if (slot.building) slot.yaw = (Math.random() - 0.5) * 0.38
+      const building = ['shop', 'items_shop', 'slot_machine'].includes(id)
+      if (slot.building !== building) layoutChanged = true
+      slot.building = building
+      if (building) slot.yaw = (slot.i % 2 ? -1 : 1) * (id === 'slot_machine' ? .04 : .16)
       slot.birth = performance.now()
       display(slot)
     }
+    resize(layoutChanged)
     enemyIndex = state.slots.findIndex((k) => state.enemies[k])
     equip(state.bag.find((i) => i.active)?.id)
     if (!tick) tick = requestAnimationFrame(frame)
@@ -292,16 +306,22 @@ export function createStage(canvas, targets) {
     rim.color.set(tint)
     light.color.set([5, 6, 8, 11, 12, 15].includes(zone) ? 0x9bcfff : 0xfffaff)
   }
+  // Ease the remaining walking speed down to zero even on an early skip.
+  function travelPose(now) {
+    const exit = trip.exit ? T.MathUtils.clamp((now - trip.exit) / trip.duration, 0, 1) : 0
+    const clock = trip.exit ? trip.exit + trip.duration * (exit - exit * exit / 2) : now
+    return journey(Math.max(0, clock - trip.start) / 1000, trip.chapter, trip.step, exit)
+  }
   function frame(now) {
     tick = 0
     if (!visible || document.hidden) return
     const t = now * 0.001
-    const move = trip ? journey(Math.max(0, (now - trip.start) / 1000), trip.chapter, trip.step) : null
+    const move = trip ? travelPose(now) : null
     const lift = move?.lift || 0,
       bob = move?.bob || 0,
       sway = move?.sway || 0
     const stride = move?.offset || 0
-    path.update(t, stride, camera.aspect)
+    path.update(t, roadOffset + stride, camera.aspect)
     const elapsed = now - slash
     const shooting = bow && attack
     const flight = now - released
@@ -309,7 +329,7 @@ export function createStage(canvas, targets) {
     const hold = draw * (1 - T.MathUtils.smoothstep(flight, 0, flightTime))
     const counter = (now - counterStart) / counterTime
     const windup = Math.sin(Math.PI * T.MathUtils.clamp(counter / 0.58, 0, 1))
-    const lunge = T.MathUtils.smoothstep(counter, 0.44, 0.94) * (1 - T.MathUtils.smoothstep(counter, 1, 1.35))
+    const lunge = T.MathUtils.smoothstep(counter, 0.24, 0.55) * (1 - T.MathUtils.smoothstep(counter, .64, 1))
     const hit = !shooting && elapsed > 0 && elapsed < 330 ? Math.sin((Math.PI * elapsed) / 330) : 0
     const impact = attack ? hit : 0
     camera.position.set(
@@ -340,12 +360,12 @@ export function createStage(canvas, targets) {
     sweep.value = reduced.matches ? -10 : (t % 3.2) * 2.9 - 1.3
     for (const { group, prop, id, i, birth, shade, loot, building, yaw } of slots) {
       group.position.z = rowZ(i) + (move?.approach || 0)
-      group.position.y = floorY - (move ? 1.86 * (1 - move.fade) : 0)
+      group.position.y = floorY - (move && !trip.chapter ? 1.86 * (1 - move.fade) : 0)
       group.visible = !move || move.fade > 0
       if (!prop.visible) continue
       const weaponDrop = id.startsWith('item_') && id !== 'item_smarty_hat'
       const a = t * 2.7 + (loot ? 0 : i * 2)
-      const pop = T.MathUtils.clamp((now - birth) / 370, 0, 1)
+      const pop = T.MathUtils.clamp((now - birth) / 450, 0, 1)
       const intro = 1 - (1 - pop) ** 3 * Math.cos(pop * 5)
       const selected = i === actionIndex
       const reaction = shooting
@@ -354,7 +374,10 @@ export function createStage(canvas, targets) {
       const focus = selected ? reaction : 0
       const strike = selected ? lunge : 0
       const pull = selected ? windup : 0
-      const size = (loot ? 0.89 : 1) * intro * (1 - focus * 0.31)
+      const taken = slots[i].taken
+      const entrance = taken ? 1 - (id === 'chest' ? T.MathUtils.smoothstep(now - taken, 320, 810) : T.MathUtils.smoothstep(now - taken, 30, 185))
+        : trip?.chapter ? move.fade : 1
+      const size = entrance * (slots[i].enemy ? enemyScale : loot ? 0.89 : 1) * intro * (1 - focus * 0.31)
       prop.position.x = -group.position.x * strike * 0.65
       prop.position.z = focus * (loot ? 0.52 : -0.31) + strike * 1.65 - pull * 0.32
       prop.scale.setScalar(Math.max(0.001, size))
@@ -362,12 +385,27 @@ export function createStage(canvas, targets) {
       prop.position.y += strike * 1.02 - pull * 0.1
       prop.rotation.y =
         (building ? yaw : (id === 'coin' ? 0.75 : 0.24) * Math.sin(a * 0.65)) - Math.sign(group.position.x) * 0.139
-      prop.rotation.x = (id === 'slot_machine' ? -0.49 : loot ? -0.43 : -0.18) - focus * 0.41
+      prop.rotation.x = (building ? -0.12 : loot ? -0.43 : -0.18) - focus * 0.41
       prop.rotation.z = building ? 0 : (weaponDrop ? -0.56 : 0) + 0.052 * Math.sin(a)
+      if (id === 'chest') {
+        const { lid, opened } = slots[i]
+        const pop = Math.sin(Math.min(opened * 1.35, 1) * Math.PI)
+        prop.position.y = .61 + pop * .075
+        prop.rotation.set(-.16, -Math.sign(group.position.x) * .23, 0)
+        if (lid) lid.rotation.x = -opened * 1.78
+      }
       if (slots[i].actor) {
-        slots[i].actor.pose(t + i * 0.53, focus, pull, strike)
-        prop.scale.setScalar(Math.max(0.001, size * (id === 'enemy_devil' ? 0.78 : 0.81)))
-        prop.rotation.x = -0.29
+        const actor = slots[i].actor
+        if (selected && Number.isFinite(deathStart)) actor.pose(t, 'Death', (now - deathStart) / deathTime)
+        else if (selected && Number.isFinite(counterStart) && counter < 0)
+          actor.pose(t, 'Dodge', 1 + (now - counterStart) / dodgeTime)
+        else if (selected && counter <= 1) actor.pose(t, 'Attack', counter)
+        else actor.pose(reduced.matches ? 0 : t * .84 + i * .53)
+        prop.position.y = .045 + strike * .52
+        prop.position.z = -.15 * focus + strike * .9 - pull * .16
+        prop.rotation.z = 0
+        prop.scale.setScalar(Math.max(0.001, size * (i < 2 ? .81 : id === 'enemy_devil' ? .72 : .755)))
+        prop.rotation.x = -0.23
       }
       if (id === 'item_bow') {
         prop.position.y += 0.09
@@ -487,6 +525,40 @@ export function createStage(canvas, targets) {
     if (visible && !tick && !document.hidden) tick = requestAnimationFrame(frame)
   })
   return {
+    async portrait(host, ids) {
+      await actorsReady
+      if (!actors) return
+      await Promise.all(actors.preload(ids))
+      if (!host.isConnected || ids.some(id => !actors.request(id))) return
+      // Share one transparent canvas across chapters and results, independent of the board camera.
+      portraitRenderer ??= new T.WebGLRenderer({ alpha: true, antialias: true })
+      const painter = portraitRenderer
+      painter.setSize(720, 380, false)
+      const cast = new T.Scene()
+      const lens = new T.OrthographicCamera(-2.1, 2.1, 2.18, -.04, .1, 20)
+      lens.position.z = 6
+      cast.add(sun.clone(), rim.clone(), new T.HemisphereLight(0xfffaff, 0xffdfb5, 1.6))
+      const players = ids.map((id, i) => {
+        const actor = actors.character(id)
+        actor.root.position.x = (i - (ids.length - 1) / 2) * 1.38
+        actor.root.rotation.y = (i ? -1 : 1) * (ids.length > 1 ? .46 : .24)
+        cast.add(actor.root)
+        return actor
+      })
+      host.append(painter.domElement)
+      host.classList.add('rendered')
+      let last = 0
+      function render(now) {
+        if (!host.isConnected || painter.domElement.parentNode !== host || host.closest('[hidden]')) return
+        if (now - last > 33 || !last) {
+          players.forEach((p, i) => p.pose(now / 1500 + i * .7))
+          painter.render(cast, lens)
+          last = now
+        }
+        if (!reduced.matches) requestAnimationFrame(render)
+      }
+      render(performance.now())
+    },
     async preload(state, zone) {
       await actorsReady
       return actors?.preload([
@@ -502,7 +574,11 @@ export function createStage(canvas, targets) {
     travel(chapter, step) {
       trip = { start: performance.now(), chapter, step }
     },
+    descend(duration) {
+      if (trip?.chapter) Object.assign(trip, { exit: performance.now(), duration })
+    },
     settle() {
+      if (trip?.chapter) roadOffset += travelPose(performance.now()).offset
       trip = null
       land.style.removeProperty('transform')
     },
@@ -517,11 +593,39 @@ export function createStage(canvas, targets) {
       slash = -1000
     },
     counter() {
-      counterStart = performance.now()
-      return counterTime
+      if (reduced.matches || !slots[actionIndex]?.actor) return 180
+      counterStart = performance.now() + dodgeTime
+      return counterTime + dodgeTime
+    },
+    defeat() {
+      if (reduced.matches || !slots[actionIndex]?.actor) return 0
+      deathStart = performance.now()
+      return deathTime + 40
+    },
+    openChests(indices) {
+      const start = performance.now()
+      return new Promise(resolve => {
+        function open(now) {
+          const t = T.MathUtils.clamp((now - start) / 510, 0, 1)
+          const lift = T.MathUtils.smoothstep(t, .10, .78)
+          const settle = T.MathUtils.smoothstep(t, .78, 1)
+          for (const i of indices) slots[i].opened = lift * 1.07 - settle * .07
+          // Let the fully open pose render before emitting any rewards.
+          if (t === 1) requestAnimationFrame(() => resolve())
+          else requestAnimationFrame(open)
+        }
+        requestAnimationFrame(open)
+      })
+    },
+    take(i) {
+      const slot = slots[i]
+      const point = slot.prop.getWorldPosition(new T.Vector3()).project(camera)
+      const rect = canvas.getBoundingClientRect()
+      slot.taken = performance.now()
+      return { x: rect.left + (1 + point.x) * rect.width / 2, y: rect.top + (1 - point.y) * rect.height / 2 }
     },
     animate(i, fight) {
-      counterStart = -Infinity
+      deathStart = counterStart = -Infinity
       released = Infinity
       missed = false
       actionIndex = i

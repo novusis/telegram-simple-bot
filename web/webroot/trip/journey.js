@@ -90,7 +90,8 @@ export function roadside(scene, ground) {
     refresh(name)
   }
   function update(t, offset, aspect) {
-    road.position.z = offset % stride
+    offset %= stride
+    road.position.z = offset
     for (const { figure, aura, side, j } of props) {
       const z = -4.12 - (j - 1) * stride + offset
       const x = side * Math.min(3.2, aspect * 4.7)
@@ -107,18 +108,22 @@ export function roadside(scene, ground) {
   return { setZone, update, connect, refresh, landmark: zone => styles[zone][0] }
 }
 
-export function journey(seconds, chapter, step) {
-  const p = clamp(seconds / (chapter ? 2.85 : 0.82))
-  const lift = chapter ? 1 - smooth((p - 0.61) / 0.39) : Math.sin(Math.PI * p) ** 2
-  const forward = chapter ? 1 - (1 - p) ** 1.45 : smooth(p)
+// Hold the vista until the player leaves. The descent is independent of
+// reading time, including taps made before the camera has finished rising.
+export function journey(seconds, chapter, step, exit = 0) {
+  const p = clamp(seconds / (chapter ? 3.65 : 0.94))
+  const descent = smooth(exit)
+  const lift = chapter ? (.84 + .16 * smooth(p * 3)) * (1 - descent) : Math.sin(Math.PI * p) ** 2
+  const forward = chapter ? smooth(p) : smooth(p)
   const beat = forward * Math.PI * (chapter ? 6 : 3)
+  const motion = chapter ? lift * .58 : lift
   return {
     lift,
     offset: stride * forward,
-    bob: lift * Math.sin(beat),
-    sway: lift * Math.sin(beat * 0.5),
-    approach: stride * (forward - 1),
-    fade: smooth((p - (chapter ? 0.68 : 0.43)) / (chapter ? 0.28 : 0.42)),
+    bob: motion * Math.sin(beat),
+    sway: motion * Math.sin(beat * 0.5),
+    approach: chapter ? -.85 * (1 - descent) : stride * (forward - 1),
+    fade: chapter ? smooth((exit - .44) / .56) : smooth((p - .43) / .42),
     direction: step % 2 ? 1 : -1,
   }
 }

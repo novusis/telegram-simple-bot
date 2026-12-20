@@ -169,6 +169,11 @@ export function defeat(enemy) {
       burst(670, i * 0.052, 0.12, 0.36, 260)
     }
     burst(2270, 0.29, 0.25, 0.36, 310)
+  } else if (enemy === 'enemy_wizard') {
+    for (const [i, hz] of [1568, 1175, 784, 392].entries()) {
+      note(hz, i * .078, .38, 'sine', .105, hz * .78)
+    }
+    burst(2900, .12, .42, .08, 250)
   } else if (enemy === 'enemy_devil') {
     burst(1530, 0, 0.95, 0.48, 95)
     for (const hz of [312, 155, 149]) note(hz, 0, 0.83, 'sawtooth', 0.063, hz * 0.26)
@@ -201,6 +206,28 @@ export function sound(id) {
   }
   if (!enabled || context?.state !== 'running') return
   if (['victory', 'damage', 'end'].includes(id)) duck(id === 'end' ? 1.55 : 0.53)
+  if (id === 'unlock') {
+    note(225, 0, .065, 'triangle', .13)
+    note(940, .046, .11, 'sine', .07)
+    note(165, .35, .14, 'triangle', .15)
+    note(784, .49, .33, 'sine', .065)
+    note(1175, .55, .38, 'sine', .05)
+    return
+  }
+  if (id === 'coin-tick') {
+    note(1400, 0, .19, 'sine', .085)
+    note(2110, .028, .22, 'sine', .052)
+    return
+  }
+  if (id === 'chapter') {
+    // Rising fifth, then a softly sustained major chord.
+    duck(1.45)
+    for (const [pitch, at] of [[392, 0], [587.33, .23], [784, .48], [987.77, .69], [1174.66, .69]]) {
+      note(pitch, at, 1.04, 'sine', .066)
+      note(pitch / 2, at, .76, 'triangle', .042)
+    }
+    return
+  }
   if (id === 'collect' || id === 'spend') return coins(id === 'spend')
   if (id === 'spin') {
     note(360, 0, 0.19, 'triangle', 0.13, 82)
@@ -255,7 +282,7 @@ export function sound(id) {
 export function footsteps(chapter, reduced) {
   const timers = []
   if (!reduced) {
-    const beats = chapter ? [110, 460, 840, 1230, 1630, 2100, 2530] : [90, 365, 648]
+    const beats = chapter ? [540, 1080, 1460, 1830, 2210, 2590, 3110] : [105, 420, 748]
     beats.forEach((ms, i) =>
       timers.push(
         setTimeout(() => {

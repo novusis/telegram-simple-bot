@@ -38,12 +38,26 @@ function offerCard(shop, item, names) {
 }
 export function merchandise(id, state, names) {
   const rows = []
+  const multiplier = state.starsPromo?.multiplier
+  if (multiplier > 1 && state.shops[id].some(item => item.stars)) {
+    const banner = node('aside', 'stars-promo')
+    const copy = node('div', '', 'При покупке за Stars')
+    copy.prepend(node('strong', '', 'Второй набор в подарок!'))
+    const timer = node('div', 'promo-time', 'До конца акции')
+    timer.append(node('b', 'promo-clock'))
+    banner.append(copy, timer)
+    rows.push(banner)
+  }
   for (const stars of [false, true]) {
     const offers = state.shops[id].filter((o) => o.stars === stars)
     if (!offers.length) continue
     rows.push(node('div', 'shelf', stars ? 'Telegram Stars' : 'За монеты'))
     for (const item of offers) {
       const card = offerCard(id, item, names)
+      if (stars && multiplier > 1) {
+        card.append(node('span', 'promo-badge', multiplier * 100 + '%'))
+        card.ariaLabel += ', акция ×' + multiplier
+      }
       card.disabled = !stars && state.coins < item.price
       rows.push(card)
     }
@@ -80,11 +94,11 @@ export function casino(state, sound) {
   const status = node('div', 'readout')
   status.setAttribute('role', 'status')
   if (state.reels) {
-    status.textContent = state.win ? 'Выигрыш +' + state.win : 'Без выигрыша'
     if (state.win) {
+      status.append('Выигрыш', node('span', 'win-amount', '+' + state.win))
       status.insertAdjacentHTML('beforeend', art('coin'))
       machine.classList.add('winner')
-    }
+    } else status.textContent = 'Без выигрыша'
   } else status.textContent = 'Выбери ставку'
   machine.append(marquee, reels, status)
   const bets = node('div', 'bets')

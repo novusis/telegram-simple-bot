@@ -426,29 +426,14 @@ function make(id) {
     add(heartGeo, red, 0, 0, 0, 0.92)
     add(ball, 0xffb2a3, -0.25, 0.24, 0.19, 0.21, 0.094, 0.035, 0, 0, 0.42)
   } else if (id === 'chest') {
-    // Open oak chest, brass bands, lock and stacks of coins.
-    add(block, bark, 0, -0.14, 0, 1.24, 0.62, 0.79)
-    for (let i = 0; i < 3; i++)
-      add(block, leather, 0, -0.34 + i * 0.18, 0.4, 1.21, 0.16, 0.025)
-    add(block, bark, 0, 0.39, -0.46, 1.26, 0.64, 0.17, -0.32)
-    add(block, 0x632338, 0, 0.4, -0.37, 1.09, 0.46, 0.035, -0.32)
-    add(block, gold, 0, 0.7, -0.56, 1.31, 0.08, 0.22, -0.32)
-    for (const side of sides) {
-      add(block, gold, side * 0.46, -0.14, 0, 0.125, 0.65, 0.86)
-      add(block, gold, side * 0.46, 0.39, -0.46, 0.125, 0.66, 0.23, -0.32)
-      for (const y of [-0.41, 0.12]) {
-        add(block, gold, 0, y, 0, 1.31, 0.08, 0.85)
-        add(ball, sun, side * 0.46, y, 0.435, 0.062)
-      }
-    }
-    add(block, sun, 0, 0.025, 0.45, 0.28, 0.28, 0.08)
-    add(ball, ink, 0, 0.06, 0.5, 0.105, 0.105, 0.03)
-    add(block, ink, 0, -0.004, 0.5, 0.044, 0.11, 0.029)
-    for (let i = -2; i <= 2; i++) {
-      for (let j = 0; j < 4 - Math.abs(i); j++)
-        add(barrel, j % 2 ? sun : gold, i * 0.217, 0.19 + j * 0.061, -0.1, 0.24, 0.065, 0.24)
-      add(barrel, i % 2 ? gold : sun, i * 0.22, 0.22, 0.18, 0.26, 0.065, 0.26, 0.6, 0, i * 0.28)
-    }
+    add(block, red, 0, -.28, 0, 1.29, .54, .77)
+    for (const y of [-.54,-.035]) add(block, gold, 0, y, 0, 1.36, .074, .82)
+    for (const side of sides) add(block, gold, side*.47, -.28, 0, .14, .54, .8)
+    add(gem, mint, 0, -.14, .42, .27, .3, .1)
+  } else if (id === 'chest_lid') {
+    add(block, red, 0, .21, .39, 1.3, .4, .77)
+    add(block, gold, 0, .05, .39, 1.36, .085, .83)
+    for (const side of sides) add(block, gold, side*.47, .22, .39, .14, .45, .81)
   } else if (id === 'coin') {
     add(barrel, gold, 0, 0, 0, 1.04, 0.2, 1.04, Math.PI / 2)
     add(hoop, sun, 0, 0, 0.103, 1.02)
@@ -579,5 +564,12 @@ export function model(id) {
     cache.set(id, geo)
     parts = null
   }
-  return new T.Mesh(cache.get(id), material)
+  const mesh = new T.Mesh(cache.get(id), material)
+  if (id === 'chest') {
+    const lid = model('chest_lid')
+    lid.name = 'Lid'
+    lid.position.z = -.39
+    mesh.add(lid)
+  }
+  return mesh
 }

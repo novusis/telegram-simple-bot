@@ -7,10 +7,11 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
     />
     <meta name="theme-color" content="#11263a" />
+    <meta name="application-version" content="0.5.0" />
     <title>Treasure Trip</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="style.css?v=10" />
-    <link rel="stylesheet" href="shops.css?v=6" />
+    <link rel="stylesheet" href="style.css?v=22" />
+    <link rel="stylesheet" href="shops.css?v=8" />
     <script>
       if (location.hash.includes('tgWebAppData')) {
         const api = document.createElement('script')
@@ -38,6 +39,36 @@
           <path fill="#933f2c" d="M7 21h17v8H7z" />
           <path fill="url(#gilt)" d="M12 21h7v7h-7z" />
         </g>
+      </symbol>
+      <symbol id="gift-ring" viewBox="0 0 48 48">
+        <circle cx="24" cy="29" r="14" fill="none" stroke="#a25918" stroke-width="8"/>
+        <circle cx="24" cy="28" r="14" fill="none" stroke="url(#gilt)" stroke-width="6"/>
+        <path fill="url(#ruby)" stroke="#ffdf8a" stroke-width="2" d="M10 11l7-8h14l7 8-14 14Z"/>
+        <path fill="#ffebd7" d="M15 10l4-5h9l-6 5z"/>
+        <path fill="#ff8281" d="M19 12h10l-5 10z"/>
+      </symbol>
+      <symbol id="gift-house" viewBox="0 0 48 48">
+        <path fill="url(#gilt)" d="M6 21L24 6l18 15v21H6z"/>
+        <path fill="url(#ruby)" stroke="#862838" stroke-width="2" d="M1 20L24 2l23 18-4 6L24 12 5 26z"/>
+        <path fill="#7e3d33" d="M11 42V30q6-10 12 0v12zM26 24h12v12H26z"/>
+        <path fill="#9ff5ff" d="M28 26h8v8h-8z"/>
+      </symbol>
+      <symbol id="gift-garden" viewBox="0 0 48 48">
+        <path fill="url(#leaf)" d="M24 43Q2 40 3 21q20 0 21 19 3-20 21-19-1 21-21 22"/>
+        <path fill="url(#berry)" d="M24 4q9-6 10 5 13 0 5 10 6 12-9 9-7 12-13 0Q3 31 9 19 1 8 15 9q0-11 9-5"/>
+        <circle fill="url(#gilt)" cx="24" cy="17" r="8"/>
+      </symbol>
+      <symbol id="gift-airship" viewBox="0 0 48 48">
+        <ellipse fill="url(#ruby)" cx="24" cy="16" rx="22" ry="14"/>
+        <path fill="url(#gilt)" d="M2 14h44v5H2zM11 34h27l-5 9H18z"/>
+        <path stroke="#ffa439" stroke-width="3" fill="none" d="M13 28l5 8m17-8-5 8"/>
+        <ellipse fill="#fff" opacity=".65" cx="18" cy="8" rx="7" ry="2"/>
+      </symbol>
+      <symbol id="gift-tower" viewBox="0 0 48 48">
+        <path fill="#afcdff" d="M14 20h20l4 24H10z"/>
+        <path fill="url(#berry)" d="M5 24L24 2l19 22z"/>
+        <path fill="#39427c" d="M19 43V32q5-7 10 0v11z"/>
+        <path fill="url(#gilt)" d="M24 0l4 7 8 1-6 6 1 8-7-4-7 4 1-8-6-6 8-1z"/>
       </symbol>
       <symbol id="trophy" viewBox="0 0 24 24">
         <path fill="#ffc330" d="M6 3h12v5q0 7-6 8-6-1-6-8zM6 5H2q0 7 6 7m10-7h4q0 7-6 7m-4 4v4m-5 1h10" />
@@ -306,6 +337,15 @@
         <div id="targets"></div>
         <div id="tip"></div>
         <footer>
+          <div id="combat-gear" hidden>
+            <div id="weapon-info" aria-live="polite" aria-atomic="true">
+              <span id="weapon-art" aria-hidden="true"></span>
+              <span id="weapon-uses"></span>
+            </div>
+            <button data-act="change_weapon" id="switch-weapon" aria-label="Сменить оружие">
+              <svg aria-hidden="true"><use href="#rotate" /></svg>
+            </button>
+          </div>
           <button data-act="bag" aria-label="Рюкзак">
             <svg><use href="#bag" /></svg>
           </button>
@@ -355,6 +395,6 @@
       </div>
       <div id="toast" hidden></div>
     </main>
-    <script type="module" src="client.js?v=24"></script>
+    <script type="module" src="client.js?v=40"></script>
   </body>
 </html>

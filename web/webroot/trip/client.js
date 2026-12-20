@@ -1,6 +1,6 @@
 // Import audio only here. Different URL versions create independent music players.
-import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=10'
-import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=9'
+import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=14'
+import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=11'
 
 const $ = (selector) => document.querySelector(selector)
 const names = {
@@ -11,6 +11,7 @@ const names = {
   energy: 'Энергия',
   fists: 'Кулаки',
   enemy: 'Скелет',
+  enemy_wizard: 'Маг',
   enemy_devil: 'Демон',
   enemy_ghost_boss: 'Призрак',
   enemy_crocodile: 'Крокодил',
@@ -174,7 +175,10 @@ async function request(action) {
     signal: AbortSignal.timeout?.(12000),
   })
   if (!res.ok) throw new Error(String(res.status))
-  return res.json()
+  const data = await res.json()
+  const promo = data.starsPromo
+  if (promo) promo.deadline = Date.now() + (promo.changesAt - promo.serverTime) * 1000
+  return data
 }
 function panorama(node, zone) {
   if (node.dataset.zone === String(zone)) return
@@ -183,7 +187,7 @@ function panorama(node, zone) {
     old.style.backgroundImage = node.style.backgroundImage
     old.style.backgroundPosition = node.style.backgroundPosition
     node.replaceChildren(old)
-    old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1250, easing: 'ease-in-out' })
+    old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1750, easing: 'ease-in-out' })
       .finished.then(() => old.remove())
   }
   node.dataset.zone = zone
@@ -263,38 +267,159 @@ function showLosses(prev, next) {
     ], { duration: 950, easing: 'ease-in' }).finished.then(() => chip.remove())
   }
 }
-function reward(id, i) {
-  if (id === 'chest') id = 'coin'
-  const from = targets[i].getBoundingClientRect()
-  const target = ['live', 'armor', 'coin'].indexOf(id)
-  const to = (
-    target < 0 ? $('[data-act=bag]') : document.querySelectorAll('.stat')[target]
-  ).getBoundingClientRect()
-  const x = from.left + from.width / 2,
-    y = from.top + from.height * 0.4
-  const dx = to.x + to.width / 2 - x,
-    dy = to.y + to.height / 2 - y
-  const chip = el('div', '', 'reward')
-  chip.innerHTML = target < 0 ? icon('bag') : icon(id)
-  chip.style.left = x + 'px'
-  chip.style.top = y + 'px'
+// A short fountain carries the drop away from the tile. It then bends towards
+// the HUD, accelerating along a second arc. Only transforms run per frame.
+function flyReward(id, start, end, bounds, index, count, delayMs) {
+  const payout = id === 'payout'
+  const chest = id === 'chest' || payout
+  const gold = chest || id === 'coin'
+  const chip = el('div', '', 'reward' + (gold ? ' gold-drop' : ''))
+  if (payout) chip.classList.add('payout-coin')
+  chip.innerHTML = icon(gold ? 'coin' : id === 'energy' ? 'bolt' : document.getElementById(id) ? id : 'bag')
+  chip.style.left = start.x + 'px'
+  chip.style.top = start.y + 'px'
   document.body.append(chip)
-  const motion = chip.animate(
-    [
-      { transform: 'scale(.3)' },
-      { transform: 'translate(0,-35px) scale(1.55)', offset: 0.3 },
-      { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(.75)' },
-    ],
-    { duration: 490, easing: 'ease-in' },
-  )
-  motion.onfinish = () => {
-    chip.remove()
-    toPulse(target)
+
+  const width = bounds.width
+  const inward = start.x < bounds.left + width / 2 ? 1 : -1
+  // Alternate sides so neighbouring coins never trace a single file.
+  const lane = count === 1 ? 0 : ((index % 2 ? count - 1 - (index >> 1) : index / 2) / (count - 1)) * 2 - 1
+  const scatter = payout ? .27 * lane : chest ? .16 + .31 * lane : .32
+  const reach = inward * width * scatter
+  const rise = Math.min((start.y - bounds.top) * .43, width * (chest ? .28 + .17 * (1 - Math.abs(lane)) + .06 * Math.sin(index * 4) : .33))
+  const dx = end.x - start.x, dy = end.y - start.y
+  const bend = inward * width * (chest ? .15 + .10 * lane : .22)
+  // Keep the outside lane within the game even on a very narrow phone.
+  const control = Math.max(bounds.left + 18 - start.x, Math.min(bounds.right - 18 - start.x, (reach + dx) / 2 + 2 * bend))
+  const frames = []
+  for (let k = 0; k <= 36; k++) {
+    const t = k / 36
+    const burst = Math.min(t / .4, 1)
+    const draw = Math.max((t - .4) / .6, 0)
+    const u = draw ** 1.65
+    const x = reach * (1 - (1 - burst) ** 2) * (1 - u) ** 2 + 2 * control * u * (1 - u) + dx * u ** 2
+    const y = -rise * burst * (2 - burst) * (1 - u) + dy * u
+    const size = (.35 + .85 * Math.min(burst * 2, 1) - .67 * u) * (chest ? .84 : 1.15)
+    const spin = gold ? .32 + .68 * Math.abs(Math.cos(Math.PI * (t * 3 + index * .17))) : 1
+    const tilt = inward * (gold ? 95 : 28) * Math.sin(t * Math.PI)
+    frames.push({
+      transform: `translate3d(${x}px,${y}px,0) rotate(${tilt}deg) scale(${size * spin},${size})`,
+      opacity: Math.min(1, t * 13, (1 - t) * 18),
+    })
+  }
+  const motion = chip.animate(frames, {
+    delay: delayMs + index * (payout ? 27 : 15),
+    duration: payout ? 675 + index * 7 : chest ? 865 + index * 14 : 780, fill: 'both',
+  })
+  return motion.finished.finally(() => chip.remove())
+}
+
+async function payWinnings({ win, coins }) {
+  const digits = $('.winner .win-amount')
+  if (!digits || !win || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const article = $('article')
+  const purse = $('#label')
+  const balance = purse.querySelector('.balance')
+  const hud = $('#resources .stat:last-child').lastChild
+  const showCoins = value => {
+    balance.textContent = hud.textContent = value
+  }
+  const center = element => {
+    const r = element.getBoundingClientRect()
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+  }
+  const start = center(digits)
+  const end = center(purse.querySelector('svg'))
+  const bounds = article.getBoundingClientRect()
+  // A jackpot can pay 100 coins. Group them to bound the number of animated SVGs.
+  const count = Math.min(win, 18)
+  let landed = 0, chime = -Infinity
+  showCoins(coins - win)
+  article.inert = true
+  try {
+    digits.animate([{ scale: 1 }, { scale: 1.22 }, { scale: 1 }], 320)
+    await Promise.all(Array.from({ length: count }, async (_, i) => {
+      await flyReward('payout', start, end, bounds, i, count, 180)
+      showCoins(coins - win + Math.round(++landed * win / count))
+      if (performance.now() - chime > 95) {
+        chime = performance.now()
+        sound('coin-tick')
+        purse.animate([{ scale: 1 }, { scale: 1.1 }, { scale: 1 }], 155)
+      }
+    }))
+  } finally {
+    showCoins(coins)
+    article.inert = false
   }
 }
-function toPulse(target) {
-  const dest = target < 0 ? $('[data-act=bag]') : document.querySelectorAll('.stat')[target]
-  dest.animate([{ scale: 1 }, { scale: 1.17 }, { scale: 1 }], 200)
+
+async function collectRewards(indices, prev, next) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const bounds = $('#game').getBoundingClientRect()
+  const stats = [...document.querySelectorAll('.stat')]
+  const destinations = [...stats, $('[data-act=bag]')]
+  const anchors = destinations.map(node => {
+    const rect = (node.querySelector('svg') || node).getBoundingClientRect()
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+  })
+  const amounts = [prev.lives, prev.armor, prev.coins]
+  const boxes = indices.filter(i => prev.slots[i] === 'chest')
+  let chests = boxes.length
+  if (chests) {
+    sound('unlock')
+    await stage?.openChests(boxes)
+  }
+  // Collect all returns one aggregate. Reserve the loose coins before
+  // distributing the rest among simultaneous fountains.
+  let gold = next.coins - prev.coins - indices.filter(i => prev.slots[i] === 'coin').length
+  let lastChime = -Infinity
+  const pulses = new Map()
+  const flights = []
+  for (const [order, i] of indices.entries()) {
+    const id = prev.slots[i]
+    const target = ({ live: 0, armor: 1, coin: 2, chest: 2 })[id] ?? 3
+    const rect = targets[i].getBoundingClientRect()
+    const start = stage?.take(i) ?? { x: rect.left + rect.width / 2, y: rect.top + rect.height * .4 }
+    const chest = id === 'chest'
+    const count = chest ? Math.round(gold / chests) : 1
+    targets[i].firstElementChild?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 165, fill: 'forwards' })
+    if (chest) {
+      gold -= count
+      chests--
+      const flash = el('div', '', 'treasure-flare')
+      flash.style.left = start.x + 'px'
+      flash.style.top = start.y + 'px'
+      document.body.append(flash)
+      flash.animate([
+        { scale: .15, opacity: 0 },
+        { scale: .88, opacity: 1, offset: .23 },
+        { scale: 1.5, opacity: 0 },
+      ], 460).finished.then(() => flash.remove())
+    }
+    for (let j = 0; j < count; j++) {
+      flights.push(flyReward(id, start, anchors[target], bounds, j, count, order * 48).then(() => {
+        const dest = destinations[target]
+        if (target < 3) dest.lastChild.textContent = ++amounts[target]
+        if (!pulses.has(dest) || pulses.get(dest).playState === 'finished') {
+          pulses.set(dest, dest.animate([
+            { scale: 1 }, { scale: 1.16, filter: 'brightness(1.55)' }, { scale: 1 },
+          ], 165))
+        }
+        if (target === 2 && performance.now() - lastChime > 90) {
+          lastChime = performance.now()
+          sound('coin-tick')
+        }
+      }))
+    }
+  }
+  await Promise.all(flights)
+  await Promise.all([...pulses.values()].map(pulse => pulse.finished))
+}
+function nextWeapon(s) {
+  const weapons = s.bag.filter(item => item.count > 0 && item.chance > 0)
+  if (!weapons.length) return
+  const active = weapons.findIndex(item => item.active)
+  return weapons[(active + 1) % weapons.length]
 }
 function redraw(prev) {
   $('#game').hidden = false
@@ -302,12 +427,8 @@ function redraw(prev) {
   const s = state
   const enemy = s.slots.find((id) => s.enemies[id])
   music(enemy ? 'battle' : 'travel')
-  const loot = s.slots.some((id) => id !== 'empty' && !s.shops[id])
-  const weapon = s.bag.find((item) => item.active)
   panorama($('#land'), s.zone)
-  $('#step').textContent = 'Путь • ' + s.step
-  $('#zone').textContent = lands[s.zone][0]
-  $('.track i').style.width = (s.zone === 16 ? 100 : (100 * (s.step % s.interval)) / s.interval) + '%'
+
   $('#resources').innerHTML = [
     ['live', s.lives],
     ['armor', s.armor],
@@ -316,6 +437,18 @@ function redraw(prev) {
     .map(([k, v]) => '<div class="stat" aria-label="' + names[k] + '">' + icon(k) + v + '</div>')
     .join('')
   shineIcons('.stat svg')
+  // Keep the outgoing labels through their fade. Swap them before fading back in.
+  if (!prev || prev.step === s.step) drawControls(s)
+  stage?.sync(s, prev)
+  $('#game').classList.toggle('flat', !stage)
+}
+function drawControls(s) {
+  const enemy = s.slots.find((id) => s.enemies[id])
+  const loot = s.slots.some((id) => id !== 'empty' && !s.shops[id])
+  const weapon = s.bag.find((item) => item.active)
+  $('#step').textContent = 'Путь • ' + s.step
+  $('#zone').textContent = lands[s.zone][0]
+  $('.track i').style.width = (s.zone === 16 ? 100 : (100 * (s.step % s.interval)) / s.interval) + '%'
   targets.forEach((b, i) => {
     const id = s.slots[i],
       danger = s.enemies[id]
@@ -329,20 +462,27 @@ function redraw(prev) {
   $('#main').dataset.act = enemy ? 'fight_weapon' : loot ? 'collect_all' : 'walk'
   $('#main').classList.toggle('fight', !!enemy)
   $('#main').textContent = enemy ? 'Атаковать' : loot ? 'Взять всё' : 'Идти дальше'
-  $('#main').insertAdjacentHTML('afterbegin', icon(enemy ? 'item_shot_sword' : loot ? 'chest' : 'forward'))
+  if (!enemy) $('#main').insertAdjacentHTML('afterbegin', icon(loot ? 'chest' : 'forward'))
   $('#alt').hidden = !enemy
-  $('#tip').classList.toggle('armed', Boolean(weapon))
-  $('#tip').textContent = enemy
-    ? weapon
-      ? names[weapon.id] + ' × ' + weapon.count + '  •  Шанс ' + Math.round(weapon.chance * 100) + '%'
-      : 'Кулаки  •  Шанс ' + Math.round(s.fistsChance * 100) + '%'
-    : s.step < 4
+  const alternate = nextWeapon(s)
+  const canSwitch = Boolean(alternate && alternate !== weapon)
+  $('#combat-gear').hidden = !enemy || (!weapon && !canSwitch)
+  $('#weapon-info').hidden = !weapon
+  $('#switch-weapon').hidden = !canSwitch
+  if (canSwitch) $('#switch-weapon').setAttribute('aria-label', 'Сменить оружие на ' + names[alternate.id])
+  $('#tip').hidden = Boolean(enemy)
+  if (enemy && weapon) {
+    $('#weapon-art').innerHTML = icon(weapon.id)
+    $('#weapon-uses').textContent = weapon.count
+    const uses = weapon.id === 'item_bow' ? 'выстрелов' : 'ударов'
+    $('#weapon-info').setAttribute('aria-label', names[weapon.id] + ', осталось ' + uses + ' ' + weapon.count)
+  } else if (!enemy) {
+    $('#tip').textContent = s.step < 4
       ? 'Нажми на добычу или забери всё'
       : loot
         ? 'Путь свободен. Собери добычу'
         : 'Зайди в лавку или иди дальше'
-  stage?.sync(s, prev)
-  $('#game').classList.toggle('flat', !stage)
+  }
 }
 function gearCard(item, canEquip) {
   const fists = item.id === 'fists'
@@ -380,7 +520,7 @@ function inventory() {
   const stats = el('div', '', 'bag-stats')
   for (const [id, name, value] of [
     ['bolt', 'Энергия', state.energy],
-    ['trophy', 'Победы', state.kills],
+    ['trophy', 'Бои', state.kills],
   ]) {
     const stat = el('div', name)
     stat.insertAdjacentHTML('afterbegin', icon(id))
@@ -400,13 +540,30 @@ function inventory() {
     button('Вернуться', 'close', 'primary'),
   )
 }
+let shopTimer
 function shop(id) {
+  clearInterval(shopTimer)
   if (!state.shops[id]) return close()
   const slots = id === 'slot_machine'
   const rows = slots ? [...casino(state, sound), button('Таблица выплат', 'payouts')] : [el('div', '', 'awning')]
   rows.push(...merchandise(id, state, names), button('Дальше', 'resume'))
   modal(id, '', slots ? 'Казино' : names[id], ...rows)
   wallet(state.coins)
+  const promo = state.starsPromo
+  if (!promo || !state.shops[id].some(item => item.stars)) return
+  const clock = $('#content .promo-clock')
+  const tick = () => {
+    if (windowId !== id) return clearInterval(shopTimer)
+    const seconds = Math.max(0, Math.ceil((promo.deadline - Date.now()) / 1000))
+    if (clock) clock.textContent = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+      .map(n => String(n).padStart(2, '0')).join(':')
+    if (!seconds && !busy) {
+      clearInterval(shopTimer)
+      dispatch('refresh-shop')
+    }
+  }
+  shopTimer = setInterval(tick, 1000)
+  tick()
 }
 function soundControl() {
   const b = button('Эффекты', 'sound')
@@ -427,6 +584,62 @@ function syncAudio() {
   }
 }
 syncAudio()
+const storyKey = 'trip.prologue.v3'
+let openingStory = false
+let seenStory = false
+try { seenStory = localStorage.getItem(storyKey) === '1' } catch {}
+
+function comicPanel(id, description, speech, speaker, caption) {
+  const panel = el('div', '', 'comic-panel panel-' + id)
+  const art = el('img')
+  art.src = 'comic/' + id + '.jpg'
+  art.alt = description
+  panel.append(art)
+  if (caption) panel.append(el('span', caption, 'comic-time'))
+  panel.append(el('div', speech, 'speech ' + speaker))
+  return panel
+}
+function storyPage(index) {
+  const pages = [
+    [
+      [1, 'Лис обнимает принцессу на закате.', 'Я люблю тебя.\nЯ всегда буду тебя защищать.', 'fox'],
+      [2, 'У ворот тюрьмы стражник останавливает Лиса.', 'Она собирала травы. Её обвинили в колдовстве!', 'guard', 'Позже…'],
+    ],
+    [
+      [3, 'Принцесса за решёткой. Стражник показывает монету.', 'За её свободу — ' + state.ransom.goal.toLocaleString('ru-RU') + ' монет.', 'guard'],
+      [4, 'Лис отправляется за сокровищами.', 'Я соберу выкуп.\nЖди меня!', 'fox'],
+    ],
+  ]
+  const back = button(index ? 'Назад' : 'Пропустить', index ? 'story:0' : 'close')
+  const next = button(index ? (openingStory ? 'В путь' : 'К меню') : 'Далее', index ? 'close' : 'story:1', 'primary')
+  next.querySelector('svg')?.remove()
+  const nav = group(back, el('span', (index + 1) + ' / 2'), next)
+  modal('story', '', '', ...pages[index].map(args => comicPanel(...args)), nav)
+  next.focus({ preventScroll: true })
+}
+const gifts = [
+  ['Кольцо рассвета', 'Подарить принцессе кольцо с солнечным камнем.', '«Теперь у меня всегда с собой кусочек нашего заката!»', 'ring'],
+  ['Дом у озера', 'Построить дом для двоих на лесной поляне.', '«А на крыльце мы будем встречать рассвет».', 'house'],
+  ['Зимний сад', 'Вырастить целебные травы даже среди снегов.', '«Эти травы помогут всей деревне!»', 'garden'],
+  ['Небесный корабль', 'Вместе увидеть острова над облаками.', '«Куда летим, капитан?»', 'airship'],
+  ['Звёздная башня', 'Построить обсерваторию и дать имя новой звезде.', '«Смотри, две звезды рядом. Как мы с тобой!»', 'tower'],
+]
+function prize(stage) {
+  if (!stage) return ['Выкуп', 'Освободить принцессу из темницы.', '«Ты сдержал обещание!»', 'princess']
+  return gifts[stage - 1]
+}
+const gold = value => value.toLocaleString('ru-RU')
+function badge(stage) {
+  const art = prize(stage)[3]
+  const badge = el('span', '', 'prize ' + art)
+  if (stage) badge.innerHTML = icon('gift-' + art)
+  return badge
+}
+function tableau(...ids) {
+  const host = el('div', '', 'tableau ' + (ids.includes('princess') ? 'together' : ids.includes('guard') ? 'waiting-guard' : 'solo'))
+  stage?.portrait(host, ids).catch(error => console.warn('Portrait unavailable', error))
+  return host
+}
 function menu() {
   modal(
     'menu',
@@ -437,29 +650,122 @@ function menu() {
     group(soundControl(), button('Музыка', 'music')),
     group(button('Карта', 'map'), button('Журнал', 'journal')),
     group(button('Обращение', 'prefix'), button('Друзья', 'friends')),
-    button('Начать заново', 'confirm'),
+    group(button('Пролог', 'story:0'), button('Домой', 'confirm')),
     button('На главный экран', 'home'),
   )
   syncAudio()
 }
-function results() {
-  music('end')
-  const camp = el('div', '', 'camp')
+// Older servers may still report repeating gift tiers.
+const freeStage = gifts.length + 1
+function score(info) {
+  return info.score ?? (state.ransom.goal * (2 ** info.stage - 1) + info.goal - info.remaining)
+}
+function nextScene() {
+  const i = finished.scene
+  if (i >= Math.min(state.mission.stage, freeStage)) return results()
+  finished.scene++
+  const camp = el('div', '', 'camp celebrate' + (i ? '' : ' release'))
   const painting = el('div', '', 'painting')
-  panorama(painting, 17)
-  camp.append(painting)
-  camp.append(el('strong', lands[finished.zone][0]))
-  modal(
-    'end',
-    'Путешествие окончено',
-    'Путь • ' + finished.step,
-    camp,
-    line('Побед', finished.kills),
-    line('Монеты', finished.coins),
-    line('Личный рекорд', state.best),
-    button('Ещё раз', 'play', 'primary'),
-    button('Рекорды', 'top'),
-  )
+  panorama(painting, [0, 1, 0, 3, 2, 4][i])
+  camp.append(painting, tableau('fox', 'princess'), badge(i))
+  const last = i + 1 === freeStage
+  const page = el('section', '', 'reunion')
+  page.append(el('small', i ? 'Мечта сбылась' : 'Обещание Лиса'),
+    el('h2', i ? prize(i)[0] : 'Принцесса свободна!'), camp,
+    el('blockquote', prize(i)[2]),
+    el('strong', last ? 'Для души' : 'Следующая мечта'),
+    el('p', last ? 'Теперь каждый поход приносит очки выкупа. Сколько соберём вместе?' : prize(i + 1)[1]),
+    button(i + 1 < Math.min(state.mission.stage, freeStage) ? 'Далее' : 'К итогам', 'next-scene', 'primary'))
+  modal('reunion', '', '', page)
+  sound('victory')
+}
+function results(animate = false) {
+  music('end')
+  const run = finished
+  const { earned } = state.settlement
+  const info = animate ? run.mission : state.mission
+  const endless = info.stage >= freeStage
+  const advanced = run.mission.stage < Math.min(state.mission.stage, freeStage)
+  const page = el('section', '', 'road')
+  const stats = el('div', '', 'trip-stats')
+  const numbers = ['Шаги', 'Бои', 'Рекорд'].map(label => {
+    const cell = el('div', label)
+    const number = el('b', '0')
+    cell.prepend(number)
+    stats.append(cell)
+    return number
+  })
+  const loot = el('div', '', 'trip-loot')
+  const amount = el('b')
+  loot.innerHTML = icon('coin')
+  loot.append(amount)
+  const account = el('div', '', 'trip-account')
+  const balance = el('b')
+  const bar = el('i')
+  account.append(el('strong', endless ? 'Для души' : prize(info.stage)[0]), balance)
+  if (!endless) {
+    const rail = el('div', '', 'trip-rail')
+    rail.append(bar)
+    account.prepend(badge(info.stage))
+    account.append(rail)
+  }
+  const actions = el('div', '', 'trip-actions')
+  page.append(el('h2', 'Дорога домой'), stats, el('small', 'Добыто за поход'), loot, account, actions)
+  modal('end', '', '', page)
+  function draw(t) {
+    const ease = x => 1 - (1 - Math.min(1, Math.max(x, 0))) ** 3
+    ;[run.step, run.kills, state.best].forEach((n, i) => {
+      numbers[i].textContent = gold(Math.round(n * ease((t - i * 130) / 840)))
+    })
+    amount.textContent = '+' + gold(Math.round(earned * ease((t - 490) / 960)))
+    const fraction = ease((t - 1450) / 1250)
+    if (endless) {
+      balance.textContent = 'Очки выкупа · ' + gold(score(info) + (animate ? Math.round(earned * fraction) : 0))
+    } else {
+      const left = info.remaining - (animate ? Math.round(Math.min(info.remaining, earned) * fraction) : 0)
+      balance.textContent = left ? 'Осталось ' + gold(left) + ' из ' + gold(info.goal) : 'Цель достигнута!'
+      bar.style.width = 100 * left / info.goal + '%'
+    }
+  }
+  function done() {
+    draw(2700)
+    actions.replaceChildren(button('Ещё раз', 'play', 'primary'),
+      group(button('Рекорды', 'top'), button('На главную', 'home')))
+  }
+  if (!animate) return done()
+  run.scene = info.stage
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+  const start = performance.now()
+  let ticks = 0
+  function tick(now) {
+    if (finished !== run || windowId !== 'end' || !page.isConnected || !run.skip) return
+    const t = Math.max(0, now - start)
+    draw(reduced ? 2700 : t)
+    if (!reduced && earned && ticks < 9 && t > 580 + ticks * 190) {
+      sound('coin-tick')
+      ticks++
+    }
+    if (t >= (reduced ? 1300 : 3100)) return run.skip()
+    requestAnimationFrame(tick)
+  }
+  run.skip = () => {
+    run.skip = null
+    if (advanced) nextScene()
+    else done()
+  }
+  actions.append(button('К итогам', 'skip-count'))
+  tick(start)
+  if (!reduced && earned) {
+    for (let i = 0; i < 14; i++) {
+      const coin = el('span', '', 'trip-coin')
+      coin.innerHTML = icon('coin')
+      loot.append(coin)
+      coin.animate([{ opacity: 0, transform: 'scale(.3)' },
+        { opacity: 1, transform: 'translate(' + (Math.random() * 52 - 26) + 'cqw,-11cqw) rotate(150deg)', offset: .35 },
+        { opacity: 0, transform: 'translateY(23cqw) rotate(400deg) scale(.55)' }],
+        { duration: 880, delay: 980 + i * 65, easing: 'ease-in', fill: 'both' }).finished.then(() => coin.remove())
+    }
+  }
 }
 function flash(color) {
   $('#fx').animate(
@@ -504,7 +810,7 @@ async function prepareLocation(zone) {
           state = data
           update(10)
         }),
-        stage ? null : import('./scene.js?v=17')
+        stage ? null : import('./scene.js?v=25')
           .then(m => { stage = m.createStage($('#world'), targets) })
           .catch(() => notify('Режим без 3D')),
       ])
@@ -531,6 +837,10 @@ async function play(opening = false) {
   close()
   await prepareLocation()
   redraw()
+  if (opening && !seenStory && state.ransom.remaining) {
+    openingStory = true
+    return storyPage(0)
+  }
   if (opening) return reveal(true, state.zone, showBonus)
   showBonus()
 }
@@ -538,11 +848,15 @@ function showBonus() {
   if (state.bonus)
     modal('bonus', 'Друзья', 'Подарок', button('Забрать ' + state.bonus + ' монет', 'bonus', 'primary'))
 }
+async function fadeBoard() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  await $('#world').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 380, easing: 'ease-in' }).finished
+}
 async function reveal(chapter, zone = state.zone, onContinue) {
   const { step } = state
   const [name, story] = lands[zone]
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
-  const stepDuration = reduced ? 240 : 820
+  const stepDuration = reduced ? 240 : 940
   document.body.classList.remove('waiting')
   $('#toast').hidden = true
   const screen = el('div', '', 'passage')
@@ -552,11 +866,15 @@ async function reveal(chapter, zone = state.zone, onContinue) {
   if (chapter) {
     music('travel')
     screen.classList.add('opening')
-    const medallion = el('div', '', 'compass')
-    medallion.append(el('i'))
-    panel.append(medallion, el('small', 'Глава ' + (zone + 1)), el('h2', name), el('p', story))
+    sound('chapter')
+    if (!reduced) $('#world').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1050, easing: 'ease-out' })
+    const medallion = tableau(...(state.mission.stage ? ['fox', 'princess'] : ['fox']))
+    const heading = el('h2', name)
+    heading.dataset.title = name
+    panel.append(medallion, el('small', 'Глава ' + (zone + 1)), heading, el('p', story))
     screen.append(button('Далее', 'continue', 'primary'))
   } else {
+    screen.style.setProperty('--duration', stepDuration + 'ms')
     panel.append(el('strong', 'Шаг ' + step))
   }
   screen.append(panel)
@@ -565,6 +883,7 @@ async function reveal(chapter, zone = state.zone, onContinue) {
   $('#game').classList.add('travelling')
   let stop
   function settle() {
+    drawControls(state)
     screen.remove()
     $('#game').inert = false
     $('#game').classList.remove('travelling')
@@ -578,14 +897,23 @@ async function reveal(chapter, zone = state.zone, onContinue) {
     if (chapter) {
       // Waiting for “Далее” must leave the menu free to handle actions.
       if (!$('#options').open) screen.querySelector('button').focus({ preventScroll: true })
-      finishChapter = (proceed) => {
+      finishChapter = async (proceed) => {
         finishChapter = null
+        if (proceed && !reduced) {
+          const duration = 850
+          stop?.()
+          screen.inert = true
+          screen.classList.add('departing')
+          stage?.descend(duration)
+          await screen.animate([{ opacity: 1 }, { opacity: 0 }], {
+            duration, easing: 'ease-in-out', fill: 'forwards',
+          }).finished
+        }
         settle()
         if (proceed) onContinue?.()
       }
       return
     }
-    screen.style.setProperty('--duration', stepDuration + 'ms')
     await delay(stepDuration)
   } finally {
     if (!finishChapter) settle()
@@ -601,6 +929,8 @@ async function act(a, pending) {
     close()
     finishChapter?.()
     await prepareLocation(zone)
+    clearTimeout(pending)
+    await fadeBoard()
     panorama($('#land'), zone)
     stage?.setTheme(zone)
     return reveal(true, zone, () => {
@@ -609,6 +939,17 @@ async function act(a, pending) {
       map()
       $('article').scrollTop = scroll
     })
+  }
+  if (a.startsWith('story:')) return storyPage(Number(a.slice(6)))
+  if (a === 'close' && windowId === 'story') {
+    if (!openingStory) return menu()
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+      await $('#modal').animate([{opacity: 1}, {opacity: 0}], { duration: 450, easing: 'ease-in-out' }).finished
+    openingStory = false
+    seenStory = true
+    try { localStorage.setItem(storyKey, '1') } catch {}
+    close()
+    return reveal(true, state.zone, showBonus)
   }
   switch (a) {
     case 'play':
@@ -620,6 +961,10 @@ async function act(a, pending) {
       return close()
     case 'home':
       return home()
+    case 'skip-count':
+      return finished?.skip?.()
+    case 'next-scene':
+      return nextScene()
     case 'menu':
       return menu()
     case 'bag':
@@ -688,14 +1033,9 @@ async function act(a, pending) {
     case 'returnCasino':
       return shop('slot_machine')
     case 'confirm':
-      return modal(
-        'confirm',
-        'Новый поход',
-        'Начать заново?',
-        el('p', 'Вещи и монеты текущего похода будут потеряны. Рекорд сохранится.'),
-        button('Заново', 'restart', 'primary'),
-        button('Отмена', 'close'),
-      )
+      return modal('confirm', 'Дорога домой', 'Завершить поход?',
+        el('p', 'Засчитаем все добытые монеты, даже потраченные. Рекорд сохранится. В следующий поход ты отправишься с новым рюкзаком.'),
+        button('Вернуться домой', 'restart', 'primary'), button('Продолжить поход', 'close'))
     case 'end':
       return results()
     case 'top': {
@@ -711,7 +1051,23 @@ async function act(a, pending) {
       return
     }
   }
+  if (a === 'change_weapon') {
+    const item = nextWeapon(state)
+    if (!item || item.active) return
+    const prev = state
+    state = await request('equip:' + item.id)
+    redraw(prev)
+    return
+  }
   if (a.startsWith('equip:') && $('#content .equipped')?.dataset.act === a) return
+  if (a === 'refresh-shop' || (a.startsWith('stars:') && Date.now() >= state.starsPromo?.deadline)) {
+    const scroll = $('article').scrollTop
+    state = await request('state')
+    redraw()
+    shop(windowId)
+    $('article').scrollTop = scroll
+    return
+  }
   const prev = state
   const i = a.startsWith('slot')
     ? Number(a.slice(-1)) - 1
@@ -728,12 +1084,8 @@ async function act(a, pending) {
   const moving = i >= 0 || walk
   let animationTime = moving ? 235 : 0
   if (moving) {
-    if (!fight)
-      state.slots.forEach((kind, index) => {
-        if ((index === i || a === 'collect_all') && kind !== 'empty' && !state.shops[kind])
-          reward(kind, index)
-      })
-    else if (!shooting) {
+    $('#toast').hidden = true
+    if (fight && !shooting) {
       const strike = el('div', '', 'strike')
       targets[i].append(strike)
       setTimeout(() => strike.remove(), 300)
@@ -743,6 +1095,8 @@ async function act(a, pending) {
     const collectingCoins = isGold(id) || (a === 'collect_all' && state.slots.some(isGold))
     if (!collectingCoins && !shooting) sound(fight ? 'fight' : a === 'collect_all' || i >= 0 ? 'loot' : 'walk')
   }
+  const gathering = !fight && (i >= 0 || a === 'collect_all')
+  if (gathering) animationTime = 100
   const settle = a.startsWith('spin:') ? roll(sound, spinSound) : null
   let next
   try {
@@ -753,10 +1107,19 @@ async function act(a, pending) {
   } finally {
     if (settle) await settle(next?.reels)
   }
+  if (gathering) {
+    clearTimeout(pending)
+    document.body.classList.remove('waiting')
+    const taken = prev.slots.flatMap((kind, index) =>
+      (index === i || a === 'collect_all') && kind !== 'empty' && !prev.shops[kind] &&
+      (next.step !== prev.step || next.slots[index] !== kind) ? [index] : [])
+    await collectRewards(taken, prev, next)
+  }
   if (fight) {
     clearTimeout(pending)
     document.body.classList.remove('waiting')
-    const missed = (next.end ?? next).kills === prev.kills
+    const outcome = next.end ?? next
+    const missed = next.countered ?? (outcome.lives < prev.lives || outcome.armor < prev.armor)
     if (shooting) {
       sound('shoot')
       if (stage) await delay(stage.release(missed))
@@ -769,6 +1132,10 @@ async function act(a, pending) {
         { transform: 'translateY(-10%) scale(0.92)', offset: 0.45 },
         { transform: 'translateY(18%) scale(1.24)' },
       ], 390).finished
+    }
+    if (!missed) {
+      defeat(id)
+      if (stage) await delay(stage.defeat())
     }
   }
   state = next
@@ -784,12 +1151,12 @@ async function act(a, pending) {
     return
   }
   if (a !== 'restart') showLosses(prev, next.end ?? next)
-  if (fight && (next.end ?? next).kills > prev.kills) defeat(id)
-  if (next.end) {
-    finished = next.end
-    flash('#ff152b')
+  if (next.end || a === 'restart') {
+    finishChapter?.()
+    finished = { ...(next.end ?? prev), mission: prev.mission }
+    if (next.end) flash('#ff152b')
     sound('end')
-    return results()
+    return results(true)
   }
   if (fight) {
     const hurt = next.lives < prev.lives || next.armor < prev.armor
@@ -800,25 +1167,29 @@ async function act(a, pending) {
     sound(!next.win ? 'noWin' : jackpot ? 'jackpot' : 'payout')
   } else if (a.startsWith('buy:') && next.coins < prev.coins) {
     sound('spend')
-  } else if (a !== 'restart' && next.coins > prev.coins) {
+  } else if (next.coins > prev.coins && (!gathering || matchMedia('(prefers-reduced-motion: reduce)').matches)) {
     sound('collect')
   }
-  if (a === 'restart') finishChapter?.()
-  if (a !== 'restart' && next.lives < prev.lives) {
+  if (next.lives < prev.lives) {
     flash('#df1635')
     if (tg()?.isVersionAtLeast?.('6.1')) tg().HapticFeedback?.impactOccurred('medium')
   }
-  const chapter = next.zone !== prev.zone || a === 'restart'
-  if (chapter) await prepareLocation(next.zone)
+  const chapter = next.zone !== prev.zone
+  if (chapter) {
+    await prepareLocation(next.zone)
+    clearTimeout(pending)
+    await fadeBoard()
+  }
   redraw(prev)
   if (chapter) {
     close()
-    return reveal(true, next.zone, a === 'restart' ? showBonus : undefined)
+    return reveal(true, next.zone)
   }
   if (next.step !== prev.step) await reveal(false)
   if (a.startsWith('buy:') || a.startsWith('spin:')) {
     const scroll = $('article').scrollTop
     shop(windowId)
+    if (a.startsWith('spin:') && next.win) await payWinnings(next)
     if (a.startsWith('buy:')) {
       $('article').scrollTop = scroll
       const item = next.shops[windowId].find((o) => o.id === a.split(':')[2])
@@ -842,7 +1213,7 @@ function notifyChanges(prev, next) {
     ['lives', 'Жизнь'],
     ['armor', 'Броня'],
     ['coins', 'Монеты'],
-    ['kills', 'Победы'],
+    ['kills', 'Бои'],
   ]) {
     const delta = next[k] - prev[k]
     if (delta) changes.push(n + ' ' + (delta > 0 ? '+' : '') + delta)
@@ -851,7 +1222,7 @@ function notifyChanges(prev, next) {
     const before = prev.bag.find((old) => old.id === item.id)?.count || 0
     if (item.count > before) changes.push(names[item.id] + ' +' + (item.count - before))
   }
-  if (changes.length) notify(changes.join('  •  '), 2500)
+  if (changes.length) notify(changes.join('  •  '), 1450)
 }
 async function dispatch(a) {
   if (a === 'sound' || a === 'music') {
@@ -867,7 +1238,7 @@ async function dispatch(a) {
   if (busy) return
   busy = true
   const pending = setTimeout(() => {
-    if ($('#loading').hidden && !$('#chapter') && !$('.rolling')) document.body.classList.add('waiting')
+    if ($('#loading').hidden && !$('#chapter') && !$('.rolling') && windowId !== 'story') document.body.classList.add('waiting')
   }, 600)
   try {
     await act(a, pending)
