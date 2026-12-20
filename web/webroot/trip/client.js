@@ -267,19 +267,33 @@ function showLosses(prev, next) {
     ], { duration: 950, easing: 'ease-in' }).finished.then(() => chip.remove())
   }
 }
+function rewardChip(id, start) {
+  const gold = id === 'payout' || id === 'chest' || id === 'coin'
+  const chip = el('div', '', 'reward' + (gold ? ' gold-drop' : ''))
+  if (id === 'payout') chip.classList.add('payout-coin')
+  chip.innerHTML = icon(gold ? 'coin' : id === 'energy' ? 'bolt' : document.getElementById(id) ? id : 'bag')
+  chip.style.left = start.x + 'px'
+  chip.style.top = start.y + 'px'
+  document.body.append(chip)
+  return chip
+}
+
+// Keep a visible pickup cue without travel or spinning in reduced motion mode.
+function fadeReward(id, start) {
+  const chip = rewardChip(id, start)
+  return chip.animate([
+    { opacity: 0 }, { opacity: 1, offset: .18 },
+    { opacity: 1, offset: .65 }, { opacity: 0 },
+  ], 420).finished.finally(() => chip.remove())
+}
+
 // A short fountain carries the drop away from the tile. It then bends towards
 // the HUD, accelerating along a second arc. Only transforms run per frame.
 function flyReward(id, start, end, bounds, index, count, delayMs) {
   const payout = id === 'payout'
   const chest = id === 'chest' || payout
   const gold = chest || id === 'coin'
-  const chip = el('div', '', 'reward' + (gold ? ' gold-drop' : ''))
-  if (payout) chip.classList.add('payout-coin')
-  chip.innerHTML = icon(gold ? 'coin' : id === 'energy' ? 'bolt' : document.getElementById(id) ? id : 'bag')
-  chip.style.left = start.x + 'px'
-  chip.style.top = start.y + 'px'
-  document.body.append(chip)
-
+  const chip = rewardChip(id, start)
   const width = bounds.width
   const inward = start.x < bounds.left + width / 2 ? 1 : -1
   // Alternate sides so neighbouring coins never trace a single file.
@@ -354,7 +368,7 @@ async function payWinnings({ win, coins }) {
 }
 
 async function collectRewards(indices, prev, next) {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
   const bounds = $('#game').getBoundingClientRect()
   const stats = [...document.querySelectorAll('.stat')]
   const destinations = [...stats, $('[data-act=bag]')]
@@ -365,7 +379,7 @@ async function collectRewards(indices, prev, next) {
   const amounts = [prev.lives, prev.armor, prev.coins]
   const boxes = indices.filter(i => prev.slots[i] === 'chest')
   let chests = boxes.length
-  if (chests) {
+  if (chests && !reduced) {
     sound('unlock')
     await stage?.openChests(boxes)
   }
@@ -383,6 +397,10 @@ async function collectRewards(indices, prev, next) {
     const chest = id === 'chest'
     const count = chest ? Math.round(gold / chests) : 1
     targets[i].firstElementChild?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 165, fill: 'forwards' })
+    if (reduced) {
+      flights.push(fadeReward(id, start))
+      continue
+    }
     if (chest) {
       gold -= count
       chests--
