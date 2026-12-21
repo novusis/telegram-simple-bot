@@ -12,12 +12,16 @@
     <link rel="preconnect" href="https://storage.googleapis.com" />
     <title>Treasure Trip</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="style.css?v=23" />
+    <link rel="stylesheet" href="style.css?v=29" />
     <link rel="stylesheet" href="shops.css?v=8" />
     <script>
       if (location.hash.includes('tgWebAppData')) {
         const api = document.createElement('script')
         api.src = 'https://telegram.org/js/telegram-web-app.js'
+        api.onload = () => {
+          window.Telegram.WebApp.ready()
+          window.Telegram.WebApp.expand()
+        }
         document.head.append(api)
       }
     </script>
@@ -312,7 +316,21 @@
       </symbol>
       <symbol id="go" viewBox="0 0 24 24"><path fill="currentColor" d="M5 3v18l15-9z" /></symbol>
     </svg>
-    <main>
+    <div id="splash" role="status">
+      <div class="splash-title">
+        <img src="treasure-title.webp" alt="Treasure Trip" fetchpriority="high" />
+        <i class="gem-light" aria-hidden="true"></i>
+      </div>
+      <div class="loading-chest" aria-hidden="true">
+        <img src="treasure-chest.webp" alt="" fetchpriority="high" />
+        <i class="gem-light gem-left"></i>
+        <i class="gem-light gem-center"></i>
+        <i class="gem-light gem-right"></i>
+      </div>
+      <div class="splash-track" aria-hidden="true"></div>
+      <span>Загрузка…</span>
+    </div>
+    <main inert>
       <section id="intro">
         <div class="sparkles"></div>
         <div class="start">
@@ -337,16 +355,18 @@
           <div class="track"><i></i></div>
         </div>
         <div id="targets"></div>
-        <div id="tip"></div>
         <footer>
-          <div id="combat-gear" hidden>
-            <div id="weapon-info" aria-live="polite" aria-atomic="true">
-              <span id="weapon-art" aria-hidden="true"></span>
-              <span id="weapon-uses"></span>
+          <div class="action-info">
+            <div id="combat-gear" hidden>
+              <div id="weapon-info" aria-live="polite" aria-atomic="true">
+                <span id="weapon-art" aria-hidden="true"></span>
+                <span id="weapon-uses"></span>
+              </div>
+              <button data-act="change_weapon" id="switch-weapon" aria-label="Сменить оружие">
+                <svg aria-hidden="true"><use href="#rotate" /></svg>
+              </button>
             </div>
-            <button data-act="change_weapon" id="switch-weapon" aria-label="Сменить оружие">
-              <svg aria-hidden="true"><use href="#rotate" /></svg>
-            </button>
+            <div id="tip"></div>
           </div>
           <button data-act="bag" aria-label="Рюкзак">
             <svg><use href="#bag" /></svg>
@@ -390,13 +410,18 @@
         </article>
       </div>
       <div id="loading" hidden role="status">
-        <svg><use href="#chest" /></svg>
+        <div class="loading-chest" aria-hidden="true">
+          <img src="treasure-chest.webp" alt="" />
+          <i class="gem-light gem-left"></i>
+          <i class="gem-light gem-center"></i>
+          <i class="gem-light gem-right"></i>
+        </div>
         <label for="progress">Загружаем локацию</label>
         <progress id="progress" max="100" value="0"></progress>
         <span></span>
       </div>
       <div id="toast" hidden></div>
     </main>
-    <script type="module" src="client.js?v=45"></script>
+    <script type="module" src="client.js?v=49"></script>
   </body>
 </html>

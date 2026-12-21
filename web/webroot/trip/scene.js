@@ -507,12 +507,12 @@ export function createStage(canvas, targets) {
       sleeve.quaternion.setFromUnitVectors(up, wrist.sub(elbow).normalize())
     }
     effects.draw(scene, camera)
-    if (overlay.hidden) tick = requestAnimationFrame(frame)
+    if (overlay.hidden || overlay.inert) tick = requestAnimationFrame(frame)
   }
   const overlay = document.querySelector('#modal')
   new MutationObserver(() => {
-    if (visible && overlay.hidden && !tick) tick = requestAnimationFrame(frame)
-  }).observe(overlay, { attributeFilter: ['hidden'] })
+    if (visible && (overlay.hidden || overlay.inert) && !tick) tick = requestAnimationFrame(frame)
+  }).observe(overlay, { attributeFilter: ['hidden', 'inert'] })
   document.addEventListener('visibilitychange', () => {
     if (visible && !tick && !document.hidden) tick = requestAnimationFrame(frame)
   })
@@ -551,11 +551,11 @@ export function createStage(canvas, targets) {
       }
       render(performance.now())
     },
-    async preload(state, zone) {
+    async preload(state, zone, cast) {
       await actorsReady
       return actors?.preload([
         'glove', 'coin', 'live', 'armor', 'enemy', path.landmark(zone),
-        ...state.slots, ...state.bag.map(item => item.id),
+        ...state.slots, ...state.bag.map(item => item.id), ...cast,
       ]) ?? []
     },
     sync,

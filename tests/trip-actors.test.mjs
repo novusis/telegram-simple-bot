@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { Box3 } from '../web/webroot/trip/vendor/three.module.min.js'
+import { graphic } from '../web/webroot/trip/graphics.js'
 import { createActors } from '../web/webroot/trip/actors.js'
 
 // Load the shipped rigs through the same Three.js loader as the Mini App.
@@ -13,11 +14,10 @@ globalThis.createImageBitmap = async blob => {
   assert.equal(new DataView(await blob.arrayBuffer()).getUint16(0), 0xffd8)
   return {width: 1024, height: 1024}
 }
-const fetchBlob = globalThis.fetch
-globalThis.fetch = async request => String(request.url || request).startsWith('blob:')
-  ? fetchBlob(request) : new Response(await readFile(new URL(request.url)))
-
-const actors = createActors(() => {}, path => new URL('../web/webroot/trip/' + path, import.meta.url))
+const index = await readFile(new URL('../web/webroot/trip/index.html', import.meta.url), 'utf8')
+const version = index.match(/name="graphics-version" content="([a-f0-9]{16})"/)[1]
+const resolve = path => graphic(path, version)
+const actors = createActors(() => {}, resolve)
 for (const id of ['enemy', 'enemy_ghost_boss', 'enemy_crocodile', 'enemy_devil', 'enemy_wizard', 'fox', 'guard', 'princess']) {
   test(id + ' loops smoothly and restores its idle pose after a strike', async () => {
     await Promise.all(actors.preload([id]))
@@ -92,7 +92,7 @@ test('a delayed model shares one request and retries a temporary failure', async
   const original = globalThis.fetch
   let attempts = 0
   const loaded = []
-  const library = createActors(id => loaded.push(id), path => new URL('../web/webroot/trip/' + path, import.meta.url))
+  const library = createActors(id => loaded.push(id), resolve)
   try {
     globalThis.fetch = request => ++attempts === 1 ? Promise.resolve(new Response(null, { status: 503 })) : original(request)
     const [first] = library.preload(['coin'])

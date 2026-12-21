@@ -4,7 +4,24 @@ import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=11'
 
 import { graphic } from './graphics.js'
 
-for (const name of ['cover', 'comic/1', 'comic/2', 'comic/4', 'comic/princess']) {
+const cover = new Image()
+cover.fetchPriority = 'high'
+cover.src = graphic('cover.jpg')
+document.documentElement.style.setProperty('--cover', 'url("' + cover.src + '")')
+// Keep the menu usable even if the remote artwork stalls.
+const splash = document.querySelector('#splash')
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
+Promise.all([
+  pause(reducedMotion ? 0 : 1050),
+  Promise.race([cover.decode().catch(error => console.warn('Cover unavailable', error)), pause(4000)]),
+]).then(() => {
+  document.body.classList.add('cover-ready')
+  document.querySelector('main').inert = false
+  setTimeout(() => splash.remove(), reducedMotion ? 0 : 450)
+})
+
+for (const name of ['comic/1', 'comic/2', 'comic/4', 'comic/princess']) {
   document.documentElement.style.setProperty('--' + name.replace('/', '-'), 'url("' + graphic(name + '.jpg') + '")')
 }
 
@@ -489,18 +506,19 @@ function drawControls(s) {
   if (!enemy) $('#main').insertAdjacentHTML('afterbegin', icon(loot ? 'chest' : 'forward'))
   $('#alt').hidden = !enemy
   const alternate = nextWeapon(s)
-  const canSwitch = Boolean(alternate && alternate !== weapon)
-  $('#combat-gear').hidden = !enemy || (!weapon && !canSwitch)
+  const canSwitch = Boolean(enemy && alternate && alternate !== weapon)
+  $('#combat-gear').hidden = !weapon && !canSwitch
   $('#weapon-info').hidden = !weapon
   $('#switch-weapon').hidden = !canSwitch
   if (canSwitch) $('#switch-weapon').setAttribute('aria-label', 'Сменить оружие на ' + names[alternate.id])
   $('#tip').hidden = Boolean(enemy)
-  if (enemy && weapon) {
+  if (weapon) {
     $('#weapon-art').innerHTML = icon(weapon.id)
     $('#weapon-uses').textContent = weapon.count
     const uses = weapon.id === 'item_bow' ? 'выстрелов' : 'ударов'
     $('#weapon-info').setAttribute('aria-label', names[weapon.id] + ', осталось ' + uses + ' ' + weapon.count)
-  } else if (!enemy) {
+  }
+  if (!enemy) {
     $('#tip').textContent = s.step < 4
       ? 'Нажми на добычу или забери всё'
       : loot
@@ -659,9 +677,18 @@ function badge(stage) {
   if (stage) badge.innerHTML = icon('gift-' + art)
   return badge
 }
+function chapterCast() {
+  return state.mission.stage ? ['fox', 'princess'] : ['fox']
+}
 function tableau(...ids) {
   const host = el('div', '', 'tableau ' + (ids.includes('princess') ? 'together' : ids.includes('guard') ? 'waiting-guard' : 'solo'))
-  stage?.portrait(host, ids).catch(error => console.warn('Portrait unavailable', error))
+  // Keep the comic still for unavailable models only, never as a loading frame.
+  if (stage) {
+    host.classList.add('pending')
+    stage.portrait(host, ids)
+      .catch(error => console.warn('Portrait unavailable', error))
+      .finally(() => host.classList.remove('pending'))
+  }
   return host
 }
 function menu() {
@@ -834,7 +861,7 @@ async function prepareLocation(zone) {
           state = data
           update(10)
         }),
-        stage ? null : import('./scene.js?v=26')
+        stage ? null : import('./scene.js?v=27')
           .then(m => { stage = m.createStage($('#world'), targets) })
           .catch(() => notify('Режим без 3D')),
       ])
@@ -842,7 +869,7 @@ async function prepareLocation(zone) {
     update(20)
     zone ??= state.zone
     const painting = loadPainting(zone)
-    const models = (await stage?.preload(state, zone)) ?? []
+    const models = (await stage?.preload(state, zone, chapterCast())) ?? []
     const tasks = [painting, ...models]
     let done = 0
     await Promise.race([
@@ -892,7 +919,7 @@ async function reveal(chapter, zone = state.zone, onContinue) {
     screen.classList.add('opening')
     sound('chapter')
     if (!reduced) $('#world').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1050, easing: 'ease-out' })
-    const medallion = tableau(...(state.mission.stage ? ['fox', 'princess'] : ['fox']))
+    const medallion = tableau(...chapterCast())
     const heading = el('h2', name)
     heading.dataset.title = name
     panel.append(medallion, el('small', 'Глава ' + (zone + 1)), heading, el('p', story))
@@ -949,11 +976,11 @@ async function act(a, pending) {
   if (a.startsWith('preview:')) {
     const zone = Number(a.slice(8))
     const scroll = $('article').scrollTop
-    close()
-    finishChapter?.()
     await prepareLocation(zone)
     clearTimeout(pending)
     await fadeBoard()
+    finishChapter?.()
+    close()
     panorama($('#land'), zone)
     stage?.setTheme(zone)
     return reveal(true, zone, () => {
@@ -966,13 +993,21 @@ async function act(a, pending) {
   if (a.startsWith('story:')) return storyPage(Number(a.slice(6)))
   if (a === 'close' && windowId === 'story') {
     if (!openingStory) return menu()
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
-      await $('#modal').animate([{opacity: 1}, {opacity: 0}], { duration: 450, easing: 'ease-in-out' }).finished
     openingStory = false
     seenStory = true
     try { localStorage.setItem(storyKey, '1') } catch {}
-    close()
-    return reveal(true, state.zone, showBonus)
+    // Start the camera behind the opaque prologue before fading it out.
+    const prologue = $('#modal')
+    prologue.inert = true
+    try {
+      await reveal(true, state.zone, showBonus)
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+        await prologue.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: 'ease-in-out' }).finished
+    } finally {
+      close()
+      prologue.inert = false
+    }
+    return
   }
   switch (a) {
     case 'play':
@@ -1317,6 +1352,4 @@ document.addEventListener('click', (e) => {
 window.addEventListener('load', () => {
   bindTelegramAudio(tg())
   if (!$('#intro').hidden) wake()
-  tg()?.ready()
-  tg()?.expand()
 })

@@ -53,13 +53,30 @@ main {
   box-shadow: 0 0 60px #0a152580;
   container-type: inline-size;
 }
-#intro {
+#intro::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
   background:
     linear-gradient(transparent 70%, #10222c 94%),
     var(--cover) center top/100% 100%;
 }
+body:not(.cover-ready)::before,
+body:not(.cover-ready) #intro::before,
+body:not(.cover-ready) .sparkles {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cover-ready::before,
+  .cover-ready #intro::before,
+  .cover-ready .sparkles {
+    animation: cover-in .85s ease-out both;
+  }
+}
+@keyframes cover-in { from { opacity: 0 } to { opacity: 1 } }
 @media (max-aspect-ratio: 1/2) {
-  #intro {
+  #intro::before {
     background-size:
       100% 100%,
       112% auto;
@@ -352,10 +369,6 @@ h2 {
 }
 #tip,
 #toast {
-  position: absolute;
-  top: 82%;
-  width: 94%;
-  left: 3%;
   font-size: clamp(13px, 3.65cqw, 18px);
   text-shadow:
     0 2px 2px #142038,
@@ -363,6 +376,7 @@ h2 {
   pointer-events: none;
 }
 #toast {
+  position: absolute;
   z-index: 7;
   top: 19%;
   width: max-content;
@@ -495,9 +509,6 @@ h2 {
   #controls button {
     height: 38px;
   }
-  #tip {
-    top: 79%;
-  }
   footer .primary,
   #chapter .primary,
   .start .primary {
@@ -535,7 +546,7 @@ h2 {
     font-size: 14px;
     padding: 3px 0;
   }
-  #intro {
+  #intro::before {
     background-size:
       100% 100%,
       112% auto;
@@ -701,13 +712,13 @@ h2 {
   z-index: 5;
   pointer-events: none;
 }
-#game.travelling :is(footer, #place, #targets, #tip) {
+#game.travelling :is(footer > button, #switch-weapon, #place, #targets, #tip) {
   opacity: 0;
   pointer-events: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-  #game :is(footer, #place, #targets, #tip) { transition: opacity .36s }
-  #game.travelling :is(footer, #place, #targets, #tip) { transition-duration: .18s }
+  #game :is(footer > button, #switch-weapon, #place, #targets, #tip) { transition: opacity .36s }
+  #game.travelling :is(footer > button, #switch-weapon, #place, #targets, #tip) { transition-duration: .18s }
 }
 #land {
   transform-origin: center top;
@@ -869,10 +880,120 @@ h2 {
   color: #fff3ca;
   font-size: 5cqw;
 }
-#loading svg {
-  width: 19cqw;
-  height: 19cqw;
+.loading-chest {
+  width: min(53cqw, 248px);
+  position: relative;
+  aspect-ratio: 650 / 487;
+  pointer-events: none;
+  filter: drop-shadow(0 10px 12px #020e20aa);
 }
+#splash {
+  --unit: min(1vw, .6dvh, 5.4px);
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  background: radial-gradient(ellipse at 50% 46%, #137885, #0b344c 47%, #031325 88%);
+  color: #ffe7af;
+  text-shadow: 0 2px 3px #091220;
+  font-size: clamp(13px, 3.5vmin, 18px);
+}
+.splash-title {
+  position: relative;
+  width: calc(100 * var(--unit));
+  aspect-ratio: 941 / 470;
+  filter: drop-shadow(0 6px 7px #00132dc9);
+}
+#splash .loading-chest {
+  margin-top: calc(10 * var(--unit));
+  width: calc(67 * var(--unit));
+  background: radial-gradient(ellipse, #ffdf6780, transparent 70%);
+}
+.splash-title img,
+.loading-chest img {
+  display: block;
+  width: 100%;
+}
+/* Anchor each light to a facet in the source artwork. */
+.gem-light {
+  position: absolute;
+  pointer-events: none;
+  translate: -50% -50%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(#fff 1%, #abffffbf 7%, #19eaff80 26%, #00bfff00 70%);
+  mix-blend-mode: screen;
+}
+.splash-title .gem-light { left: 49.8%; top: 24%; width: 15%; --phase: -.38s }
+.gem-left { left: 31.4%; top: 36.6%; width: 22%; --phase: -.95s }
+.gem-center { left: 62.3%; top: 33%; width: 30%; --phase: 0s }
+.gem-right { left: 73.9%; top: 43.5%; width: 21%; --phase: -1.52s }
+.gem-light::before,
+.gem-light::after {
+  content: '';
+  position: absolute;
+  inset: 11%;
+  background: radial-gradient(white 12%, #c3ffff 36%, transparent 73%);
+  clip-path: polygon(50% 0, 54% 40%, 72% 28%, 60% 46%, 100% 50%, 60% 54%,
+    72% 72%, 54% 60%, 50% 100%, 46% 60%, 28% 72%, 40% 54%, 0 50%, 40% 46%, 28% 28%, 46% 40%);
+  transform: scale(.55);
+}
+.gem-light::after { opacity: 0 }
+.splash-track {
+  margin: calc(12 * var(--unit)) 0 14px;
+  width: calc(54 * var(--unit));
+  height: 10px;
+  border-radius: 8px;
+  background: #081b30;
+  box-shadow: 0 0 0 2px #be7524, 0 -1px 0 2px #ffea92, 0 3px 5px #051421;
+  overflow: hidden;
+}
+.splash-track::after {
+  content: '';
+  display: block;
+  width: 50%;
+  height: 100%;
+  margin: auto;
+  border-radius: inherit;
+  background: linear-gradient(#fff4a2, #ffab19);
+}
+.cover-ready #splash {
+  opacity: 0;
+  pointer-events: none;
+}
+body:not(.cover-ready) .start { animation: none }
+@media (prefers-reduced-motion: no-preference) {
+  #splash { transition: opacity .4s ease-in }
+  .gem-light { animation: radiance 2.1s ease-in-out var(--phase) infinite }
+  .gem-light::before { animation: glint 2.1s ease-in-out var(--phase) infinite }
+  .gem-light::after { animation: mote 2.1s ease-out var(--phase) infinite }
+  .gem-left::after, .splash-title .gem-light::after { scale: -1 1 }
+  .loading-chest {
+    animation: chest-float 1.8s ease-in-out infinite alternate;
+  }
+  .splash-track::after { animation: seek 1s ease-in-out infinite alternate }
+}
+@keyframes radiance {
+  0%, 55%, 100% { opacity: .38 }
+  17%, 32% { opacity: 1 }
+}
+@keyframes glint {
+  0%, 51%, 100% { transform: scale(0) rotate(-26deg) }
+  18% { transform: scale(1.25) rotate(10deg) }
+  35% { transform: scale(.45) rotate(30deg) }
+}
+@keyframes mote {
+  0%, 16% { opacity: 0; transform: scale(0) }
+  32% { opacity: 1; transform: translate(26%, -39%) scale(.43) }
+  72%, 100% { opacity: 0; transform: translate(44%, -107%) scale(.12) rotate(85deg) }
+}
+@keyframes seek {
+  from { transform: translateX(-50%) }
+  to { transform: translateX(50%) }
+}
+@keyframes chest-float { to { transform: translateY(-7px) } }
 #loading span {
   font-size: 4cqw;
   color: #ffdc68;
@@ -1044,7 +1165,7 @@ article[data-view=story] .buttons button {
 }
 @keyframes homecoming { from { filter: brightness(.7) } to { filter: brightness(1.14) } }
 @keyframes unlock { to { transform: translateY(-110%) } }
-.tableau:not(.rendered)::before {
+.tableau:not(.rendered, .pending)::before {
   content: '';
   display: block;
   width: 100%;
@@ -1151,22 +1272,31 @@ main:has(#toast:not([hidden])) #tip { visibility: hidden }
   mask-image: radial-gradient(closest-side, black 15%, transparent);
 }
 
-/* Compact weapon controls above the action row. */
+.action-info {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 1dvh);
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 3cqw;
+  pointer-events: none;
+}
+#tip { flex: 1; text-wrap: balance }
+#switch-weapon { pointer-events: auto }
 #combat-gear, #weapon-info {
   display: flex;
   align-items: center;
   gap: 3px;
 }
 #combat-gear {
-  position: absolute;
-  left: 0;
-  bottom: calc(100% + 1dvh);
+  flex: none;
   filter: drop-shadow(0 2px 2px #0b1029bd);
 }
 #weapon-art { display: flex }
-#weapon-art svg { width: clamp(28px, 9cqw, 42px); height: clamp(28px, 9cqw, 42px) }
+#weapon-art svg { width: clamp(40px, 13cqw, 60px); height: clamp(40px, 13cqw, 60px) }
 #weapon-uses {
-  font-size: clamp(18px, 5.6cqw, 26px);
+  font-size: clamp(26px, 8cqw, 38px);
   color: #ffe577;
   -webkit-text-stroke: 3px #131932;
   paint-order: stroke fill;
