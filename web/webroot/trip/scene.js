@@ -227,7 +227,7 @@ export function createStage(canvas, targets) {
     }
     hand.add(weapon)
   }
-  const actorsReady = import('./actors.js?v=11')
+  const actorsReady = import('./actors.js?v=15')
     .then(({ createActors }) => {
       actors = createActors(id => {
         if (id === 'glove') {

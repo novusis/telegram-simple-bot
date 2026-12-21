@@ -26,6 +26,69 @@ const supported = new Set([
 const loader = new GLTFLoader()
 const paint = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.67, metalness: 0.04 })
 
+// The wizard has a single open paw bone. Curl the fingers around the shaft
+// in bind space and let the staff drive the grip throughout every clip.
+function gripStaff({ scene, animations }) {
+  // Move the grip 6 cm toward the wrist in hand space, leaving the bind pose intact.
+  const staffBone = scene.getObjectByName('Weapon')
+  if (!staffBone) return
+  staffBone.position.setLength(staffBone.position.length() - .06)
+
+  // Keep the forward tilt and turn the tip counterclockwise as seen from +Z.
+  const tilt = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), T.MathUtils.degToRad(6))
+  tilt.premultiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), T.MathUtils.degToRad(7)))
+  const rotation = new T.Quaternion()
+  for (const clip of animations) {
+    const track = clip.tracks.find(t => t.name === 'Weapon.quaternion')
+    if (!track) continue
+    for (let i = 0; i < track.values.length; i += 4) {
+      rotation.fromArray(track.values, i).multiply(tilt).toArray(track.values, i)
+    }
+  }
+
+  const seen = new Set()
+  scene.traverse(mesh => {
+    if (!mesh.isSkinnedMesh) return
+    const { position, normal, skinIndex, skinWeight } = mesh.geometry.attributes
+    // Both material primitives share the same vertex buffers.
+    if (seen.has(position)) return
+    seen.add(position)
+    const { bones, boneInverses } = mesh.skeleton
+    const hand = bones.findIndex(b => b.name === 'Hand-1')
+    const staff = bones.findIndex(b => b.name === 'Weapon')
+    if (hand < 0 || staff < 0) return
+    const center = new T.Vector3().setFromMatrixPosition(boneInverses[staff]).negate()
+    const v = new T.Vector3()
+    const n = new T.Vector3()
+    for (let i = 0; i < position.count; i++) {
+      if (skinIndex.getX(i) !== hand && skinIndex.getY(i) !== hand) continue
+      v.fromBufferAttribute(position, i).sub(center)
+      // In this mesh the fingers extend along -X and the thumb sits on the +Z side.
+      const thumb = T.MathUtils.smoothstep(v.z, .065, .115) * T.MathUtils.smoothstep(v.x, .005, .06)
+      const blend = Math.max(thumb, T.MathUtils.smoothstep(-v.x, -.12, -.045))
+      if (!blend) continue
+      // Rotate +Z up. The fingers wrap from behind the shaft, the thumb crosses its front.
+      const angle = Math.max(0, 1.2 - v.x * 19 - v.z * 1.4)
+      const radius = .073 + v.y * .4
+      const sin = Math.sin(angle), cos = Math.cos(angle)
+      const curled = new T.Vector3(Math.max(0, v.x) - radius * sin, v.z * .78 - .045, -radius * cos)
+      curled.lerp(new T.Vector3(v.x * 1.3 - .098, v.z - .084, -.78 * v.y + .011), thumb)
+      v.lerp(curled, blend)
+      v.add(center)
+      position.setXYZ(i, v.x, v.y, v.z)
+      n.fromBufferAttribute(normal, i)
+      const facing = new T.Vector3(n.x * cos - n.y * sin, n.z, -n.x * sin - n.y * cos)
+      facing.lerp(new T.Vector3(n.x, n.z, -n.y), thumb)
+      n.lerp(facing, blend).normalize()
+      normal.setXYZ(i, n.x, n.y, n.z)
+      // Feather the grip into the original wrist weights at the cuff.
+      skinIndex.setXYZW(i, staff, skinIndex.getX(i), skinIndex.getY(i), skinIndex.getZ(i))
+      skinWeight.setXYZW(i, blend, (1 - blend) * skinWeight.getX(i),
+        (1 - blend) * skinWeight.getY(i), (1 - blend) * (skinWeight.getZ(i) + skinWeight.getW(i)))
+    }
+  })
+}
+
 async function load(url) {
   for (let attempt = 0; ; attempt++) {
     const controller = new AbortController()
@@ -52,6 +115,7 @@ export function createActors(ready, resolve = graphic) {
       const file = files[id] || id
       const url = resolve('rigs/' + file + '.glb')
       const task = load(url).then(asset => {
+        if (id === 'enemy_wizard') gripStaff(asset)
         asset.scene.traverse(node => {
           if (!node.isMesh) return
           const cast = file.startsWith('cast/')
