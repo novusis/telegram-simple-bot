@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta
@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://storage.googleapis.com" />
     <title>Treasure Trip</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="style.css?v=29" />
+    <link rel="stylesheet" href="style.css?v=31" />
     <link rel="stylesheet" href="shops.css?v=8" />
     <script>
       if (location.hash.includes('tgWebAppData')) {
@@ -186,8 +186,10 @@
         <circle cx="9" cy="8" r="4" />
         <path d="M2 20a7 6 0 0 1 14 0m0-16a4 4 0 0 1 0 8m2 2q4 1 4 6" />
       </symbol>
-      <symbol id="prefix" viewBox="0 0 24 24">
-        <path stroke="#ffdc73" d="m3 6 5 5 4-8 4 8 5-5-2 11H5zm3 14h12" />
+      <symbol id="language" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <ellipse cx="12" cy="12" rx="4.5" ry="10" />
+        <path d="M2 12h20M4 6.5h16M4 17.5h16" />
       </symbol>
       <symbol id="home" viewBox="0 0 24 24"><path d="m2 11 10-9 10 9m-18-1v11h6v-7h4v7h6V10" /></symbol>
       <symbol id="paylist" viewBox="0 0 24 24">
@@ -328,17 +330,24 @@
         <i class="gem-light gem-right"></i>
       </div>
       <div class="splash-track" aria-hidden="true"></div>
-      <span>Загрузка…</span>
+      <span data-ru="Загрузка…">Loading…</span>
     </div>
     <main inert>
-      <section id="intro">
+      <section id="intro" aria-label="Treasure Trip">
+        <div class="menu-art" aria-hidden="true">
+          <img class="valley" src="menu-valley.webp" alt="" fetchpriority="high" />
+          <img class="heroes" src="menu-heroes.webp" alt="" fetchpriority="high" />
+          <img class="branch left" src="menu-branch.webp" alt="" />
+          <img class="branch right" src="menu-branch.webp" alt="" />
+          <img class="menu-title" src="treasure-title.webp" alt="" />
+        </div>
         <div class="sparkles"></div>
         <div class="start">
-          <button data-act="top" aria-label="Рекорды">
+          <button data-act="top" aria-label="Leaderboard" data-ru-aria-label="Рекорды">
             <svg><use href="#trophy" /></svg>
           </button>
           <button class="primary" data-act="play">
-            <svg><use href="#go" /></svg>Играть
+            <svg><use href="#go" /></svg><span data-ru="Играть">Play</span>
           </button>
         </div>
       </section>
@@ -362,26 +371,26 @@
                 <span id="weapon-art" aria-hidden="true"></span>
                 <span id="weapon-uses"></span>
               </div>
-              <button data-act="change_weapon" id="switch-weapon" aria-label="Сменить оружие">
+              <button data-act="change_weapon" id="switch-weapon" aria-label="Switch weapon" data-ru-aria-label="Сменить оружие">
                 <svg aria-hidden="true"><use href="#rotate" /></svg>
               </button>
             </div>
             <div id="tip"></div>
           </div>
-          <button data-act="bag" aria-label="Рюкзак">
+          <button data-act="bag" aria-label="Backpack" data-ru-aria-label="Рюкзак">
             <svg><use href="#bag" /></svg>
           </button>
           <button id="main" class="primary"></button>
-          <button id="alt" data-act="run" aria-label="Уйти за одну жизнь" hidden>
-            Уйти
+          <button id="alt" data-act="run" aria-label="Flee for one heart" data-ru-aria-label="Уйти за одну жизнь" hidden>
+            <b data-ru="Уйти">Flee</b>
             <span
               >−1<svg><use href="#live" /></svg
             ></span>
           </button>
         </footer>
       </section>
-      <nav id="controls" aria-label="Опции">
-        <button data-act="music" aria-label="Музыка" aria-pressed="true">
+      <nav id="controls" aria-label="Options" data-ru-aria-label="Опции">
+        <button data-act="music" aria-label="Music" data-ru-aria-label="Музыка" aria-pressed="true">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M9 17V5l12-2v12M9 8l12-2" />
             <ellipse cx="6" cy="18" rx="3" ry="2.5" />
@@ -389,21 +398,30 @@
             <path class="slash" d="M3 3l18 18" />
           </svg>
         </button>
-        <button data-act="options" aria-label="Меню" title="Опции">
+        <button data-act="options" aria-label="Menu" data-ru-aria-label="Меню" title="Options" data-ru-title="Опции">
           <svg><use href="#menu" /></svg>
         </button>
       </nav>
       <dialog id="options" aria-labelledby="options-title">
-        <button class="close" data-act="dismiss" aria-label="Закрыть">×</button>
-        <h2 id="options-title">Опции</h2>
-        <button data-act="sound"><svg><use href="#speaker" /></svg>Звуковые эффекты</button>
-        <button data-act="music">Музыка</button>
+        <button class="close" data-act="dismiss" aria-label="Close" data-ru-aria-label="Закрыть">×</button>
+        <h2 id="options-title"><span data-ru="Опции">Options</span></h2>
+        <button data-act="sound"><svg><use href="#speaker" /></svg><span data-ru="Звуковые эффекты">Sound effects</span></button>
+        <button data-act="music"><span data-ru="Музыка">Music</span></button>
+        <fieldset id="languages" disabled>
+          <legend data-ru="Язык игры">Game language</legend>
+          <div>
+            <button data-act="language:auto" data-ru="Авто">Auto</button>
+            <button data-act="language:ru" lang="ru">Русский</button>
+            <button data-act="language:en" lang="en">English</button>
+          </div>
+          <small role="status"></small>
+        </fieldset>
       </dialog>
       <div id="fx"></div>
       <div id="modal" hidden>
         <article>
           <div class="window-title">
-            <button class="close" data-act="close" aria-label="Закрыть">×</button> <small id="label"></small>
+            <button class="close" data-act="close" aria-label="Close" data-ru-aria-label="Закрыть">×</button> <small id="label"></small>
             <h2></h2>
           </div>
           <div id="content"></div>
@@ -416,12 +434,12 @@
           <i class="gem-light gem-center"></i>
           <i class="gem-light gem-right"></i>
         </div>
-        <label for="progress">Загружаем локацию</label>
+        <label for="progress"><span data-ru="Загружаем локацию">Loading area</span></label>
         <progress id="progress" max="100" value="0"></progress>
         <span></span>
       </div>
       <div id="toast" hidden></div>
     </main>
-    <script type="module" src="client.js?v=49"></script>
+    <script type="module" src="client.js?v=53"></script>
   </body>
 </html>

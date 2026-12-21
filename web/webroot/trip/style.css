@@ -28,7 +28,7 @@ body:before {
   inset: -30px;
   background:
     linear-gradient(#0e223b88, #102339cc),
-    var(--cover) center/cover;
+    url(menu-valley.webp) center/cover;
   filter: blur(24px);
 }
 section,
@@ -53,37 +53,105 @@ main {
   box-shadow: 0 0 60px #0a152580;
   container-type: inline-size;
 }
-#intro::before {
+/* Keep the game and buttons in the portrait column. Only the scenery spans the viewport. */
+main:has(#intro:not([hidden])) {
+  overflow: visible;
+}
+.menu-art {
+  position: absolute;
+  inset: 0 auto 0 50%;
+  translate: -50% 0;
+  width: 100vw;
+  overflow: hidden;
+  pointer-events: none;
+  background: #2199de;
+}
+.menu-art :where(img) {
+  position: absolute;
+  object-fit: contain;
+}
+.valley {
+  inset: -2%;
+  width: 104%;
+  height: 104%;
+  object-fit: cover;
+  object-position: 52% 72%;
+}
+.heroes {
+  top: 26%;
+  left: 0;
+  width: 100%;
+  height: 59%;
+  filter: drop-shadow(0 6px 5px #23180780);
+}
+.menu-title {
+  top: 3%;
+  left: 6%;
+  width: 88%;
+  height: 22%;
+  filter: drop-shadow(0 4px 4px #12263680);
+}
+.branch {
+  top: -2vmin;
+  width: 44vmin;
+}
+.branch.left { left: -2vmin }
+.branch.right { right: -2vmin; scale: -1 1 }
+.menu-art::after {
   content: '';
   position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    linear-gradient(transparent 70%, #10222c 94%),
-    var(--cover) center top/100% 100%;
+  inset: 72% 0 0;
+  background: linear-gradient(transparent, #06172bea);
+}
+#intro:not([hidden]) ~ #controls {
+  right: calc(50% - 50vw + max(14px, env(safe-area-inset-right)));
+}
+@media (max-aspect-ratio: 1/1) {
+  .menu-title {
+    top: max(8%, var(--top));
+    height: 19%;
+  }
+  .heroes { top: 28%; height: 57% }
 }
 body:not(.cover-ready)::before,
-body:not(.cover-ready) #intro::before,
+body:not(.cover-ready) .menu-art,
 body:not(.cover-ready) .sparkles {
   opacity: 0;
 }
 @media (prefers-reduced-motion: no-preference) {
   .cover-ready::before,
-  .cover-ready #intro::before,
+  .cover-ready .menu-art,
   .cover-ready .sparkles {
     animation: cover-in .85s ease-out both;
   }
+  .valley, .heroes {
+    transition: transform .65s ease-out;
+  }
+  .valley {
+    transform: translate(calc(var(--look-x, 0) * -.5%), calc(var(--look-y, 0) * -.7%));
+    animation: panorama 12s ease-in-out infinite alternate;
+  }
+  .heroes {
+    transform: translate(calc(var(--look-x, 0) * .85vmin), calc(var(--look-y, 0) * .5vmin));
+    animation: foreground 12s ease-in-out infinite alternate;
+  }
+  .branch { animation: foliage 7s ease-in-out infinite alternate }
+  .branch.right { animation-delay: -4s }
+}
+@keyframes panorama {
+  from { translate: -1.4% -.4% }
+  to { translate: 1.4% .4% }
+}
+@keyframes foreground {
+  from { translate: .55vmin .25vmin }
+  to { translate: -.55vmin -.25vmin }
+}
+@keyframes foliage {
+  from { translate: -.9vmin -.5vmin }
+  to { translate: .9vmin .5vmin }
 }
 @keyframes cover-in { from { opacity: 0 } to { opacity: 1 } }
-@media (max-aspect-ratio: 1/2) {
-  #intro::before {
-    background-size:
-      100% 100%,
-      112% auto;
-    background-repeat: no-repeat;
-    background-color: #10222c;
-  }
-}
+
 button {
   font: inherit;
   color: inherit;
@@ -423,6 +491,22 @@ h2 {
   width: 100%;
   margin-top: 10px;
 }
+#languages {
+  margin: 20px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+#languages legend { color: #fff4cb; margin: auto }
+#languages div { display: grid; grid-template-columns: 1fr 1.2fr 1.2fr; gap: 4px }
+#languages button { padding-inline: 2px; font-size: 14px; border-radius: 12px }
+#languages button[aria-pressed=true] {
+  color: #41250a;
+  text-shadow: 0 1px #fff6ac;
+  background: linear-gradient(#fff29b, #f2aa37);
+  box-shadow: inset 0 2px #fffbc6, inset 0 -4px #b86518, 0 3px #11172a;
+}
+#languages small { display: block; margin-top: 12px; font: 600 13px system-ui; color: #cde8ff }
 article,
 #options {
   position: relative;
@@ -545,12 +629,6 @@ h2 {
   .stat {
     font-size: 14px;
     padding: 3px 0;
-  }
-  #intro::before {
-    background-size:
-      100% 100%,
-      112% auto;
-    background-position: center 30%;
   }
 }
 .flat #targets button:not(.empty) {

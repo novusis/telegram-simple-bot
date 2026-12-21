@@ -1,20 +1,33 @@
+import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=2'
 // Import audio only here. Different URL versions create independent music players.
 import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=17'
-import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=11'
+import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=13'
 
 import { graphic } from './graphics.js'
 
-const cover = new Image()
-cover.fetchPriority = 'high'
-cover.src = graphic('cover.jpg')
-document.documentElement.style.setProperty('--cover', 'url("' + cover.src + '")')
-// Keep the menu usable even if the remote artwork stalls.
+localizePage()
+const intro = document.querySelector('#intro')
+const artwork = intro.querySelector('.menu-art')
+const layers = [...artwork.querySelectorAll('img')].map(img => img.decode())
+// Keep the menu usable even if an image stalls.
 const splash = document.querySelector('#splash')
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
+const motionPreference = matchMedia('(prefers-reduced-motion: reduce)')
+const reducedMotion = motionPreference.matches
+function look(x, y) {
+  artwork.style.setProperty('--look-x', x)
+  artwork.style.setProperty('--look-y', y)
+}
+window.addEventListener('pointermove', event => {
+  if (intro.hidden || motionPreference.matches) return
+  look(2 * event.clientX / innerWidth - 1, 2 * event.clientY / innerHeight - 1)
+})
+document.documentElement.addEventListener('pointerleave', () => look(0, 0))
+window.addEventListener('pointercancel', () => look(0, 0))
+
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 Promise.all([
   pause(reducedMotion ? 0 : 1050),
-  Promise.race([cover.decode().catch(error => console.warn('Cover unavailable', error)), pause(4000)]),
+  Promise.race([Promise.allSettled(layers), pause(4000)]),
 ]).then(() => {
   document.body.classList.add('cover-ready')
   document.querySelector('main').inert = false
@@ -26,46 +39,48 @@ for (const name of ['comic/1', 'comic/2', 'comic/4', 'comic/princess']) {
 }
 
 const $ = (selector) => document.querySelector(selector)
-const names = {
-  coin: 'Монета',
-  chest: 'Сундук золота',
-  live: 'Сердце',
-  armor: 'Щит',
-  energy: 'Энергия',
-  fists: 'Кулаки',
-  enemy: 'Скелет',
-  enemy_wizard: 'Маг',
-  enemy_devil: 'Демон',
-  enemy_ghost_boss: 'Призрак',
-  enemy_crocodile: 'Крокодил',
-  shop: 'Лавка',
-  items_shop: 'Оружейная',
-  slot_machine: 'Казино',
-  item_woodcutters_ax: 'Топор',
-  item_shot_sword: 'Короткий меч',
-  item_bow: 'Лук',
-  item_smarty_hat: 'Шляпа',
-  empty: 'Пусто',
-}
-const lands = [
-  ['Родная деревня', 'На старой карте проступил путь к сокровищам.'],
-  ['Забытый город', 'Под плющом на арке высечен знак горного озера.'],
-  ['Горный оазис', 'В водопаде блеснул осколок золотой пирамиды.'],
-  ['Земли песков', 'За пирамидой лестница уходит прямо в облака.'],
-  ['Туманные острова', 'Последний подвесной мост ведёт в топь.'],
-  ['Древние болота', 'Синие огни указывают вход в подземелье.'],
-  ['Лабиринт Мармука', 'Доверься сквозняку. Он приведёт к выходу.'],
-  ['Ветры силы', 'Крылья мельниц крутятся в сторону заката.'],
-  ['Лиловые холмы', 'За полями лаванды слышен шёпот деревьев.'],
-  ['Священные рощи', 'Между корней спрятан ключ от сокровищницы.'],
-  ['Золотые сокровища', 'Среди золота лежит карта затонувшего дворца.'],
-  ['Мглистые топи', 'Деревянный настил обрывается у самой воды.'],
-  ['Подводные дворцы', 'Жемчужная тропа ведёт обратно к свету.'],
-  ['Серебряные луга', 'Белые цветы растут вдоль следов великана.'],
-  ['Затерянная долина', 'В пасти каменного зверя пылает огонь.'],
-  ['Огненный город', 'За лавой виднеется последняя вершина.'],
-  ['На вершине', 'Ты нашёл храм над облаками. Как далеко ты зайдёшь?'],
+const itemNames = () => ({
+  coin: tr('Монета'),
+  chest: tr('Сундук золота'),
+  live: tr('Сердце'),
+  armor: tr('Щит'),
+  energy: tr('Энергия'),
+  fists: tr('Кулаки'),
+  enemy: tr('Скелет'),
+  enemy_wizard: tr('Маг'),
+  enemy_devil: tr('Демон'),
+  enemy_ghost_boss: tr('Призрак'),
+  enemy_crocodile: tr('Крокодил'),
+  shop: tr('Лавка'),
+  items_shop: tr('Оружейная'),
+  slot_machine: tr('Казино'),
+  item_woodcutters_ax: tr('Топор'),
+  item_shot_sword: tr('Короткий меч'),
+  item_bow: tr('Лук'),
+  item_smarty_hat: tr('Шляпа'),
+  empty: tr('Пусто'),
+})
+let names = itemNames()
+const chapters = () => [
+  [tr('Родная деревня'), tr('На старой карте проступил путь к сокровищам.')],
+  [tr('Забытый город'), tr('Под плющом на арке высечен знак горного озера.')],
+  [tr('Горный оазис'), tr('В водопаде блеснул осколок золотой пирамиды.')],
+  [tr('Земли песков'), tr('За пирамидой лестница уходит прямо в облака.')],
+  [tr('Туманные острова'), tr('Последний подвесной мост ведёт в топь.')],
+  [tr('Древние болота'), tr('Синие огни указывают вход в подземелье.')],
+  [tr('Лабиринт Мармука'), tr('Доверься сквозняку. Он приведёт к выходу.')],
+  [tr('Ветры силы'), tr('Крылья мельниц крутятся в сторону заката.')],
+  [tr('Лиловые холмы'), tr('За полями лаванды слышен шёпот деревьев.')],
+  [tr('Священные рощи'), tr('Между корней спрятан ключ от сокровищницы.')],
+  [tr('Золотые сокровища'), tr('Среди золота лежит карта затонувшего дворца.')],
+  [tr('Мглистые топи'), tr('Деревянный настил обрывается у самой воды.')],
+  [tr('Подводные дворцы'), tr('Жемчужная тропа ведёт обратно к свету.')],
+  [tr('Серебряные луга'), tr('Белые цветы растут вдоль следов великана.')],
+  [tr('Затерянная долина'), tr('В пасти каменного зверя пылает огонь.')],
+  [tr('Огненный город'), tr('За лавой виднеется последняя вершина.')],
+  [tr('На вершине'), tr('Ты нашёл храм над облаками. Как далеко ты зайдёшь?')],
 ]
+let lands = chapters()
 const icon = (id) => '<svg><use href="#' + id + '"/></svg>'
 const el = (tag, text, cls) => {
   const node = document.createElement(tag)
@@ -80,7 +95,7 @@ const actionIcons = {
   top: 'trophy',
   map: 'map',
   help: 'help',
-  prefix: 'prefix',
+  language: 'language',
   friends: 'friends',
   journal: 'journal',
   home: 'home',
@@ -135,7 +150,6 @@ let state,
   finished,
   finishChapter
 const tg = () => window.Telegram?.WebApp
-const raw = new URLSearchParams(location.hash.slice(1)).get('tgWebAppData')
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 function notify(text, ms = 1900) {
   clearTimeout(timer)
@@ -190,12 +204,12 @@ function modal(id, label, title, ...content) {
   $('#modal').hidden = false
   $('article').scrollTop = 0
 }
-async function request(action) {
+async function request(action, timeout = 12000) {
   const res = await fetch('play', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg()?.initData || raw || '' },
     body: JSON.stringify({ action, revision: state?.revision }),
-    signal: AbortSignal.timeout?.(12000),
+    signal: AbortSignal.timeout?.(timeout),
   })
   if (!res.ok) throw new Error(String(res.status))
   const data = await res.json()
@@ -221,7 +235,7 @@ function map() {
   const cards = lands.map(([title], index) => {
     const from = index * state.interval || 1
     const playable = state.demo || from <= state.best
-    const card = playable ? button(title, 'preview:' + index, 'line preview') : line(title, 'Шаг ' + from)
+    const card = playable ? button(title, 'preview:' + index, 'line preview') : line(title, tr('Шаг ') + from)
     if (playable) card.append(el('b', '▶  ' + from))
     const image = el('div', '', 'thumbnail')
     panorama(image, index)
@@ -232,16 +246,16 @@ function map() {
   })
   modal(
     'map',
-    'Открыто ' + Math.min(lands.length, 1 + Math.floor(state.best / state.interval)) + ' из ' + lands.length,
-    'Карта мира',
+    tr('Открыто ') + Math.min(lands.length, 1 + Math.floor(state.best / state.interval)) + tr(' из ') + lands.length,
+    tr('Карта мира'),
     el(
       'p',
       state.demo
-        ? 'Нажми на главу для просмотра заставки. В демо доступны все 17.'
-        : 'Нажми на открытую главу, чтобы повторить заставку.',
+        ? tr('Нажми на главу для просмотра заставки. В демо доступны все 17.')
+        : tr('Нажми на открытую главу, чтобы повторить заставку.'),
     ),
     ...cards,
-    button('Дальше', 'resume'),
+    button(tr('Дальше'), 'resume'),
   )
   const article = $('article')
   article.scrollTop = Math.max(0, $('.here').offsetTop - article.clientHeight / 2)
@@ -487,7 +501,7 @@ function drawControls(s) {
   const enemy = s.slots.find((id) => s.enemies[id])
   const loot = s.slots.some((id) => id !== 'empty' && !s.shops[id])
   const weapon = s.bag.find((item) => item.active)
-  $('#step').textContent = 'Путь • ' + s.step
+  $('#step').textContent = tr('Путь • ') + s.step
   $('#zone').textContent = lands[s.zone][0]
   $('.track i').style.width = (s.zone === 16 ? 100 : (100 * (s.step % s.interval)) / s.interval) + '%'
   targets.forEach((b, i) => {
@@ -497,12 +511,12 @@ function drawControls(s) {
     b.disabled = id === 'empty'
     b.replaceChildren()
     if (id !== 'empty') b.append(el('span', names[id] + (danger ? '  −' + danger.damage : '')))
-    else b.setAttribute('aria-label', 'Пусто')
+    else b.setAttribute('aria-label', tr('Пусто'))
     if (id !== 'empty') b.removeAttribute('aria-label')
   })
   $('#main').dataset.act = enemy ? 'fight_weapon' : loot ? 'collect_all' : 'walk'
   $('#main').classList.toggle('fight', !!enemy)
-  $('#main').textContent = enemy ? 'Атаковать' : loot ? 'Взять всё' : 'Идти дальше'
+  $('#main').textContent = enemy ? tr('Атаковать') : loot ? tr('Взять всё') : tr('Идти дальше')
   if (!enemy) $('#main').insertAdjacentHTML('afterbegin', icon(loot ? 'chest' : 'forward'))
   $('#alt').hidden = !enemy
   const alternate = nextWeapon(s)
@@ -510,25 +524,25 @@ function drawControls(s) {
   $('#combat-gear').hidden = !weapon && !canSwitch
   $('#weapon-info').hidden = !weapon
   $('#switch-weapon').hidden = !canSwitch
-  if (canSwitch) $('#switch-weapon').setAttribute('aria-label', 'Сменить оружие на ' + names[alternate.id])
+  if (canSwitch) $('#switch-weapon').setAttribute('aria-label', tr('Сменить оружие на ') + names[alternate.id])
   $('#tip').hidden = Boolean(enemy)
   if (weapon) {
     $('#weapon-art').innerHTML = icon(weapon.id)
     $('#weapon-uses').textContent = weapon.count
-    const uses = weapon.id === 'item_bow' ? 'выстрелов' : 'ударов'
-    $('#weapon-info').setAttribute('aria-label', names[weapon.id] + ', осталось ' + uses + ' ' + weapon.count)
+    const uses = weapon.id === 'item_bow' ? tr('выстрелов') : tr('ударов')
+    $('#weapon-info').setAttribute('aria-label', names[weapon.id] + tr(', осталось ') + uses + ' ' + weapon.count)
   }
   if (!enemy) {
     $('#tip').textContent = s.step < 4
-      ? 'Нажми на добычу или забери всё'
+      ? tr('Нажми на добычу или забери всё')
       : loot
-        ? 'Путь свободен. Собери добычу'
-        : 'Зайди в лавку или иди дальше'
+        ? tr('Путь свободен. Собери добычу')
+        : tr('Зайди в лавку или иди дальше')
   }
 }
 function gearCard(item, canEquip) {
   const fists = item.id === 'fists'
-  const title = fists ? 'Кулаки' : names[item.id]
+  const title = fists ? tr('Кулаки') : names[item.id]
   const card = el(canEquip ? 'button' : 'div', '', 'gear')
   card.classList.toggle('equipped', item.active)
   if (canEquip) {
@@ -538,10 +552,10 @@ function gearCard(item, canEquip) {
   const image = el('span', '', 'product')
   image.innerHTML = icon(item.id)
   const info = el('span', title, 'gear-name')
-  if (!fists) info.append(el('span', 'Заряды × ' + item.count, 'amount'))
+  if (!fists) info.append(el('span', tr('Заряды × ') + item.count, 'amount'))
   card.append(image, info)
   const chance = Math.round(item.chance * 100)
-  const odds = el('span', 'Шанс атаки', 'odds')
+  const odds = el('span', tr('Шанс атаки'), 'odds')
   const bar = el('span', '', 'odds-bar')
   bar.style.setProperty('--chance', chance + '%')
   odds.append(el('strong', chance + '%'), bar)
@@ -549,7 +563,7 @@ function gearCard(item, canEquip) {
   if (item.active) {
     const badge = el('span', '', 'gear-check')
     badge.innerHTML = icon('equipped')
-    badge.ariaLabel = 'Выбрано'
+    badge.ariaLabel = tr('Выбрано')
     image.append(badge)
   }
   return card
@@ -561,25 +575,25 @@ function inventory() {
   for (const item of [...state.bag, fists]) list.append(gearCard(item, canEquip))
   const stats = el('div', '', 'bag-stats')
   for (const [id, name, value] of [
-    ['bolt', 'Энергия', state.energy],
-    ['trophy', 'Бои', state.kills],
+    ['bolt', tr('Энергия'), state.energy],
+    ['trophy', tr('Бои'), state.kills],
   ]) {
     const stat = el('div', name)
     stat.insertAdjacentHTML('afterbegin', icon(id))
     stat.append(el('strong', value))
     stats.append(stat)
   }
-  const note = 'Шанс атаки — вероятность победить без урона. Удар оружием тратит один заряд, кулаки доступны всегда.'
+  const note = tr('Шанс атаки — вероятность победить без урона. Удар оружием тратит один заряд, кулаки доступны всегда.')
   modal(
     'bag',
     '',
-    'Рюкзак',
-    el('div', canEquip ? 'Выбери оружие' : 'Снаряжение', 'shelf'),
+    tr('Рюкзак'),
+    el('div', canEquip ? tr('Выбери оружие') : tr('Снаряжение'), 'shelf'),
     list,
     el('p', note, 'bag-note'),
-    el('div', 'Статистика похода', 'shelf'),
+    el('div', tr('Статистика похода'), 'shelf'),
     stats,
-    button('Вернуться', 'close', 'primary'),
+    button(tr('Вернуться'), 'close', 'primary'),
   )
 }
 let shopTimer
@@ -587,9 +601,9 @@ function shop(id) {
   clearInterval(shopTimer)
   if (!state.shops[id]) return close()
   const slots = id === 'slot_machine'
-  const rows = slots ? [...casino(state, sound), button('Таблица выплат', 'payouts')] : [el('div', '', 'awning')]
-  rows.push(...merchandise(id, state, names), button('Дальше', 'resume'))
-  modal(id, '', slots ? 'Казино' : names[id], ...rows)
+  const rows = slots ? [...casino(state, sound), button(tr('Таблица выплат'), 'payouts')] : [el('div', '', 'awning')]
+  rows.push(...merchandise(id, state, names), button(tr('Дальше'), 'resume'))
+  modal(id, '', slots ? tr('Казино') : names[id], ...rows)
   wallet(state.coins)
   const promo = state.starsPromo
   if (!promo || !state.shops[id].some(item => item.stars)) return
@@ -608,7 +622,7 @@ function shop(id) {
   tick()
 }
 function soundControl() {
-  const b = button('Эффекты', 'sound')
+  const b = button(tr('Эффекты'), 'sound')
   b.insertAdjacentHTML('afterbegin', icon('speaker'))
   return b
 }
@@ -616,12 +630,12 @@ function syncAudio() {
   const on = !document.body.classList.contains('muted')
   for (const b of document.querySelectorAll('[data-act=music]')) {
     b.setAttribute('aria-pressed', String(musicEnabled))
-    b.title = musicEnabled ? 'Выключить музыку' : 'Включить музыку'
-    if (!b.querySelector('svg')) b.textContent = musicEnabled ? 'Музыка вкл.' : 'Музыка выкл.'
+    b.title = musicEnabled ? tr('Выключить музыку') : tr('Включить музыку')
+    if (!b.querySelector('svg')) b.textContent = musicEnabled ? tr('Музыка вкл.') : tr('Музыка выкл.')
   }
   for (const b of document.querySelectorAll('[data-act=sound]')) {
     b.setAttribute('aria-pressed', String(on))
-    b.title = on ? 'Выключить эффекты' : 'Включить эффекты'
+    b.title = on ? tr('Выключить эффекты') : tr('Включить эффекты')
     b.querySelector('use').setAttribute('href', on ? '#speaker' : '#silent')
   }
 }
@@ -644,33 +658,34 @@ function comicPanel(id, description, speech, speaker, caption) {
 function storyPage(index) {
   const pages = [
     [
-      [1, 'Лис обнимает принцессу на закате.', 'Я люблю тебя.\nЯ всегда буду тебя защищать.', 'fox'],
-      [2, 'У ворот тюрьмы стражник останавливает Лиса.', 'Она собирала травы. Её обвинили в колдовстве!', 'guard', 'Позже…'],
+      [1, tr('Лис обнимает принцессу на закате.'), tr('Я люблю тебя.\nЯ всегда буду тебя защищать.'), 'fox'],
+      [2, tr('У ворот тюрьмы стражник останавливает Лиса.'), tr('Она собирала травы. Её обвинили в колдовстве!'), 'guard', tr('Позже…')],
     ],
     [
-      [3, 'Принцесса за решёткой. Стражник показывает монету.', 'За её свободу — ' + state.ransom.goal.toLocaleString('ru-RU') + ' монет.', 'guard'],
-      [4, 'Лис отправляется за сокровищами.', 'Я соберу выкуп.\nЖди меня!', 'fox'],
+      [3, tr('Принцесса за решёткой. Стражник показывает монету.'), tr('За её свободу — ') + state.ransom.goal.toLocaleString(language) + tr(' монет.'), 'guard'],
+      [4, tr('Лис отправляется за сокровищами.'), tr('Я соберу выкуп.\nЖди меня!'), 'fox'],
     ],
   ]
-  const back = button(index ? 'Назад' : 'Пропустить', index ? 'story:0' : 'close')
-  const next = button(index ? (openingStory ? 'В путь' : 'К меню') : 'Далее', index ? 'close' : 'story:1', 'primary')
+  const back = button(index ? tr('Назад') : tr('Пропустить'), index ? 'story:0' : 'close')
+  const next = button(index ? (openingStory ? tr('В путь') : tr('К меню')) : tr('Далее'), index ? 'close' : 'story:1', 'primary')
   next.querySelector('svg')?.remove()
   const nav = group(back, el('span', (index + 1) + ' / 2'), next)
   modal('story', '', '', ...pages[index].map(args => comicPanel(...args)), nav)
   next.focus({ preventScroll: true })
 }
-const gifts = [
-  ['Кольцо рассвета', 'Подарить принцессе кольцо с солнечным камнем.', '«Теперь у меня всегда с собой кусочек нашего заката!»', 'ring'],
-  ['Дом у озера', 'Построить дом для двоих на лесной поляне.', '«А на крыльце мы будем встречать рассвет».', 'house'],
-  ['Зимний сад', 'Вырастить целебные травы даже среди снегов.', '«Эти травы помогут всей деревне!»', 'garden'],
-  ['Небесный корабль', 'Вместе увидеть острова над облаками.', '«Куда летим, капитан?»', 'airship'],
-  ['Звёздная башня', 'Построить обсерваторию и дать имя новой звезде.', '«Смотри, две звезды рядом. Как мы с тобой!»', 'tower'],
+const rewards = () => [
+  [tr('Кольцо рассвета'), tr('Подарить принцессе кольцо с солнечным камнем.'), tr('«Теперь у меня всегда с собой кусочек нашего заката!»'), 'ring'],
+  [tr('Дом у озера'), tr('Построить дом для двоих на лесной поляне.'), tr('«А на крыльце мы будем встречать рассвет».'), 'house'],
+  [tr('Зимний сад'), tr('Вырастить целебные травы даже среди снегов.'), tr('«Эти травы помогут всей деревне!»'), 'garden'],
+  [tr('Небесный корабль'), tr('Вместе увидеть острова над облаками.'), tr('«Куда летим, капитан?»'), 'airship'],
+  [tr('Звёздная башня'), tr('Построить обсерваторию и дать имя новой звезде.'), tr('«Смотри, две звезды рядом. Как мы с тобой!»'), 'tower'],
 ]
+let gifts = rewards()
 function prize(stage) {
-  if (!stage) return ['Выкуп', 'Освободить принцессу из темницы.', '«Ты сдержал обещание!»', 'princess']
+  if (!stage) return [tr('Выкуп'), tr('Освободить принцессу из темницы.'), tr('«Ты сдержал обещание!»'), 'princess']
   return gifts[stage - 1]
 }
-const gold = value => value.toLocaleString('ru-RU')
+const gold = value => value.toLocaleString(language)
 function badge(stage) {
   const art = prize(stage)[3]
   const badge = el('span', '', 'prize ' + art)
@@ -694,15 +709,15 @@ function tableau(...ids) {
 function menu() {
   modal(
     'menu',
-    state.demo ? 'Локальное демо' : 'Treasure Trip',
+    state.demo ? tr('Локальное демо') : 'Treasure Trip',
     state.name,
-    button('Продолжить', 'resume', 'primary'),
-    group(button('Рекорды', 'top'), button('Правила', 'help')),
-    group(soundControl(), button('Музыка', 'music')),
-    group(button('Карта', 'map'), button('Журнал', 'journal')),
-    group(button('Обращение', 'prefix'), button('Друзья', 'friends')),
-    group(button('Пролог', 'story:0'), button('Домой', 'confirm')),
-    button('На главный экран', 'home'),
+    button(tr('Продолжить'), 'resume', 'primary'),
+    group(button(tr('Рекорды'), 'top'), button(tr('Правила'), 'help')),
+    group(soundControl(), button(tr('Музыка'), 'music')),
+    group(button(tr('Карта'), 'map'), button(tr('Журнал'), 'journal')),
+    group(button(tr('Язык'), 'language'), button(tr('Друзья'), 'friends')),
+    group(button(tr('Пролог'), 'story:0'), button(tr('Домой'), 'confirm')),
+    button(tr('На главный экран'), 'home'),
   )
   syncAudio()
 }
@@ -721,12 +736,12 @@ function nextScene() {
   camp.append(painting, tableau('fox', 'princess'), badge(i))
   const last = i + 1 === freeStage
   const page = el('section', '', 'reunion')
-  page.append(el('small', i ? 'Мечта сбылась' : 'Обещание Лиса'),
-    el('h2', i ? prize(i)[0] : 'Принцесса свободна!'), camp,
+  page.append(el('small', i ? tr('Мечта сбылась') : tr('Обещание Лиса')),
+    el('h2', i ? prize(i)[0] : tr('Принцесса свободна!')), camp,
     el('blockquote', prize(i)[2]),
-    el('strong', last ? 'Для души' : 'Следующая мечта'),
-    el('p', last ? 'Теперь каждый поход приносит очки выкупа. Сколько соберём вместе?' : prize(i + 1)[1]),
-    button(i + 1 < Math.min(state.mission.stage, freeStage) ? 'Далее' : 'К итогам', 'next-scene', 'primary'))
+    el('strong', last ? tr('Для души') : tr('Следующая мечта')),
+    el('p', last ? tr('Теперь каждый поход приносит очки выкупа. Сколько соберём вместе?') : prize(i + 1)[1]),
+    button(i + 1 < Math.min(state.mission.stage, freeStage) ? tr('Далее') : tr('К итогам'), 'next-scene', 'primary'))
   modal('reunion', '', '', page)
   sound('victory')
 }
@@ -739,7 +754,7 @@ function results(animate = false) {
   const advanced = run.mission.stage < Math.min(state.mission.stage, freeStage)
   const page = el('section', '', 'road')
   const stats = el('div', '', 'trip-stats')
-  const numbers = ['Шаги', 'Бои', 'Рекорд'].map(label => {
+  const numbers = [tr('Шаги'), tr('Бои'), tr('Рекорд')].map(label => {
     const cell = el('div', label)
     const number = el('b', '0')
     cell.prepend(number)
@@ -753,7 +768,7 @@ function results(animate = false) {
   const account = el('div', '', 'trip-account')
   const balance = el('b')
   const bar = el('i')
-  account.append(el('strong', endless ? 'Для души' : prize(info.stage)[0]), balance)
+  account.append(el('strong', endless ? tr('Для души') : prize(info.stage)[0]), balance)
   if (!endless) {
     const rail = el('div', '', 'trip-rail')
     rail.append(bar)
@@ -761,7 +776,7 @@ function results(animate = false) {
     account.append(rail)
   }
   const actions = el('div', '', 'trip-actions')
-  page.append(el('h2', 'Дорога домой'), stats, el('small', 'Добыто за поход'), loot, account, actions)
+  page.append(el('h2', tr('Дорога домой')), stats, el('small', tr('Добыто за поход')), loot, account, actions)
   modal('end', '', '', page)
   function draw(t) {
     const ease = x => 1 - (1 - Math.min(1, Math.max(x, 0))) ** 3
@@ -771,17 +786,17 @@ function results(animate = false) {
     amount.textContent = '+' + gold(Math.round(earned * ease((t - 490) / 960)))
     const fraction = ease((t - 1450) / 1250)
     if (endless) {
-      balance.textContent = 'Очки выкупа · ' + gold(score(info) + (animate ? Math.round(earned * fraction) : 0))
+      balance.textContent = tr('Очки выкупа · ') + gold(score(info) + (animate ? Math.round(earned * fraction) : 0))
     } else {
       const left = info.remaining - (animate ? Math.round(Math.min(info.remaining, earned) * fraction) : 0)
-      balance.textContent = left ? 'Осталось ' + gold(left) + ' из ' + gold(info.goal) : 'Цель достигнута!'
+      balance.textContent = left ? tr('Осталось ') + gold(left) + tr(' из ') + gold(info.goal) : tr('Цель достигнута!')
       bar.style.width = 100 * left / info.goal + '%'
     }
   }
   function done() {
     draw(2700)
-    actions.replaceChildren(button('Ещё раз', 'play', 'primary'),
-      group(button('Рекорды', 'top'), button('На главную', 'home')))
+    actions.replaceChildren(button(tr('Ещё раз'), 'play', 'primary'),
+      group(button(tr('Рекорды'), 'top'), button(tr('На главную'), 'home')))
   }
   if (!animate) return done()
   run.scene = info.stage
@@ -804,7 +819,7 @@ function results(animate = false) {
     if (advanced) nextScene()
     else done()
   }
-  actions.append(button('К итогам', 'skip-count'))
+  actions.append(button(tr('К итогам'), 'skip-count'))
   tick(start)
   if (!reduced && earned) {
     for (let i = 0; i < 14; i++) {
@@ -863,7 +878,7 @@ async function prepareLocation(zone) {
         }),
         stage ? null : import('./scene.js?v=27')
           .then(m => { stage = m.createStage($('#world'), targets) })
-          .catch(() => notify('Режим без 3D')),
+          .catch(() => notify(tr('Режим без 3D'))),
       ])
     }
     update(20)
@@ -897,7 +912,7 @@ async function play(opening = false) {
 }
 function showBonus() {
   if (state.bonus)
-    modal('bonus', 'Друзья', 'Подарок', button('Забрать ' + state.bonus + ' монет', 'bonus', 'primary'))
+    modal('bonus', tr('Друзья'), tr('Подарок'), button(tr('Забрать ') + state.bonus + tr(' монет'), 'bonus', 'primary'))
 }
 async function fadeBoard() {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
@@ -912,6 +927,7 @@ async function reveal(chapter, zone = state.zone, onContinue) {
   $('#toast').hidden = true
   const screen = el('div', '', 'passage')
   screen.id = 'chapter'
+  screen.dataset.zone = zone
 
   const panel = el('div', '', 'caption')
   if (chapter) {
@@ -922,11 +938,11 @@ async function reveal(chapter, zone = state.zone, onContinue) {
     const medallion = tableau(...chapterCast())
     const heading = el('h2', name)
     heading.dataset.title = name
-    panel.append(medallion, el('small', 'Глава ' + (zone + 1)), heading, el('p', story))
-    screen.append(button('Далее', 'continue', 'primary'))
+    panel.append(medallion, el('small', tr('Глава ') + (zone + 1)), heading, el('p', story))
+    screen.append(button(tr('Далее'), 'continue', 'primary'))
   } else {
     screen.style.setProperty('--duration', stepDuration + 'ms')
-    panel.append(el('strong', 'Шаг ' + step))
+    panel.append(el('strong', tr('Шаг ') + step))
   }
   screen.append(panel)
   $('main').append(screen)
@@ -1030,36 +1046,54 @@ async function act(a, pending) {
     case 'help':
       return modal(
         'help',
-        'Памятка',
-        'Как играть',
+        tr('Памятка'),
+        tr('Как играть'),
         el(
           'p',
-          'Собирай добычу на четырёх площадках. В сундуке от 5 до 15 монет. Раз в ' + state.interval + ' шагов открывается новая земля.',
+          tr('Собирай добычу на четырёх площадках. В сундуке от 5 до 15 монет. Раз в ') + state.interval + tr(' шагов открывается новая земля.'),
         ),
         el(
           'p',
-          'Нажми на врага, чтобы выбрать цель. Щит поглощает часть урона. Можно победить без урона даже кулаками. Оружие повышает шанс. Выбери его в рюкзаке во время боя.',
+          tr('Нажми на врага, чтобы выбрать цель. Щит поглощает часть урона. Можно победить без урона даже кулаками. Оружие повышает шанс. Выбери его в рюкзаке во время боя.'),
         ),
         el(
           'p',
-          'Уход стоит одно сердце. При нуле ещё можно выжить. Ниже нуля поход заканчивается. Рекорд — самый дальний шаг.',
+          tr('Уход стоит одно сердце. При нуле ещё можно выжить. Ниже нуля поход заканчивается. Рекорд — самый дальний шаг.'),
         ),
-        button('Назад', 'menu'),
+        button(tr('Назад'), 'menu'),
       )
     case 'map':
       return map()
     case 'friends': {
       const { friends, invite } = await request('friends')
-      const share = button('Пригласить друга', 'share', 'primary')
-      share.onclick = () => tg()?.openTelegramLink('https://t.me/share/url?url=' + encodeURIComponent(invite))
+      const share = button(tr('Пригласить друга'), 'share', 'primary')
+      share.onclick = async () => {
+        const app = tg()
+        if (!app || share.disabled) return
+        share.disabled = true
+        try {
+          if (app.shareMessage && app.isVersionAtLeast?.('8.0')) {
+            const { messageId } = await request('share')
+            if (messageId) {
+              app.shareMessage(messageId)
+              return
+            }
+          }
+        } catch (error) {
+          console.warn('Could not prepare invitation', error)
+        } finally {
+          share.disabled = false
+        }
+        app.openTelegramLink('https://t.me/share/url?url=' + encodeURIComponent(invite))
+      }
       return modal(
         'friends',
-        'В поход вместе',
-        'Друзья',
-        el('p', 'В начале похода активные друзья приносят монеты.'),
-        ...(invite ? [share] : [el('p', 'Приглашения доступны в Telegram')]),
+        tr('В поход вместе'),
+        tr('Друзья'),
+        el('p', tr('В начале похода активные друзья приносят монеты.')),
+        ...(invite ? [share] : [el('p', tr('Приглашения доступны в Telegram'))]),
         ...friends.map((name, i) => line(name, i + 1)),
-        button('Назад', 'menu'),
+        button(tr('Назад'), 'menu'),
       )
     }
     case 'share':
@@ -1068,43 +1102,36 @@ async function act(a, pending) {
       const { logs, step } = await request('journal')
       return modal(
         'journal',
-        'Шаг ' + step,
-        'Журнал',
+        tr('Шаг ') + step,
+        tr('Журнал'),
         ...(logs.length
           ? logs.map(([id, count, why]) =>
-              line((names[id] || id) + (why ? ' · ' + why : ''), count ? (count > 0 ? '+' : '') + count : ''),
+              line((names[id] || id) + (why ? ' · ' + journalReason(why) : ''), count ? (count > 0 ? '+' : '') + count : ''),
             )
-          : [el('p', 'На этом поле ещё нет событий')]),
-        button('Назад', 'menu'),
+          : [el('p', tr('На этом поле ещё нет событий'))]),
+        button(tr('Назад'), 'menu'),
       )
     }
-    case 'prefix':
-      return modal(
-        'prefix',
-        'Имя',
-        'Обращение',
-        group(...state.prefixes.map((p) => button(p || 'Без', 'prefix:' + p))),
-      )
     case 'payouts':
-      modal('slot_machine', '', 'Выплаты', payouts(state), button('К автомату', 'returnCasino', 'primary'))
+      modal('slot_machine', '', tr('Выплаты'), payouts(state), button(tr('К автомату'), 'returnCasino', 'primary'))
       return wallet(state.coins)
     case 'returnCasino':
       return shop('slot_machine')
     case 'confirm':
-      return modal('confirm', 'Дорога домой', 'Завершить поход?',
-        el('p', 'Засчитаем все добытые монеты, даже потраченные. Рекорд сохранится. В следующий поход ты отправишься с новым рюкзаком.'),
-        button('Вернуться домой', 'restart', 'primary'), button('Продолжить поход', 'close'))
+      return modal('confirm', tr('Дорога домой'), tr('Завершить поход?'),
+        el('p', tr('Засчитаем все добытые монеты, даже потраченные. Рекорд сохранится. В следующий поход ты отправишься с новым рюкзаком.')),
+        button(tr('Вернуться домой'), 'restart', 'primary'), button(tr('Продолжить поход'), 'close'))
     case 'end':
       return results()
     case 'top': {
       const data = await request('top')
       modal(
         'top',
-        data.demo ? 'Демо • на устройстве' : 'Топ путешественников',
-        'Рекорды',
-        line('Мой путь', data.best),
+        data.demo ? tr('Демо • на устройстве') : tr('Топ путешественников'),
+        tr('Рекорды'),
+        line(tr('Мой путь'), data.best),
         ...data.top.map(([n, v], i) => line(i + 1 + '. ' + n, v)),
-        button('Назад', finished ? 'end' : 'close'),
+        button(tr('Назад'), finished ? 'end' : 'close'),
       )
       return
     }
@@ -1137,7 +1164,7 @@ async function act(a, pending) {
   const fight = !!state.enemies[id]
   const shooting = fight && state.bag.some(item => item.active && item.id === 'item_bow')
   if (i >= 0 && !fight && state.slots.some((k) => state.enemies[k]))
-    return notify('Сначала победи врагов или уйди')
+    return notify(tr('Сначала победи врагов или уйди'))
   const walk = ['walk', 'run', 'collect_all'].includes(a)
   const moving = i >= 0 || walk
   let animationTime = moving ? 235 : 0
@@ -1199,7 +1226,7 @@ async function act(a, pending) {
   state = next
   if (next.invoice) {
     const app = tg()
-    if (!app?.openInvoice || !app.isVersionAtLeast('6.1')) return notify('Обновите Telegram')
+    if (!app?.openInvoice || !app.isVersionAtLeast('6.1')) return notify(tr('Обновите Telegram'))
     app.openInvoice(next.invoice, async (status) => {
       if (status === 'paid') {
         await delay(750)
@@ -1268,10 +1295,10 @@ async function act(a, pending) {
 function notifyChanges(prev, next) {
   const changes = []
   for (const [k, n] of [
-    ['lives', 'Жизнь'],
-    ['armor', 'Броня'],
-    ['coins', 'Монеты'],
-    ['kills', 'Бои'],
+    ['lives', tr('Жизнь')],
+    ['armor', tr('Броня')],
+    ['coins', tr('Монеты')],
+    ['kills', tr('Бои')],
   ]) {
     const delta = next[k] - prev[k]
     if (delta) changes.push(n + ' ' + (delta > 0 ? '+' : '') + delta)
@@ -1282,12 +1309,84 @@ function notifyChanges(prev, next) {
   }
   if (changes.length) notify(changes.join('  •  '), 1450)
 }
+const languages = $('#languages')
+let preference = 'auto'
+function applyLanguage(value) {
+  preference = value
+  localizePage(value)
+  names = itemNames()
+  lands = chapters()
+  gifts = rewards()
+  for (const option of languages.querySelectorAll('button')) {
+    option.setAttribute('aria-pressed', String(option.dataset.act === 'language:' + value))
+  }
+  languages.querySelector('small').textContent = value === 'auto'
+    ? tr('По языку Telegram') + ' · ' + (language === 'ru' ? 'Русский' : 'English')
+    : tr('Выбрано вручную')
+  syncAudio()
+}
+
+// Load only the preference on the title screen, without starting a trip or accepting an invite.
+const initialLanguage = request('language', 3500)
+  .then(data => applyLanguage(data.language ?? 'auto'))
+  .catch(() => applyLanguage('auto'))
+  .finally(() => { languages.disabled = busy })
+
+function translateView() {
+  if (!$('#game').hidden) {
+    drawControls(state)
+    $('#resources').querySelectorAll('.stat').forEach((stat, i) => {
+      stat.setAttribute('aria-label', names[['live', 'armor', 'coin'][i]])
+    })
+  }
+  const chapter = $('#chapter.opening')
+  if (chapter) {
+    const zone = Number(chapter.dataset.zone)
+    const [name, story] = lands[zone]
+    const title = chapter.querySelector('h2')
+    title.dataset.title = title.textContent = name
+    chapter.querySelector('small').textContent = tr('Глава ') + (zone + 1)
+    chapter.querySelector('p').textContent = story
+    chapter.querySelector('button').textContent = tr('Далее')
+  }
+  if (!windowId) return
+  if (windowId === 'bonus') return showBonus()
+  if (windowId === 'menu') return menu()
+  if (windowId === 'slot_machine' && $('#content [data-act="returnCasino"]')) return dispatch('payouts')
+  if (['shop', 'items_shop', 'slot_machine'].includes(windowId)) return shop(windowId)
+  // Only re-open read-only views. Never repeat an action that changes the board.
+  if (['map', 'top', 'friends', 'journal', 'help', 'bag', 'confirm'].includes(windowId)) dispatch(windowId)
+}
+
+async function saveLanguage(action) {
+  if (languages.disabled || busy || action === 'language:' + preference) return
+  languages.disabled = true
+  const before = language
+  try {
+    const data = await request(action)
+    if (action !== 'language:' + data.language) throw new Error('Language not saved')
+    applyLanguage(data.language)
+  } catch {
+    languages.querySelector('small').textContent = tr('Не удалось сохранить язык. Попробуй ещё раз.')
+    return
+  } finally {
+    languages.disabled = false
+  }
+  if (language !== before) translateView()
+}
+
 async function dispatch(a) {
   if (a === 'sound' || a === 'music') {
     if (a === 'music') toggleMusic()
     else sound('sound')
     return syncAudio()
   }
+  if (a === 'language') {
+    $('#options').showModal()
+    $('#languages [aria-pressed=true]')?.focus()
+    return
+  }
+  if (a.startsWith('language:')) return saveLanguage(a)
   if (a === 'dismiss') return $('#options').close()
   if (a === 'options') {
     if (busy || windowId || !$('#intro').hidden) return $('#options').showModal()
@@ -1295,28 +1394,31 @@ async function dispatch(a) {
   }
   if (busy) return
   busy = true
+  languages.disabled = true
   const pending = setTimeout(() => {
     if ($('#loading').hidden && !$('#chapter') && !$('.rolling') && windowId !== 'story') document.body.classList.add('waiting')
   }, 600)
   try {
+    await initialLanguage
     await act(a, pending)
   } catch (e) {
     if (!$('#intro').hidden) music('intro')
     if (e.message === '409') {
       await play().catch(() => home())
-      notify('Сохранение обновлено')
+      notify(tr('Сохранение обновлено'))
     } else {
       const message = {
-        401: 'Открой игру заново через бота',
-        403: 'Проверь имя пользователя в Telegram и владельца сохранения',
-        400: 'Ход недоступен',
-        502: 'Не удалось открыть счёт',
+        401: tr('Открой игру заново через бота'),
+        403: tr('Проверь имя пользователя в Telegram и владельца сохранения'),
+        400: tr('Ход недоступен'),
+        502: tr('Не удалось открыть счёт'),
       }[e.message]
-      notify(message || 'Нет связи. Открой игру заново для синхронизации', 3700)
+      notify(message || tr('Нет связи. Открой игру заново для синхронизации'), 3700)
       if (!message) home()
     }
   } finally {
     busy = false
+    languages.disabled = false
     clearTimeout(pending)
     document.body.classList.remove('waiting')
   }
