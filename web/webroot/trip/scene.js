@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.min.js'
-import { roadside, journey, glow } from './journey.js?v=17'
+import { roadside, journey, departure, glow } from './journey.js?v=18'
 import { summon, enchant } from './magic.js?v=1'
 import { model } from './models.js?v=17'
 
@@ -108,13 +108,14 @@ export function createStage(canvas, targets) {
     weapon,
     actionIndex = -1,
     attack = false
-  let width, height
+  let width, height, coverScale
   function resize(force = false) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight
     if (!w || !h || (!force && width === w && height === h)) return
     width = w
     height = h
+    coverScale = (h + 2) / land.offsetHeight
     renderer.setPixelRatio(Math.min(2, devicePixelRatio, Math.sqrt(1150000 / (w * h))))
     renderer.setSize(w, h, false)
     effects.resize()
@@ -310,6 +311,7 @@ export function createStage(canvas, targets) {
   }
   // Ease the remaining walking speed down to zero even on an early skip.
   function travelPose(now) {
+    if (trip.departing) return departure((now - trip.start) / 1000)
     const exit = trip.exit ? T.MathUtils.clamp((now - trip.exit) / trip.duration, 0, 1) : 0
     const clock = trip.exit ? trip.exit + trip.duration * (exit - exit * exit / 2) : now
     return journey(Math.max(0, clock - trip.start) / 1000, trip.chapter, trip.step, exit)
@@ -345,7 +347,13 @@ export function createStage(canvas, targets) {
       0.021 * sway + 0.032 * impact,
     )
     if (move) {
-      land.style.transform = `translateX(${-sway * 1.3}%) scale(${1 + 0.31 * lift})`
+      // Keep both atlas layers covering the canvas through the chapter crossfade.
+      const scale = Math.max(1 + 0.31 * lift, 1 + (coverScale - 1) * move.zoom)
+      land.style.transform = `translateX(${-sway * 1.3}%) scale(${scale})`
+      if (trip.onCovered && move.zoom === 1) {
+        trip.onCovered()
+        trip.onCovered = null
+      }
     }
     const positions = motes.attributes.position
     for (let i = 0; i < positions.count; i++) {
@@ -522,7 +530,7 @@ export function createStage(canvas, targets) {
       sleeve.quaternion.setFromUnitVectors(up, wrist.sub(elbow).normalize())
     }
     effects.draw(scene, camera)
-    if (overlay.hidden || overlay.inert) tick = requestAnimationFrame(frame)
+    if (overlay.hidden || overlay.inert || trip?.onCovered) tick = requestAnimationFrame(frame)
   }
   const overlay = document.querySelector('#modal')
   new MutationObserver(() => {
@@ -581,6 +589,13 @@ export function createStage(canvas, targets) {
     setTheme,
     hide() {
       visible = false
+    },
+    depart() {
+      if (!visible || !overlay.hidden) return
+      return new Promise(resolve => {
+        trip = { start: performance.now(), departing: true, onCovered: resolve }
+        if (!tick) tick = requestAnimationFrame(frame)
+      })
     },
     travel(chapter, step) {
       trip = { start: performance.now(), chapter, step }

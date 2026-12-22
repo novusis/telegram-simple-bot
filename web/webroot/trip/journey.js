@@ -110,6 +110,21 @@ export function roadside(scene, ground) {
   return { setZone, update, connect, refresh, landmark: zone => styles[zone][0] }
 }
 
+// Walk into the old scene before enlarging its painting behind the road.
+export function departure(seconds) {
+  const stepTime = .4
+  const forward = smooth(seconds / stepTime)
+  const zoom = smooth((seconds - stepTime) / .48)
+  return {
+    offset: 2.4 * forward,
+    approach: 2.4 * forward,
+    bob: Math.sin(forward * Math.PI * 2),
+    lift: .84 * zoom,
+    zoom,
+    fade: 1,
+  }
+}
+
 // Hold the vista until the player leaves. The descent is independent of
 // reading time, including taps made before the camera has finished rising.
 export function journey(seconds, chapter, step, exit = 0) {
@@ -121,6 +136,7 @@ export function journey(seconds, chapter, step, exit = 0) {
   const motion = chapter ? lift * .58 : lift
   return {
     lift,
+    zoom: chapter ? 1 - descent : 0,
     offset: stride * forward,
     bob: motion * Math.sin(beat),
     sway: motion * Math.sin(beat * 0.5),

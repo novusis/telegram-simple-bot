@@ -1075,7 +1075,7 @@ async function prepareLocation(zone, enter = false) {
           loadPainting(data.zone)
           update(10)
         }),
-        stage ? null : import('./scene.js?v=37')
+        stage ? null : import('./scene.js?v=38')
           .then(m => { stage = m.createStage($('#world'), targets) })
           .catch(() => notify(tr('Режим без 3D'))),
       ])
@@ -1135,11 +1135,12 @@ async function reveal(chapter, zone = state.zone, onContinue) {
   screen.dataset.zone = zone
 
   const panel = el('div', '', 'caption')
+  let arrival
   if (chapter) {
     music('travel', zone)
     screen.classList.add('opening')
     sound('chapter')
-    if (!reduced) $('#world').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1050, easing: 'ease-out' })
+    if (!reduced) arrival = $('#world').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1050, easing: 'ease-out' })
     const medallion = tableau(...chapterCast())
     const heading = el('h2', name)
     heading.dataset.title = name
@@ -1175,6 +1176,8 @@ async function reveal(chapter, zone = state.zone, onContinue) {
           const duration = 850
           stop?.()
           screen.inert = true
+          // Even an immediate tap must keep the painting full-size until the road is opaque.
+          await arrival.finished
           screen.classList.add('departing')
           stage?.descend(duration)
           await screen.animate([{ opacity: 1 }, { opacity: 0 }], {
@@ -1481,6 +1484,11 @@ async function act(a, pending) {
   if (chapter) {
     await prepareLocation(next.zone)
     clearTimeout(pending)
+    document.body.classList.remove('waiting')
+    if (!motionPreference.matches && stage) {
+      $('#game').classList.add('travelling')
+      await stage.depart()
+    }
     await fadeBoard()
   }
   redraw(prev)
