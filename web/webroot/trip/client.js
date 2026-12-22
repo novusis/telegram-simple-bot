@@ -938,7 +938,7 @@ function results(animate = false) {
   }
 }
 function flashDamage() {
-  $('#fx').animate([{ opacity: 0.55 }, { opacity: 0 }], 350)
+  $('#fx').animate([{ opacity: 0.8 }, { opacity: 0 }], 550)
 }
 const landscape = zone => graphic(zone < 9 ? 'lands.jpg' : 'lands2.jpg')
 const paintings = new Map()

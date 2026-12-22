@@ -588,7 +588,7 @@ h2 {
 #fx {
   pointer-events: none;
   opacity: 0;
-  background: linear-gradient(to top, #df1635, transparent 18%);
+  background: linear-gradient(to top, #ff182e, transparent 23%);
 }
 @keyframes pop {
   0% {
