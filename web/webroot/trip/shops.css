@@ -1,16 +1,9 @@
 button svg {
   flex-shrink: 0;
 }
-#main svg {
+#main > svg {
   width: 6.4cqw;
   height: 6.4cqw;
-}
-#main.fight {
-  font-size: 4.05cqw;
-  gap: 1cqw;
-}
-#main.fight svg {
-  width: 5.6cqw;
 }
 #content .buttons button {
   padding: 0 5px;

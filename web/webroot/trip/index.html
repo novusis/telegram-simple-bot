@@ -12,8 +12,8 @@
     <link rel="preconnect" href="https://storage.googleapis.com" />
     <title>Treasure Trip</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="style.css?v=32" />
-    <link rel="stylesheet" href="shops.css?v=8" />
+    <link rel="stylesheet" href="style.css?v=36" />
+    <link rel="stylesheet" href="shops.css?v=9" />
     <script>
       if (location.hash.includes('tgWebAppData')) {
         const api = document.createElement('script')
@@ -32,19 +32,17 @@
       aria-hidden="true"
       xmlns="http://www.w3.org/2000/svg"
     >
+      <symbol id="escape" viewBox="288 0 144 144" overflow="hidden">
+        <image href="gear.webp" width="432" height="288" />
+      </symbol>
       <symbol id="bolt" viewBox="0 0 24 24">
         <path d="M14 2 4 14h7l-1 8 10-13h-7z" fill="url(#gilt)" stroke="#ffec91" stroke-width="1.4" />
       </symbol>
       <symbol id="equipped" viewBox="0 0 24 24">
         <path d="m5 12 5 5 9-10" stroke="#142d32" stroke-width="4" />
       </symbol>
-      <symbol id="fists" viewBox="0 0 32 32">
-        <g stroke="#482138" stroke-width="1.5" fill="#e99053">
-          <path d="M7 14Q2 6 9 5l3 1q3-6 8-1 6-2 6 4 6 1 2 10l-5 6-13-1z" />
-          <path d="M12 6v6m8-7-1 8m7-4-2 6M7 23Q0 13 7 11l10 2q3 4-5 5" />
-          <path fill="#933f2c" d="M7 21h17v8H7z" />
-          <path fill="url(#gilt)" d="M12 21h7v7h-7z" />
-        </g>
+      <symbol id="fists" viewBox="144 0 144 144" overflow="hidden">
+        <image href="gear.webp" width="432" height="288" />
       </symbol>
       <symbol id="gift-ring" viewBox="0 0 48 48">
         <circle cx="24" cy="29" r="14" fill="none" stroke="#a25918" stroke-width="8"/>
@@ -137,29 +135,14 @@
           d="m12 1 3.4 7 7.6 1-5.5 5.5 1.3 7.5-6.8-3.6L5 22l1.4-7.5L1 9l7.6-1z"
         />
       </symbol>
-      <symbol id="item_shot_sword" viewBox="0 0 32 32">
-        <g stroke-width="1.5" stroke="#14244d">
-          <path fill="#dbfbff" d="M8 18 22 4 30 2l-2 8-14 14z" />
-          <path fill="#56b6ef" stroke="none" d="M11 21 29 3l-2 7-13 13z" />
-          <path fill="#8d381c" d="m2 27 8-8 3 3-8 8z" />
-          <path fill="url(#gilt)" d="m5 13 14 14-4 1L4 17z" />
-          <circle fill="#57f1fb" cx="11.5" cy="20.5" r="3" />
-          <circle fill="#ffb723" cx="4" cy="28" r="2.5" />
-        </g>
+      <symbol id="item_shot_sword" viewBox="144 144 144 144" overflow="hidden">
+        <image href="gear.webp" width="432" height="288" />
       </symbol>
-      <symbol id="item_woodcutters_ax" viewBox="0 0 32 32">
-        <path fill="#c47537" stroke="#50253b" d="m4 27 18-24 4 3L8 30z" />
-        <path fill="#608eca" stroke="#182750" stroke-width="1.5" d="M13 6 18 2q6 8 12 9 0 9-7 13l-5-7 1-4z" />
-        <path stroke="#daf5ff" stroke-width="3" d="M28 12q-1 6-5 9" />
-        <path stroke="#ffd652" stroke-width="4" d="m16 6 6 5" />
+      <symbol id="item_woodcutters_ax" viewBox="0 144 144 144" overflow="hidden">
+        <image href="gear.webp" width="432" height="288" />
       </symbol>
-      <symbol id="item_bow" viewBox="0 0 32 32">
-        <path stroke="#fff2ca" stroke-width="1.4" d="M3 4 28 29" />
-        <path stroke="#54263a" stroke-width="6" d="M4 4Q27 5 28 28" />
-        <path stroke="url(#gilt)" stroke-width="3" d="M4 4Q27 5 28 28" />
-        <path stroke="#ffc763" d="M4 28 26 6" />
-        <path fill="#8eeaff" stroke="#dfffff" stroke-width="1" d="m29 3-3 9-6-6z" />
-        <path stroke="#ff6757" d="m3 24 5 5m-3-8 6 6" />
+      <symbol id="item_bow" viewBox="288 144 144 144" overflow="hidden">
+        <image href="gear.webp" width="432" height="288" />
       </symbol>
       <symbol id="chest" viewBox="0 0 32 32">
         <g stroke="#482239" stroke-width="1.8">
@@ -302,8 +285,8 @@
           />
         </g>
       </symbol>
-      <symbol id="bag" viewBox="0 0 24 24">
-        <path d="M9 6V3h6v3M4 12Q4 6 9 6h6q5 0 5 6v8q0 2-2 2H6q-2 0-2-2zM8 20v-6h8v6M9 10h6" />
+      <symbol id="bag" viewBox="0 0 144 144" overflow="hidden">
+        <image href="gear.webp" width="432" height="288" />
       </symbol>
       <symbol id="menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16" /></symbol>
       <symbol id="live" viewBox="0 0 24 24">
@@ -366,15 +349,7 @@
         <div id="targets"></div>
         <footer>
           <div class="action-info">
-            <div id="combat-gear" hidden>
-              <button data-act="change_weapon" id="weapon-info" aria-live="polite" aria-atomic="true">
-                <span id="weapon-art" aria-hidden="true"></span>
-                <span id="weapon-uses"></span>
-              </button>
-              <button data-act="change_weapon" id="switch-weapon" aria-label="Switch weapon" data-ru-aria-label="Сменить оружие">
-                <svg aria-hidden="true"><use href="#rotate" /></svg>
-              </button>
-            </div>
+            <div id="combat-gear" role="group" aria-label="Choose a weapon" data-ru-aria-label="Выбери оружие" hidden></div>
             <div id="tip"></div>
           </div>
           <button data-act="bag" aria-label="Backpack" data-ru-aria-label="Рюкзак">
@@ -382,10 +357,8 @@
           </button>
           <button id="main" class="primary"></button>
           <button id="alt" data-act="run" aria-label="Flee for one heart" data-ru-aria-label="Уйти за одну жизнь" hidden>
-            <b data-ru="Уйти">Flee</b>
-            <span
-              >−1<svg><use href="#live" /></svg
-            ></span>
+            <svg aria-hidden="true"><use href="#escape" /></svg>
+            <span aria-hidden="true">−1<svg><use href="#live" /></svg></span>
           </button>
         </footer>
       </section>
@@ -444,6 +417,6 @@
       </div>
       <div id="toast" hidden></div>
     </main>
-    <script type="module" src="client.js?v=58"></script>
+    <script type="module" src="client.js?v=61"></script>
   </body>
 </html>

@@ -488,11 +488,32 @@ async function collectRewards(indices, prev, next) {
   await Promise.all(flights)
   await Promise.all([...pulses.values()].map(pulse => pulse.finished))
 }
-function nextWeapon(s) {
+function weaponFace(item) {
+  const face = el('span', '', 'weapon-face')
+  face.innerHTML = icon(item.id)
+  if (item.count) face.append(el('b', item.count))
+  return face
+}
+function drawWeapons(s, enemy) {
   const weapons = s.bag.filter(item => item.count > 0 && item.chance > 0)
-  if (!weapons.length) return
-  const active = weapons.findIndex(item => item.active)
-  return weapons[(active + 1) % weapons.length]
+  const current = weapons.find(item => item.active) || { id: 'fists' }
+  const strip = $('#combat-gear')
+  strip.replaceChildren()
+  strip.hidden = !weapons.length
+  for (const item of [{ id: 'fists' }, ...weapons]) {
+    const slot = el('button')
+    slot.dataset.act = 'quick:' + item.id
+    slot.setAttribute('aria-pressed', String(current.id === item.id))
+    slot.setAttribute('aria-label', names[item.id] + (item.count ? ' × ' + item.count : ''))
+    slot.append(weaponFace(item))
+    strip.append(slot)
+  }
+  const main = $('#main')
+  main.removeAttribute('aria-label')
+  if (enemy) {
+    main.prepend(weaponFace(current))
+    main.setAttribute('aria-label', tr('Атаковать') + ' · ' + names[current.id] + (current.count ? ' × ' + current.count : ''))
+  }
 }
 function redraw(prev) {
   $('#game').hidden = false
@@ -507,7 +528,9 @@ function redraw(prev) {
     ['armor', s.armor],
     ['coin', s.coins],
   ]
-    .map(([k, v]) => '<div class="stat" aria-label="' + names[k] + '">' + icon(k) + v + '</div>')
+    .map(([k, v]) => k === 'coin'
+      ? '<button class="stat" data-act="debt" aria-label="' + names[k] + ' ' + v + '">' + icon(k) + v + '</button>'
+      : '<div class="stat" aria-label="' + names[k] + '">' + icon(k) + v + '</div>')
     .join('')
   shineIcons('.stat svg')
   // Keep the outgoing labels through their fade. Swap them before fading back in.
@@ -518,7 +541,6 @@ function redraw(prev) {
 function drawControls(s) {
   const enemy = s.slots.find((id) => s.enemies[id])
   const loot = s.slots.some((id) => id !== 'empty' && !s.shops[id])
-  const weapon = s.bag.find((item) => item.active)
   $('#step').textContent = tr('Путь • ') + s.step
   $('#zone').textContent = lands[s.zone][0]
   $('.track i').style.width = (s.zone === 16 ? 100 : (100 * (s.step % s.interval)) / s.interval) + '%'
@@ -534,23 +556,11 @@ function drawControls(s) {
   })
   $('#main').dataset.act = enemy ? 'fight_weapon' : loot ? 'collect_all' : 'walk'
   $('#main').classList.toggle('fight', !!enemy)
-  $('#main').textContent = enemy ? tr('Атаковать') : loot ? tr('Взять всё') : tr('Идти дальше')
+  $('#main').textContent = enemy ? '' : loot ? tr('Взять всё') : tr('Идти дальше')
   if (!enemy) $('#main').insertAdjacentHTML('afterbegin', icon(loot ? 'chest' : 'forward'))
   $('#alt').hidden = !enemy
-  const alternate = nextWeapon(s)
-  const canSwitch = Boolean(alternate && alternate !== weapon)
-  $('#combat-gear').hidden = !weapon && !canSwitch
-  $('#weapon-info').hidden = !weapon
-  $('#weapon-info').disabled = !canSwitch
-  $('#switch-weapon').hidden = !canSwitch
-  if (canSwitch) $('#switch-weapon').setAttribute('aria-label', tr('Сменить оружие на ') + names[alternate.id])
-  $('#tip').hidden = Boolean(enemy)
-  if (weapon) {
-    $('#weapon-art').innerHTML = icon(weapon.id)
-    $('#weapon-uses').textContent = weapon.count
-    const uses = weapon.id === 'item_bow' ? tr('выстрелов') : tr('ударов')
-    $('#weapon-info').setAttribute('aria-label', names[weapon.id] + tr(', осталось ') + uses + ' ' + weapon.count)
-  }
+  drawWeapons(s, enemy)
+  $('#tip').hidden = Boolean(enemy || !$('#combat-gear').hidden)
   if (!enemy) {
     $('#tip').textContent = s.step < 4
       ? tr('Нажми на добычу или забери всё')
@@ -745,6 +755,83 @@ const freeStage = gifts.length + 1
 function score(info) {
   return info.score ?? (state.ransom.goal * (2 ** info.stage - 1) + info.goal - info.remaining)
 }
+// The server settles a journey once, on return. Preview its credits without touching the wallet.
+function projectedGoal(info, pending) {
+  const total = score(info) + pending
+  let { stage, goal, remaining } = info
+  while (stage < freeStage && pending >= remaining) {
+    pending -= remaining
+    stage++
+    goal *= 2
+    remaining = goal
+  }
+  return stage < freeStage ? { stage, goal, remaining: remaining - pending } : { stage, score: total }
+}
+function showGoal(earned) {
+  $('#goal')?.remove()
+  const info = state.mission
+  const summary = earned !== undefined
+  const duration = summary ? 2500 : 2000
+  const animate = summary && earned > 0 && !motionPreference.matches
+  const panel = el('div', '', 'trip-account')
+  panel.id = 'goal'
+  panel.setAttribute('role', 'status')
+  const title = el('strong')
+  const balance = el('b')
+  const rail = el('div', '', 'trip-rail')
+  const fill = el('i')
+  rail.append(fill)
+  panel.append(title, balance, rail)
+  const loot = el('span', '', 'step-loot')
+  if (summary) {
+    loot.innerHTML = icon('coin')
+    loot.append('+' + gold(earned))
+    panel.prepend(loot)
+  }
+  $('#game').append(panel)
+  function draw(fraction) {
+    const pending = (state.checkpointCoins ?? 0) - Math.round((earned || 0) * (1 - fraction))
+    const { stage, goal, remaining: left, score: total } = projectedGoal(info, pending)
+    rail.hidden = stage >= freeStage
+    title.textContent = rail.hidden ? tr('Для души') : prize(stage)[0]
+    balance.textContent = rail.hidden ? tr('Очки выкупа · ') + gold(total)
+      : tr('Осталось ') + gold(left) + tr(' из ') + gold(goal)
+    if (!rail.hidden) fill.style.width = (100 * (1 - left / goal)) + '%'
+  }
+  draw(1)
+  panel.setAttribute('aria-label', panel.textContent)
+  if (animate) {
+    const start = performance.now()
+    function tick(now) {
+      if (!panel.isConnected) return
+      const t = Math.max(0, Math.min(1, (now - start - 430) / 1350))
+      draw(t * t * (3 - 2 * t))
+      if (t < 1) requestAnimationFrame(tick)
+    }
+    const count = Math.min(earned, 9)
+    const origin = loot.getBoundingClientRect()
+    const target = (rail.hidden ? balance : fill).getBoundingClientRect()
+    const dx = target.right - origin.left - origin.width / 2
+    const dy = target.top + target.height / 2 - origin.top - origin.height / 2
+    tick(start)
+    for (let i = 0; i < count; i++) {
+      const coin = el('span', '', 'trip-coin')
+      coin.innerHTML = icon('coin')
+      loot.append(coin)
+      coin.animate([
+        { opacity: 0, transform: 'scale(.6)' },
+        { opacity: 1, transform: `translate(0,${dy * .65}px) scale(.8)`, offset: .34 },
+        { opacity: 1, transform: `translate(${dx * .35}px,${dy}px) scale(.65)`, offset: .62 },
+        { opacity: 0, transform: `translate(${dx}px,${dy}px) rotate(260deg) scale(.4)` },
+      ], { delay: 260 + i * 1000 / count, duration: 540, fill: 'both' })
+    }
+  }
+  if (!motionPreference.matches) panel.animate([
+    { opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, offset: .08 },
+    { opacity: 1, offset: summary ? .91 : .8 }, { opacity: 0 },
+  ], duration)
+  setTimeout(() => panel.remove(), duration)
+}
 function nextScene() {
   const i = finished.scene
   if (i >= Math.min(state.mission.stage, freeStage)) return results()
@@ -768,7 +855,8 @@ function results(animate = false) {
   music('end')
   const run = finished
   const { earned } = state.settlement
-  const info = animate ? run.mission : state.mission
+  const unsettled = earned - run.checkpointCoins
+  const info = animate ? projectedGoal(run.mission, run.checkpointCoins) : state.mission
   const endless = info.stage >= freeStage
   const advanced = run.mission.stage < Math.min(state.mission.stage, freeStage)
   const page = el('section', '', 'road')
@@ -805,11 +893,11 @@ function results(animate = false) {
     amount.textContent = '+' + gold(Math.round(earned * ease((t - 490) / 960)))
     const fraction = ease((t - 1450) / 1250)
     if (endless) {
-      balance.textContent = tr('Очки выкупа · ') + gold(score(info) + (animate ? Math.round(earned * fraction) : 0))
+      balance.textContent = tr('Очки выкупа · ') + gold(score(info) + (animate ? Math.round(unsettled * fraction) : 0))
     } else {
-      const left = info.remaining - (animate ? Math.round(Math.min(info.remaining, earned) * fraction) : 0)
+      const left = info.remaining - (animate ? Math.round(Math.min(info.remaining, unsettled) * fraction) : 0)
       balance.textContent = left ? tr('Осталось ') + gold(left) + tr(' из ') + gold(info.goal) : tr('Цель достигнута!')
-      bar.style.width = 100 * left / info.goal + '%'
+      bar.style.width = 100 * (1 - left / info.goal) + '%'
     }
   }
   function done() {
@@ -818,7 +906,7 @@ function results(animate = false) {
       group(button(tr('Рекорды'), 'top'), button(tr('На главную'), 'home')))
   }
   if (!animate) return done()
-  run.scene = info.stage
+  run.scene = run.mission.stage
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
   const start = performance.now()
   let ticks = 0
@@ -840,7 +928,7 @@ function results(animate = false) {
   }
   actions.append(button(tr('К итогам'), 'skip-count'))
   tick(start)
-  if (!reduced && earned) {
+  if (!reduced && unsettled) {
     for (let i = 0; i < 14; i++) {
       const coin = el('span', '', 'trip-coin')
       coin.innerHTML = icon('coin')
@@ -1155,11 +1243,11 @@ async function act(a, pending) {
       return
     }
   }
-  if (a === 'change_weapon') {
-    const item = nextWeapon(state)
-    if (!item || item.active) return
+  if (a.startsWith('quick:')) {
+    const id = a.slice(6)
+    if ((state.bag.find(item => item.active)?.id ?? 'fists') === id) return
     const prev = state
-    state = await request('equip:' + item.id)
+    state = await request('equip:' + id)
     redraw(prev)
     return
   }
@@ -1258,7 +1346,7 @@ async function act(a, pending) {
   if (a !== 'restart') showLosses(prev, next.end ?? next)
   if (next.end || a === 'restart') {
     finishChapter?.()
-    finished = { ...(next.end ?? prev), mission: prev.mission }
+    finished = { ...(next.end ?? prev), mission: prev.mission, checkpointCoins: prev.checkpointCoins ?? 0 }
     if (next.end) flash('#ff152b')
     sound('end')
     return results(true)
@@ -1279,6 +1367,7 @@ async function act(a, pending) {
     flash('#df1635')
     if (tg()?.isVersionAtLeast?.('6.1')) tg().HapticFeedback?.impactOccurred('medium')
   }
+  if (next.step !== prev.step) $('#goal')?.remove()
   const chapter = next.zone !== prev.zone
   if (chapter) {
     await prepareLocation(next.zone)
@@ -1288,7 +1377,8 @@ async function act(a, pending) {
   redraw(prev)
   if (chapter) {
     close()
-    return reveal(true, next.zone)
+    const earned = (next.checkpointCoins ?? 0) - (prev.checkpointCoins ?? 0)
+    return reveal(true, next.zone, () => showGoal(earned))
   }
   if (next.step !== prev.step) await reveal(false)
   if (a.startsWith('buy:') || a.startsWith('spin:')) {
@@ -1398,6 +1488,7 @@ async function saveLanguage(action) {
 // While one pickup animates, group subsequent taps on this board in tap order.
 let pickups
 async function dispatch(a) {
+  if (a === 'debt') return showGoal()
   if (a === 'sound' || a === 'music') {
     if (a === 'music') toggleMusic()
     else sound('sound')

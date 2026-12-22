@@ -182,7 +182,7 @@ main button:enabled:is(:active, .pressed) {
   transform: translateY(3px);
   transition-duration: 40ms;
 }
-:is(#intro, #game, #modal, #chapter, #controls, #options) button:enabled:is(:active, .pressed):not(:where(#targets button)) {
+:is(#intro, #game, #modal, #chapter, #controls, #options) button:enabled:is(:active, .pressed):not(:where(#targets button, #combat-gear button, [data-act=bag])) {
   padding-block: 4px 0;
   box-shadow:
     inset 0 3px 5px #100e284f,
@@ -466,9 +466,6 @@ h2 {
     inset 0 -5px #a62330,
     0 4px #201628;
   text-shadow: 0 2px #a4232a;
-}
-#alt {
-  font-size: 3.4cqw;
 }
 #modal {
   z-index: 6;
@@ -770,53 +767,43 @@ h2 {
   height: 100%;
   background-size: auto var(--atlas-size);
 }
-#alt[data-act='run'] {
-  width: 31cqw;
+#main.fight, #alt {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
   height: clamp(56px, 16cqw, 78px);
+}
+#alt {
   background: linear-gradient(#48ceeb, #1787c9 55%, #1468be 56%, #1c87d2);
   box-shadow:
     inset 0 3px #acfaff,
     inset 0 -5px #114182,
     0 4px #14152c,
     0 7px 12px #170f2466;
-  font-size: 4.65cqw;
-  text-transform: uppercase;
-  text-shadow: 0 2px #143468;
-  padding: 0;
-  gap: 1cqw;
 }
-#alt span {
+#main .weapon-face, #alt, #alt span {
   display: flex;
   align-items: center;
-  padding: 3px 4px;
-  background: #11285599;
-  border-radius: 12px;
-  font-size: 3.45cqw;
+  justify-content: center;
+  gap: 1.6cqw;
 }
+#main .weapon-face b, #alt span { translate: 0 -2px }
+#alt span { gap: .5cqw }
 #alt span svg {
-  width: 4cqw;
-  height: 4cqw;
-}
-#main.fight {
-  font-size: 4.5cqw;
-  padding: 0 3px;
-}
-@media (max-height: 640px) {
-  #alt[data-act='run'] {
-    height: 48px;
-  }
+  width: 1em;
+  height: 1em;
 }
 #game.travelling header {
   z-index: 5;
   pointer-events: none;
 }
-#game.travelling :is(footer > button, #switch-weapon, #place, #targets, #tip) {
+#game.travelling :is(footer > button, #combat-gear, #place, #targets, #tip) {
   opacity: 0;
   pointer-events: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-  #game :is(footer > button, #switch-weapon, #place, #targets, #tip) { transition: opacity .36s }
-  #game.travelling :is(footer > button, #switch-weapon, #place, #targets, #tip) { transition-duration: .18s }
+  #game :is(footer > button, #combat-gear, #place, #targets, #tip) { transition: opacity .36s }
+  #game.travelling :is(footer > button, #combat-gear, #place, #targets, #tip) { transition-duration: .18s }
 }
 #land {
   transform-origin: center top;
@@ -1381,38 +1368,110 @@ main:has(#toast:not([hidden])) #tip { visibility: hidden }
   pointer-events: none;
 }
 #tip { flex: 1; text-wrap: balance }
-#switch-weapon, #weapon-info:enabled { pointer-events: auto }
-#weapon-info:disabled { filter: none }
-#combat-gear, #weapon-info {
+#combat-gear {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(2px, .6dvh, 6px);
+  margin-left: -4cqw;
+}
+#combat-gear button, footer [data-act=bag] {
+  border: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+#combat-gear button {
+  width: max(48px, 18cqw);
+  height: clamp(44px, min(14cqw, 8dvh), 68px);
+  min-width: 0;
+  position: relative;
+  pointer-events: auto;
+}
+#combat-gear button::before {
+  content: '';
+  position: absolute;
+  inset: 0 -4cqw 0 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, #061328ed, #0a172acc 48%, transparent);
+}
+#combat-gear [aria-pressed=true]::before {
+  background: linear-gradient(90deg, #ffbc26, #ffad13bb 50%, transparent);
+  border-left: 4px solid #fff6a0;
+}
+#combat-gear [aria-pressed=true] svg {
+  filter: drop-shadow(0 0 3px #fff692) drop-shadow(0 2px 2px #552608);
+}
+.weapon-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+#combat-gear svg {
+  width: clamp(36px, min(11cqw, 6.6dvh), 54px);
+  height: auto;
+  aspect-ratio: 1;
+}
+footer [data-act=bag] { width: 16cqw }
+footer [data-act=bag] svg {
+  width: clamp(44px, 15cqw, 74px);
+  height: auto;
+  aspect-ratio: 1;
+  filter: drop-shadow(2px 0 #12182c) drop-shadow(-2px 0 #12182c)
+    drop-shadow(0 -2px #12182c) drop-shadow(0 3px #12182c) drop-shadow(0 4px 3px #09192b80);
+}
+#combat-gear b {
+  position: absolute;
+  bottom: -3px;
+  right: -6px;
+  font-size: clamp(17px, 5cqw, 24px);
+}
+.weapon-face b, #alt span {
+  color: white;
+  font: 400 clamp(22px, 7cqw, 36px)/1 Trip;
+  -webkit-text-stroke: 4px #10162b;
+  paint-order: stroke fill;
+  text-shadow: 0 2px #10162b;
+}
+#main .weapon-face svg, #alt > svg {
+  width: clamp(40px, 13cqw, 65px);
+  height: clamp(40px, 13cqw, 65px);
+}
+@media (max-height: 640px) {
+  #main.fight, #alt { height: 46px }
+  #main .weapon-face svg, #alt > svg { width: 39px; height: 39px }
+  footer [data-act=bag] svg { width: 44px }
+}
+.flat:has(#combat-gear:not([hidden])) #targets button {
+  width: 36%;
+}
+.flat:has(#combat-gear:not([hidden])) #targets button:nth-child(odd) { left: 37% }
+.flat:has(#combat-gear:not([hidden])) #targets button:nth-child(even) { left: 77% }
+#resources button.stat { height: auto; text-shadow: none }
+#goal {
+  position: absolute;
+  top: calc(var(--top) + 59px);
+  left: 7%;
+  width: 86%;
+  padding: 2.3cqw 4cqw;
+  z-index: 3;
+  border: 2px solid #e9bb63;
+  box-shadow: 0 4px 12px #0f152677;
+  pointer-events: none;
+}
+#goal .trip-rail { margin-top: 1cqw }
+#goal .step-loot {
+  float: right;
   display: flex;
   align-items: center;
-  gap: 3px;
+  position: relative;
+  color: #ffe675;
+  font-size: 5cqw;
 }
-#combat-gear {
-  flex: none;
-  filter: drop-shadow(0 2px 2px #0b1029bd);
-}
-#weapon-art { display: flex }
-#weapon-art svg { width: clamp(40px, 13cqw, 60px); height: clamp(40px, 13cqw, 60px) }
-#weapon-uses {
-  font-size: clamp(26px, 8cqw, 38px);
-  color: #ffe577;
-  -webkit-text-stroke: 3px #131932;
-  paint-order: stroke fill;
-  font-variant-numeric: tabular-nums;
-}
-#game :is(#switch-weapon, #weapon-info),
-#game :is(#switch-weapon, #weapon-info):enabled:is(:active, .pressed) {
-  background: transparent;
-  border: none;
-  box-shadow: none;
-  padding: 0;
-  min-width: 44px;
-  height: 44px;
-}
-#switch-weapon svg { width: 26px; height: 26px; stroke-width: 2.8; filter: drop-shadow(0 1px 1px #101732) }
-#switch-weapon:active svg { transform: rotate(35deg) }
+.step-loot .trip-coin { margin-left: -3cqw }
+.step-loot > svg { width: 6cqw; height: 6cqw; margin-right: 1cqw }
+main:has(#goal) #place { visibility: hidden }
 main:has(#combat-gear:not([hidden])):has(#modal[hidden]) #toast { top: 24%; pointer-events: none }
+main:has(#goal):has(#modal[hidden]) #toast { top: calc(var(--top) + 70px + 22cqw) }
 
 /* Homeward journey and the story that follows settlement. */
 article:is([data-view=end],[data-view=reunion]) #content { min-height: 100% }
