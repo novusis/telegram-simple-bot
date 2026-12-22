@@ -203,18 +203,36 @@ function modal(id, label, title, ...content) {
   shineIcons('#content .product > svg, #content .bag-stats > div:first-child svg')
   $('#modal').hidden = false
   $('article').scrollTop = 0
+  $('#content').scrollTop = 0
 }
-async function request(action, timeout = 12000) {
+// A cache eviction changes the revision even when the playable board is identical.
+function sameTurn(before, after, action) {
+  const fields = ['step', 'zone', 'slots', 'bag', 'lives', 'armor', 'energy', 'coins', 'kills', 'ransom']
+  if (action === 'bonus') fields.push('bonus')
+  if (/^(buy|spin|stars):/.test(action)) fields.push('shops', 'bets', 'payouts')
+  if (action.startsWith('stars:') && before.starsPromo?.changesAt !== after.starsPromo?.changesAt) return false
+  return fields.every(key => JSON.stringify(before[key]) === JSON.stringify(after[key]))
+}
+async function request(action, timeout = 12000, refreshedRevision) {
   const res = await fetch('play', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg()?.initData || raw || '' },
-    body: JSON.stringify({ action, revision: state?.revision }),
+    body: JSON.stringify({ action, revision: refreshedRevision ?? state?.revision }),
     signal: AbortSignal.timeout?.(timeout),
   })
-  if (!res.ok) throw new Error(String(res.status))
+  const stale = res.status === 409 && res.headers.get('Content-Type')?.includes('application/json')
+  if (!res.ok && !stale) throw new Error(String(res.status))
   const data = await res.json()
   const promo = data.starsPromo
   if (promo) promo.deadline = Date.now() + (promo.changesAt - promo.serverTime) * 1000
+  if (stale) {
+    // Only an explicit revision rejection guarantees the action wasn't applied.
+    if (!refreshedRevision && data.revision && sameTurn(state, data, action)) {
+      return request(action, timeout, data.revision)
+    }
+    state = data
+    throw new Error('stale')
+  }
   return data
 }
 function panorama(node, zone) {
@@ -257,8 +275,8 @@ function map() {
     ...cards,
     button(tr('Дальше'), 'resume'),
   )
-  const article = $('article')
-  article.scrollTop = Math.max(0, $('.here').offsetTop - article.clientHeight / 2)
+  const content = $('#content')
+  content.scrollTop = Math.max(0, $('.here').offsetTop - content.clientHeight / 2)
 }
 async function flatShot(target, missed) {
   const from = $('#main').getBoundingClientRect()
@@ -520,9 +538,10 @@ function drawControls(s) {
   if (!enemy) $('#main').insertAdjacentHTML('afterbegin', icon(loot ? 'chest' : 'forward'))
   $('#alt').hidden = !enemy
   const alternate = nextWeapon(s)
-  const canSwitch = Boolean(enemy && alternate && alternate !== weapon)
+  const canSwitch = Boolean(alternate && alternate !== weapon)
   $('#combat-gear').hidden = !weapon && !canSwitch
   $('#weapon-info').hidden = !weapon
+  $('#weapon-info').disabled = !canSwitch
   $('#switch-weapon').hidden = !canSwitch
   if (canSwitch) $('#switch-weapon').setAttribute('aria-label', tr('Сменить оружие на ') + names[alternate.id])
   $('#tip').hidden = Boolean(enemy)
@@ -569,7 +588,7 @@ function gearCard(item, canEquip) {
   return card
 }
 function inventory() {
-  const canEquip = state.bag.length > 0 && state.slots.some((id) => state.enemies[id])
+  const canEquip = state.bag.length > 0
   const list = el('div', '', 'loadout')
   const fists = { id: 'fists', chance: state.fistsChance, active: !state.bag.some((item) => item.active) }
   for (const item of [...state.bag, fists]) list.append(gearCard(item, canEquip))
@@ -988,10 +1007,10 @@ async function reveal(chapter, zone = state.zone, onContinue) {
 }
 async function act(a, pending) {
   wake()
-  if (!/^(play$|buy:|spin:|slot[1-4]$|fight_weapon$|walk$|collect_all$|run$)/.test(a)) sound(a)
+  if (!/^(play$|buy:|spin:|loot:|slot[1-4]$|fight_weapon$|walk$|collect_all$|run$)/.test(a)) sound(a)
   if (a.startsWith('preview:')) {
     const zone = Number(a.slice(8))
-    const scroll = $('article').scrollTop
+    const scroll = $('#content').scrollTop
     await prepareLocation(zone)
     clearTimeout(pending)
     await fadeBoard()
@@ -1003,7 +1022,7 @@ async function act(a, pending) {
       panorama($('#land'), state.zone)
       stage?.setTheme(state.zone)
       map()
-      $('article').scrollTop = scroll
+      $('#content').scrollTop = scroll
     })
   }
   if (a.startsWith('story:')) return storyPage(Number(a.slice(6)))
@@ -1146,14 +1165,15 @@ async function act(a, pending) {
   }
   if (a.startsWith('equip:') && $('#content .equipped')?.dataset.act === a) return
   if (a === 'refresh-shop' || (a.startsWith('stars:') && Date.now() >= state.starsPromo?.deadline)) {
-    const scroll = $('article').scrollTop
+    const scroll = $('#content').scrollTop
     state = await request('state')
     redraw()
     shop(windowId)
-    $('article').scrollTop = scroll
+    $('#content').scrollTop = scroll
     return
   }
   const prev = state
+  const batch = a.startsWith('loot:') ? [...a.slice(5)].map(n => Number(n) - 1) : null
   const i = a.startsWith('slot')
     ? Number(a.slice(-1)) - 1
     : a === 'fight_weapon'
@@ -1166,7 +1186,9 @@ async function act(a, pending) {
   if (i >= 0 && !fight && state.slots.some((k) => state.enemies[k]))
     return notify(tr('Сначала победи врагов или уйди'))
   const walk = ['walk', 'run', 'collect_all'].includes(a)
-  const moving = i >= 0 || walk
+  const moving = i >= 0 || walk || batch
+  const gathering = !fight && (i >= 0 || a === 'collect_all' || batch)
+  const selected = index => index === i || a === 'collect_all' || batch?.includes(index)
   let animationTime = moving ? 235 : 0
   if (moving) {
     $('#toast').hidden = true
@@ -1175,12 +1197,10 @@ async function act(a, pending) {
       targets[i].append(strike)
       setTimeout(() => strike.remove(), 300)
     }
-    if (!walk && stage) animationTime = stage.animate(i, fight)
-    const isGold = (kind) => kind === 'coin' || kind === 'chest'
-    const collectingCoins = isGold(id) || (a === 'collect_all' && state.slots.some(isGold))
-    if (!collectingCoins && !shooting) sound(fight ? 'fight' : a === 'collect_all' || i >= 0 ? 'loot' : 'walk')
+    if (!walk && !batch && stage) animationTime = stage.animate(i, fight)
+    const collectingCoins = state.slots.some((kind, index) => selected(index) && (kind === 'coin' || kind === 'chest'))
+    if (!collectingCoins && !shooting) sound(fight ? 'fight' : gathering ? 'loot' : 'walk')
   }
-  const gathering = !fight && (i >= 0 || a === 'collect_all')
   if (gathering) animationTime = 100
   const settle = a.startsWith('spin:') ? roll(sound, spinSound) : null
   let next
@@ -1196,7 +1216,7 @@ async function act(a, pending) {
     clearTimeout(pending)
     document.body.classList.remove('waiting')
     const taken = prev.slots.flatMap((kind, index) =>
-      (index === i || a === 'collect_all') && kind !== 'empty' && !prev.shops[kind] &&
+      selected(index) && kind !== 'empty' && !prev.shops[kind] &&
       (next.step !== prev.step || next.slots[index] !== kind) ? [index] : [])
     await collectRewards(taken, prev, next)
   }
@@ -1272,20 +1292,20 @@ async function act(a, pending) {
   }
   if (next.step !== prev.step) await reveal(false)
   if (a.startsWith('buy:') || a.startsWith('spin:')) {
-    const scroll = $('article').scrollTop
+    const scroll = $('#content').scrollTop
     shop(windowId)
     if (a.startsWith('spin:') && next.win) await payWinnings(next)
     if (a.startsWith('buy:')) {
-      $('article').scrollTop = scroll
+      $('#content').scrollTop = scroll
       const item = next.shops[windowId].find((o) => o.id === a.split(':')[2])
       if (item) notify(item.goods.map(([k, n]) => names[k] + ' +' + n).join(' • '), 2300)
     }
     return
   }
   if (a.startsWith('equip:')) {
-    const scroll = $('article').scrollTop
+    const scroll = $('#content').scrollTop
     inventory()
-    $('article').scrollTop = scroll
+    $('#content').scrollTop = scroll
     $('#content .equipped')?.focus({ preventScroll: true })
     return
   }
@@ -1375,6 +1395,8 @@ async function saveLanguage(action) {
   if (language !== before) translateView()
 }
 
+// While one pickup animates, group subsequent taps on this board in tap order.
+let pickups
 async function dispatch(a) {
   if (a === 'sound' || a === 'music') {
     if (a === 'music') toggleMusic()
@@ -1392,7 +1414,16 @@ async function dispatch(a) {
     if (busy || windowId || !$('#intro').hidden) return $('#options').showModal()
     a = 'menu'
   }
-  if (busy) return
+  const slot = /^slot[1-4]$/.test(a) ? a.at(-1) : null
+  const kind = slot && state.slots[Number(slot) - 1]
+  const pickup = kind && kind !== 'empty' && !state.shops[kind] && !state.slots.some(id => state.enemies[id])
+  if (busy) {
+    if (pickup && pickups?.board === state && !pickups.sent.includes(slot)) pickups.slots.add(slot)
+    return
+  }
+  if (pickup || a.startsWith('loot:')) {
+    pickups = { board: state, sent: slot || a.slice(5), slots: new Set() }
+  }
   busy = true
   languages.disabled = true
   const pending = setTimeout(() => {
@@ -1401,10 +1432,20 @@ async function dispatch(a) {
   try {
     await initialLanguage
     await act(a, pending)
+    if (pickups && pickups.board.step === state.step) {
+      const remaining = [...pickups.slots].filter(n => state.slots[n - 1] !== 'empty')
+      if (remaining.length) {
+        const next = remaining.length === 1 ? 'slot' + remaining[0] : 'loot:' + remaining.join('')
+        queueMicrotask(() => dispatch(next))
+      }
+    }
   } catch (e) {
     if (!$('#intro').hidden) music('intro')
-    if (e.message === '409') {
-      await play().catch(() => home())
+    if (e.message === 'stale' || e.message === '409') {
+      if (e.message === 'stale') {
+        close()
+        redraw()
+      } else await play().catch(() => home())
       notify(tr('Сохранение обновлено'))
     } else {
       const message = {
@@ -1417,6 +1458,7 @@ async function dispatch(a) {
       if (!message) home()
     }
   } finally {
+    pickups = null
     busy = false
     languages.disabled = false
     clearTimeout(pending)

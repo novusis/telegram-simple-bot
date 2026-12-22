@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://storage.googleapis.com" />
     <title>Treasure Trip</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="style.css?v=31" />
+    <link rel="stylesheet" href="style.css?v=32" />
     <link rel="stylesheet" href="shops.css?v=8" />
     <script>
       if (location.hash.includes('tgWebAppData')) {
@@ -367,10 +367,10 @@
         <footer>
           <div class="action-info">
             <div id="combat-gear" hidden>
-              <div id="weapon-info" aria-live="polite" aria-atomic="true">
+              <button data-act="change_weapon" id="weapon-info" aria-live="polite" aria-atomic="true">
                 <span id="weapon-art" aria-hidden="true"></span>
                 <span id="weapon-uses"></span>
-              </div>
+              </button>
               <button data-act="change_weapon" id="switch-weapon" aria-label="Switch weapon" data-ru-aria-label="Сменить оружие">
                 <svg aria-hidden="true"><use href="#rotate" /></svg>
               </button>
@@ -403,19 +403,23 @@
         </button>
       </nav>
       <dialog id="options" aria-labelledby="options-title">
-        <button class="close" data-act="dismiss" aria-label="Close" data-ru-aria-label="Закрыть">×</button>
-        <h2 id="options-title"><span data-ru="Опции">Options</span></h2>
-        <button data-act="sound"><svg><use href="#speaker" /></svg><span data-ru="Звуковые эффекты">Sound effects</span></button>
-        <button data-act="music"><span data-ru="Музыка">Music</span></button>
-        <fieldset id="languages" disabled>
-          <legend data-ru="Язык игры">Game language</legend>
-          <div>
-            <button data-act="language:auto" data-ru="Авто">Auto</button>
-            <button data-act="language:ru" lang="ru">Русский</button>
-            <button data-act="language:en" lang="en">English</button>
-          </div>
-          <small role="status"></small>
-        </fieldset>
+        <div class="window-title">
+          <button class="close" data-act="dismiss" aria-label="Close" data-ru-aria-label="Закрыть">×</button>
+          <h2 id="options-title"><span data-ru="Опции">Options</span></h2>
+        </div>
+        <div class="options-body">
+          <button data-act="sound"><svg><use href="#speaker" /></svg><span data-ru="Звуковые эффекты">Sound effects</span></button>
+          <button data-act="music"><span data-ru="Музыка">Music</span></button>
+          <fieldset id="languages" disabled>
+            <legend data-ru="Язык игры">Game language</legend>
+            <div>
+              <button data-act="language:auto" data-ru="Авто">Auto</button>
+              <button data-act="language:ru" lang="ru">Русский</button>
+              <button data-act="language:en" lang="en">English</button>
+            </div>
+            <small role="status"></small>
+          </fieldset>
+        </div>
       </dialog>
       <div id="fx"></div>
       <div id="modal" hidden>
@@ -440,6 +444,6 @@
       </div>
       <div id="toast" hidden></div>
     </main>
-    <script type="module" src="client.js?v=57"></script>
+    <script type="module" src="client.js?v=58"></script>
   </body>
 </html>

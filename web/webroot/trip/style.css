@@ -519,8 +519,28 @@ article,
     inset 0 3px #92c9dd77,
     0 5px #0e1624;
   max-height: 96%;
-  overflow: auto;
+  overflow: hidden;
   animation: pop 0.22s;
+}
+article:not([data-view=story], [data-view=end], [data-view=reunion]),
+#options[open] {
+  display: flex;
+  flex-direction: column;
+}
+#options[open] { position: fixed }
+.window-title { flex: none }
+article:is([data-view=end], [data-view=reunion]) { overflow: auto }
+article:not([data-view=story], [data-view=end], [data-view=reunion]) #content,
+.options-body {
+  position: relative;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  grid-auto-rows: max-content;
+  margin: 0 -8px;
+  padding: 12px 8px 8px;
+  -webkit-mask-image: linear-gradient(transparent, black 12px);
+  mask-image: linear-gradient(transparent, black 12px);
 }
 .close {
   position: absolute;
@@ -1361,7 +1381,8 @@ main:has(#toast:not([hidden])) #tip { visibility: hidden }
   pointer-events: none;
 }
 #tip { flex: 1; text-wrap: balance }
-#switch-weapon { pointer-events: auto }
+#switch-weapon, #weapon-info:enabled { pointer-events: auto }
+#weapon-info:disabled { filter: none }
 #combat-gear, #weapon-info {
   display: flex;
   align-items: center;
@@ -1380,8 +1401,8 @@ main:has(#toast:not([hidden])) #tip { visibility: hidden }
   paint-order: stroke fill;
   font-variant-numeric: tabular-nums;
 }
-#game #switch-weapon,
-#game #switch-weapon:enabled:is(:active, .pressed) {
+#game :is(#switch-weapon, #weapon-info),
+#game :is(#switch-weapon, #weapon-info):enabled:is(:active, .pressed) {
   background: transparent;
   border: none;
   box-shadow: none;
