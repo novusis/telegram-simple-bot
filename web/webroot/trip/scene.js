@@ -32,7 +32,8 @@ export function createStage(canvas, targets) {
   let trip = null, roadOffset = 0
   const floorY = -0.27
   const enemyScale = 1.16
-  const rowZ = (i) => (i < 2 ? -2.32 : slots[i].enemy ? 1.23 : 0.99)
+  const center = 4 // Fifth slot, shared by the boss and its reward.
+  const rowZ = (i) => i === center ? -0.55 : i < 2 ? -2.32 : slots[i].enemy ? 1.23 : 0.99
   const shadowPlane = new T.PlaneGeometry(2, 1.5)
   const shadowMaterial = new T.MeshBasicMaterial({
     map: glow,
@@ -51,7 +52,8 @@ export function createStage(canvas, targets) {
   })
   let actors, equipped, bow, portraitRenderer
   const drawTime = 320, flightTime = 255, counterTime = 525, dodgeTime = 285, deathTime = 600
-  let deathStart = -Infinity
+  const recoilTime = 2 * deathTime / 3
+  let deathStart = -Infinity, recoilStart = -Infinity
   let released = -Infinity, counterStart = -Infinity, missed = false
   const forward = new T.Vector3(1, 0, 0)
   const aim = new T.Vector3()
@@ -128,8 +130,8 @@ export function createStage(canvas, targets) {
       const offset = slots[i].building
         ? (far ? 1.15 : .99)
         : (far ? 1.33 : slots[i].enemy ? .965 : 1.01) * .8
-      group.position.set(slots[i].boss ? 0 : (i % 2 ? 1 : -1) * offset * scale, floorY, rowZ(i))
-      group.scale.setScalar((far ? 1.19 : 0.935) * scale)
+      group.position.set(i === center ? 0 : (i % 2 ? 1 : -1) * offset * scale, floorY, rowZ(i))
+      group.scale.setScalar((i === center ? 1.065 : far ? 1.19 : 0.935) * scale)
       const p = group.position.clone().project(camera)
       button.style.left = (p.x + 1) * 50 + '%'
       button.style.top = (1 - p.y) * 50 + '%'
@@ -252,13 +254,13 @@ export function createStage(canvas, targets) {
     .catch(error => console.warn('3D library unavailable', error))
   function sync(state, prev) {
     attack = false
-    deathStart = counterStart = -Infinity
+    deathStart = recoilStart = counterStart = -Infinity
     visible = true
     let layoutChanged = false
     const next = !prev || prev.step !== state.step
     setTheme(state.zone)
     for (const slot of slots) {
-      const id = state.slots[slot.i]
+      const id = state.slots[slot.i] ?? 'empty'
       const boss = Boolean(state.boss && id === state.boss.enemy)
       if (!next && slot.id === id && slot.boss === boss) continue
       if (slot.boss !== boss) layoutChanged = true
@@ -397,7 +399,11 @@ export function createStage(canvas, targets) {
       if (slots[i].actor) {
         const actor = slots[i].actor
         if (selected && Number.isFinite(deathStart)) actor.pose(t, 'Death', (now - deathStart) / deathTime)
-        else if (selected && Number.isFinite(counterStart) && counter < 0)
+        else if (selected && now - recoilStart < recoilTime) {
+          // Play only the first third of Death, easing back into the starting pose.
+          const phase = T.MathUtils.clamp((now - recoilStart) / recoilTime, 0, 1)
+          actor.pose(t, 'Death', Math.sin(Math.PI * phase) / 3)
+        } else if (selected && Number.isFinite(counterStart) && counter < 0)
           actor.pose(t, 'Dodge', 1 + (now - counterStart) / dodgeTime)
         else if (selected && counter <= 1) actor.pose(t, 'Attack', counter)
         else actor.pose(reduced.matches ? 0 : t * .84 + i * .53)
@@ -420,7 +426,7 @@ export function createStage(canvas, targets) {
       const reaching = attack || actionIndex % 2 !== 0 ? 1 : -1
       const swing = s === reaching ? hit : 0
       glove?.pose(s === 1 && weapon ? 1 : 0.83 + 0.07 * Math.sin(t * 2 + s) + (attack ? 0.1 : -0.72) * swing)
-      const side = actionIndex % 2 === 0 ? -1 : 1
+      const side = actionIndex === center ? 0 : actionIndex % 2 === 0 ? -1 : 1
       const chopping = axe && weapon && s === 1
       const scale = 0.355 + lift * 0.042
       part.scale.set(s * scale, scale, scale)
@@ -430,7 +436,7 @@ export function createStage(canvas, targets) {
           0.039 * sway,
         -0.801 +
           Math.sin(t * 2 + s) * 0.015 +
-          (0.37 + (actionIndex < 2 ? 0.28 : 0)) * swing +
+          (0.37 + (actionIndex === center ? 0.14 : actionIndex < 2 ? 0.28 : 0)) * swing +
           0.08 * lift +
           0.105 * s * sway,
         -2 - 0.42 * swing + 0.14 * s * bob,
@@ -592,10 +598,17 @@ export function createStage(canvas, targets) {
       attack = false
       slash = -1000
     },
+    recoil() {
+      if (reduced.matches || !slots[actionIndex]?.actor) return 0
+      recoilStart = performance.now()
+      return recoilTime
+    },
     counter() {
       if (reduced.matches || !slots[actionIndex]?.actor) return 180
-      counterStart = performance.now() + dodgeTime
-      return counterTime + dodgeTime
+      // Bosses take the hit before countering, so they don't dodge it as well.
+      const dodge = slots[actionIndex].boss ? 0 : dodgeTime
+      counterStart = performance.now() + dodge
+      return counterTime + dodge
     },
     defeat() {
       if (reduced.matches || !slots[actionIndex]?.actor) return 0
@@ -628,7 +641,7 @@ export function createStage(canvas, targets) {
       return { x: rect.left + (1 + point.x) * rect.width / 2, y: rect.top + (1 - point.y) * rect.height / 2 }
     },
     animate(i, fight) {
-      deathStart = counterStart = -Infinity
+      deathStart = recoilStart = counterStart = -Infinity
       released = Infinity
       missed = false
       actionIndex = i

@@ -114,7 +114,7 @@ const group = (...buttons) => {
   row.append(...buttons)
   return row
 }
-const targets = Array.from({ length: 4 }, (_, i) => {
+const targets = Array.from({ length: 5 }, (_, i) => {
   const b = button('', 'slot' + (i + 1))
   $('#targets').append(b)
   return b
@@ -554,13 +554,16 @@ function drawControls(s) {
   $('#zone').textContent = lands[s.zone][0]
   $('.track i').style.width = (s.zone === 16 ? 100 : (100 * (s.step % s.interval)) / s.interval) + '%'
   targets.forEach((b, i) => {
-    const id = s.slots[i],
+    b.hidden = i >= s.slots.length
+    const id = s.slots[i] ?? 'empty',
       danger = s.enemies[id]
     b.className = danger ? 'danger' : id === 'empty' ? 'empty' : ''
-    b.classList.toggle('boss', !!s.boss && !!danger)
+    const isBoss = s.boss?.enemy === id
+    b.classList.toggle('boss', isBoss)
+    const label = isBoss ? s.boss[language] : names[id]
     b.disabled = id === 'empty'
     b.replaceChildren()
-    if (id !== 'empty') b.append(el('span', names[id] + (danger ? '  −' + danger.damage : '')))
+    if (id !== 'empty') b.append(el('span', label + (danger ? '  −' + danger.damage : '')))
     else b.setAttribute('aria-label', tr('Пусто'))
     if (id !== 'empty') b.removeAttribute('aria-label')
   })
@@ -1071,7 +1074,7 @@ async function prepareLocation(zone) {
           loadPainting(data.zone)
           update(10)
         }),
-        stage ? null : import('./scene.js?v=34')
+        stage ? null : import('./scene.js?v=35')
           .then(m => { stage = m.createStage($('#world'), targets) })
           .catch(() => notify(tr('Режим без 3D'))),
       ])
@@ -1188,7 +1191,7 @@ async function reveal(chapter, zone = state.zone, onContinue) {
 }
 async function act(a, pending) {
   wake()
-  if (!/^(play$|buy:|spin:|loot:|slot[1-4]$|fight_weapon$|walk$|collect_all$|run$)/.test(a)) sound(a)
+  if (!/^(play$|buy:|spin:|loot:|slot[1-5]$|fight_weapon$|walk$|collect_all$|run$)/.test(a)) sound(a)
   if (a.startsWith('preview:')) {
     const zone = Number(a.slice(8))
     const scroll = $('#content').scrollTop
@@ -1404,6 +1407,15 @@ async function act(a, pending) {
       if (stage) await delay(stage.release(missed && !prev.boss))
       else await flatShot(targets[i], missed && !prev.boss)
     }
+    const bossSurvives = prev.boss && next.boss && !next.end
+    if (bossSurvives && !reducedMotion) {
+      if (stage) await delay(stage.recoil())
+      else await targets[i].animate([
+        { transform: 'none' },
+        { transform: 'translateY(-4%) scale(.92)' },
+        { transform: 'none' },
+      ], 400).finished
+    }
     if (missed) {
       if (stage) await delay(stage.counter())
       else await targets[i].animate([
@@ -1412,9 +1424,7 @@ async function act(a, pending) {
         { transform: 'translateY(18%) scale(1.24)' },
       ], 390).finished
     }
-    if (next.boss && !missed) {
-      if (!reducedMotion) await delay(300)
-    } else if (!next.end && (!missed || prev.boss)) {
+    if (!bossSurvives && !next.end && (!missed || prev.boss)) {
       defeat(id)
       if (stage) await delay(stage.defeat())
     }
@@ -1595,7 +1605,7 @@ async function dispatch(a) {
     if (busy || windowId || !$('#intro').hidden) return $('#options').showModal()
     a = 'menu'
   }
-  const slot = /^slot[1-4]$/.test(a) ? a.at(-1) : null
+  const slot = /^slot[1-5]$/.test(a) ? a.at(-1) : null
   const kind = slot && state.slots[Number(slot) - 1]
   const pickup = kind && kind !== 'empty' && !state.shops[kind] && !state.slots.some(id => state.enemies[id])
   if (busy) {
