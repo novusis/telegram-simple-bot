@@ -125,8 +125,9 @@ export function createStage(canvas, targets) {
     for (const { group, i, button } of slots) {
       const far = i < 2
       // Leave room for the lanterns beside the far buildings.
-      const lane = far ? (slots[i].building ? 1.15 : 1.33) : (slots[i].enemy ? .965 : 1.01)
-      const offset = slots[i].building ? lane : lane * .88
+      const offset = slots[i].building
+        ? (far ? 1.15 : .99)
+        : (far ? 1.33 : slots[i].enemy ? .965 : 1.01) * .8
       group.position.set((i % 2 ? 1 : -1) * offset * scale, floorY, rowZ(i))
       group.scale.setScalar((far ? 1.19 : 0.935) * scale)
       const p = group.position.clone().project(camera)
@@ -270,7 +271,10 @@ export function createStage(canvas, targets) {
       const building = ['shop', 'items_shop', 'slot_machine'].includes(id)
       if (slot.building !== building) layoutChanged = true
       slot.building = building
-      if (building) slot.yaw = (slot.i % 2 ? -1 : 1) * (id === 'slot_machine' ? .04 : .16)
+      if (building) {
+        const inward = slot.i % 2 ? -1 : 1
+        slot.yaw = T.MathUtils.degToRad(inward * 25 + T.MathUtils.randFloatSpread(10))
+      }
       slot.magic.reset(false, 0)
       slot.birth = performance.now()
       display(slot)
@@ -377,7 +381,7 @@ export function createStage(canvas, targets) {
       prop.position.y = loot ? 0.82 + 0.084 * Math.sin(a) : building ? 0.055 : 0.055 + 0.025 * Math.sin(a)
       prop.position.y += strike * 1.02 - pull * 0.1
       prop.rotation.y =
-        (building ? yaw : (id === 'coin' ? 0.75 : 0.24) * Math.sin(a * 0.65)) - Math.sign(group.position.x) * 0.139
+        building ? yaw : (id === 'coin' ? 0.75 : 0.24) * Math.sin(a * 0.65) - Math.sign(group.position.x) * 0.139
       prop.rotation.x = (building ? -0.12 : loot ? -0.43 : -0.18) - focus * 0.41
       prop.rotation.z = building ? 0 : (weaponDrop ? -0.56 : 0) + 0.052 * Math.sin(a)
       if (id === 'chest') {
