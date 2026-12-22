@@ -124,27 +124,28 @@ body:not(.cover-ready) .sparkles {
   .cover-ready .sparkles {
     animation: cover-in .85s ease-out both;
   }
+  /* Two vertical cycles per horizontal cycle trace a figure eight. */
   .valley, .heroes {
-    transition: transform .65s ease-out;
+    animation: drift-x 10s ease-in-out infinite alternate, drift-y 5s ease-in-out -2.5s infinite alternate;
   }
   .valley {
-    transform: translate(calc(var(--look-x, 0) * -.5%), calc(var(--look-y, 0) * -.7%));
-    animation: panorama 12s ease-in-out infinite alternate;
+    --drift-x: 1.4%;
+    --drift-y: .65%;
   }
   .heroes {
-    transform: translate(calc(var(--look-x, 0) * .85vmin), calc(var(--look-y, 0) * .5vmin));
-    animation: foreground 12s ease-in-out infinite alternate;
+    --drift-x: -.85vmin;
+    --drift-y: -.5vmin;
   }
   .branch { animation: foliage 7s ease-in-out infinite alternate }
   .branch.right { animation-delay: -4s }
 }
-@keyframes panorama {
-  from { translate: -1.4% -.4% }
-  to { translate: 1.4% .4% }
+@keyframes drift-x {
+  from { translate: calc(-1 * var(--drift-x)) 0 }
+  to { translate: var(--drift-x) 0 }
 }
-@keyframes foreground {
-  from { translate: .55vmin .25vmin }
-  to { translate: -.55vmin -.25vmin }
+@keyframes drift-y {
+  from { transform: translateY(calc(-1 * var(--drift-y))) }
+  to { transform: translateY(var(--drift-y)) }
 }
 @keyframes foliage {
   from { translate: -.9vmin -.5vmin }
@@ -296,7 +297,7 @@ footer .primary {
   }
 }
 #game {
-  background: #78604a;
+  background: linear-gradient(#234762, #78604a 60%);
 }
 #land {
   filter: brightness(1.04) contrast(1.045);
@@ -586,6 +587,8 @@ h2 {
 }
 #fx {
   pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(to top, #df1635, transparent 18%);
 }
 @keyframes pop {
   0% {

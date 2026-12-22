@@ -13,20 +13,9 @@ const layers = [...artwork.querySelectorAll('img')].map(img => img.decode())
 const splash = document.querySelector('#splash')
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)')
 const reducedMotion = motionPreference.matches
-function look(x, y) {
-  artwork.style.setProperty('--look-x', x)
-  artwork.style.setProperty('--look-y', y)
-}
-window.addEventListener('pointermove', event => {
-  if (intro.hidden || motionPreference.matches) return
-  look(2 * event.clientX / innerWidth - 1, 2 * event.clientY / innerHeight - 1)
-})
-document.documentElement.addEventListener('pointerleave', () => look(0, 0))
-window.addEventListener('pointercancel', () => look(0, 0))
-
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 Promise.all([
-  pause(reducedMotion ? 0 : 1050),
+  pause(2000),
   Promise.race([Promise.allSettled(layers), pause(4000)]),
 ]).then(() => {
   document.body.classList.add('cover-ready')
@@ -235,15 +224,23 @@ async function request(action, timeout = 12000, refreshedRevision) {
   }
   return data
 }
-function panorama(node, zone) {
+async function panorama(node, zone) {
+  const field = node.id === 'land'
+  if (field) node.dataset.requestedZone = zone
   if (node.dataset.zone === String(zone)) return
-  if (node.id === 'land' && node.dataset.zone && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (field) {
+    const image = await loadPainting(zone)
+    if (!image || node.dataset.requestedZone !== String(zone) || node.dataset.zone === String(zone)) return
+  }
+  if (field && !motionPreference.matches && node.dataset.zone) {
     const old = el('div', '', 'previous-land')
     old.style.backgroundImage = node.style.backgroundImage
     old.style.backgroundPosition = node.style.backgroundPosition
     node.replaceChildren(old)
     old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1750, easing: 'ease-in-out' })
       .finished.then(() => old.remove())
+  } else if (field && !motionPreference.matches) {
+    node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 700, easing: 'ease-out' })
   }
   node.dataset.zone = zone
   node.style.backgroundImage = 'url(' + landscape(zone) + ')'
@@ -940,14 +937,8 @@ function results(animate = false) {
     }
   }
 }
-function flash(color) {
-  $('#fx').animate(
-    [
-      { background: color, opacity: 0.55 },
-      { background: color, opacity: 0 },
-    ],
-    350,
-  )
+function flashDamage() {
+  $('#fx').animate([{ opacity: 0.55 }, { opacity: 0 }], 350)
 }
 const landscape = zone => graphic(zone < 9 ? 'lands.jpg' : 'lands2.jpg')
 const paintings = new Map()
@@ -955,8 +946,12 @@ function loadPainting(zone) {
   const url = landscape(zone)
   if (!paintings.has(url)) {
     const image = new Image()
+    image.fetchPriority = 'high'
     image.src = url
-    paintings.set(url, image.decode().then(() => image).catch(() => paintings.delete(url)))
+    paintings.set(url, image.decode().then(() => image).catch(() => {
+      paintings.delete(url)
+      return null
+    }))
   }
   return paintings.get(url)
 }
@@ -981,6 +976,7 @@ async function prepareLocation(zone) {
       await Promise.all([
         request('state').then(data => {
           state = data
+          loadPainting(data.zone)
           update(10)
         }),
         stage ? null : import('./scene.js?v=32')
@@ -992,11 +988,12 @@ async function prepareLocation(zone) {
     zone ??= state.zone
     const painting = loadPainting(zone)
     const models = (await stage?.preload(state, zone, chapterCast())) ?? []
-    const tasks = [painting, ...models]
     let done = 0
-    await Promise.race([
-      Promise.all(tasks.map(task => task.then(() => update(20 + Math.floor(80 * ++done / tasks.length))))),
-      delay(850), // The field can open while the remaining models materialize.
+    const completed = () => update(20 + Math.floor(80 * ++done / (models.length + 1)))
+    await Promise.all([
+      // Keep the field usable if the atlas stalls. panorama fades it in once decoded.
+      Promise.race([painting.then(completed), delay(8000)]),
+      Promise.race([Promise.all(models.map(model => model.then(completed))), delay(850)]),
     ])
   } finally {
     active = false
@@ -1347,7 +1344,7 @@ async function act(a, pending) {
   if (next.end || a === 'restart') {
     finishChapter?.()
     finished = { ...(next.end ?? prev), mission: prev.mission, checkpointCoins: prev.checkpointCoins ?? 0 }
-    if (next.end) flash('#ff152b')
+    if (next.end) flashDamage()
     sound('end')
     return results(true)
   }
@@ -1364,7 +1361,7 @@ async function act(a, pending) {
     sound('collect')
   }
   if (next.lives < prev.lives) {
-    flash('#df1635')
+    flashDamage()
     if (tg()?.isVersionAtLeast?.('6.1')) tg().HapticFeedback?.impactOccurred('medium')
   }
   if (next.step !== prev.step) $('#goal')?.remove()
