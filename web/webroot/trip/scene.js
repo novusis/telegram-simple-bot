@@ -51,6 +51,7 @@ export function createStage(canvas, targets) {
     return { group, shade, button, i, magic: summon(group, glow) }
   })
   let actors, equipped, bow, portraitRenderer
+  const swingTime = 330
   const drawTime = 320, flightTime = 255, counterTime = 525, dodgeTime = 285, deathTime = 600
   const recoilTime = 2 * deathTime / 3
   let deathStart = -Infinity, recoilStart = -Infinity
@@ -331,7 +332,7 @@ export function createStage(canvas, targets) {
     const counter = (now - counterStart) / counterTime
     const windup = Math.sin(Math.PI * T.MathUtils.clamp(counter / 0.58, 0, 1))
     const lunge = T.MathUtils.smoothstep(counter, 0.24, 0.55) * (1 - T.MathUtils.smoothstep(counter, .64, 1))
-    const hit = !shooting && elapsed > 0 && elapsed < 330 ? Math.sin((Math.PI * elapsed) / 330) : 0
+    const hit = !shooting && elapsed > 0 && elapsed < swingTime ? Math.sin((Math.PI * elapsed) / swingTime) : 0
     const impact = attack ? hit : 0
     camera.position.set(
       sway * 0.113,
@@ -573,6 +574,10 @@ export function createStage(canvas, targets) {
       ]) ?? []
     },
     sync,
+    finishAttack(id) {
+      attack = false
+      equip(id)
+    },
     setTheme,
     hide() {
       visible = false
@@ -640,14 +645,14 @@ export function createStage(canvas, targets) {
       slot.taken = performance.now()
       return { x: rect.left + (1 + point.x) * rect.width / 2, y: rect.top + (1 - point.y) * rect.height / 2 }
     },
-    animate(i, fight) {
+    animate(i, fight, lastUse) {
       deathStart = recoilStart = counterStart = -Infinity
       released = Infinity
       missed = false
       actionIndex = i
       attack = fight
       slash = performance.now()
-      return fight && bow ? drawTime : 235
+      return fight && bow ? drawTime : lastUse ? swingTime : 235
     },
   }
 }

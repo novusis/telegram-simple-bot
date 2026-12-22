@@ -485,14 +485,17 @@ async function collectRewards(indices, prev, next) {
   await Promise.all(flights)
   await Promise.all([...pulses.values()].map(pulse => pulse.finished))
 }
-function weaponFace(item) {
+function drawWeapon(button, item, prefix = '') {
   const face = el('span', '', 'weapon-face')
   face.innerHTML = icon(item.id)
-  if (item.count) face.append(el('b', item.count))
-  return face
+  if (item.count != null) face.append(el('b', item.count))
+  button.replaceChildren(face)
+  button.setAttribute('aria-label', prefix + names[item.id] + (item.count != null ? ' × ' + item.count : ''))
 }
-function drawWeapons(s, enemy) {
-  const weapons = s.bag.filter(item => item.count > 0 && item.chance > 0)
+function drawWeapons(bag, enemy, used) {
+  // Keep the last charge visible as zero until the strike lands.
+  const weapons = bag.filter(item => item.count > 0 && item.chance > 0)
+    .map(item => item === used ? { ...item, count: item.count - 1 } : item)
   const current = weapons.find(item => item.active) || { id: 'fists' }
   const strip = $('#combat-gear')
   strip.replaceChildren()
@@ -501,15 +504,13 @@ function drawWeapons(s, enemy) {
     const slot = el('button')
     slot.dataset.act = 'quick:' + item.id
     slot.setAttribute('aria-pressed', String(current.id === item.id))
-    slot.setAttribute('aria-label', names[item.id] + (item.count ? ' × ' + item.count : ''))
-    slot.append(weaponFace(item))
+    drawWeapon(slot, item)
     strip.append(slot)
   }
   const main = $('#main')
   main.removeAttribute('aria-label')
   if (enemy) {
-    main.prepend(weaponFace(current))
-    main.setAttribute('aria-label', tr('Атаковать') + ' · ' + names[current.id] + (current.count ? ' × ' + current.count : ''))
+    drawWeapon(main, current, tr('Атаковать') + ' · ')
   }
 }
 function redraw(prev) {
@@ -572,7 +573,7 @@ function drawControls(s) {
   $('#main').textContent = enemy ? '' : loot ? tr('Взять всё') : tr('Идти дальше')
   if (!enemy) $('#main').insertAdjacentHTML('afterbegin', icon(loot ? 'chest' : 'forward'))
   $('#alt').hidden = !enemy || !!s.boss
-  drawWeapons(s, enemy)
+  drawWeapons(s.bag, enemy)
   $('#tip').hidden = Boolean(enemy || !$('#combat-gear').hidden)
   if (!enemy) {
     $('#tip').textContent = s.step < 4
@@ -1074,7 +1075,7 @@ async function prepareLocation(zone, enter = false) {
           loadPainting(data.zone)
           update(10)
         }),
-        stage ? null : import('./scene.js?v=36')
+        stage ? null : import('./scene.js?v=37')
           .then(m => { stage = m.createStage($('#world'), targets) })
           .catch(() => notify(tr('Режим без 3D'))),
       ])
@@ -1360,14 +1361,16 @@ async function act(a, pending) {
   const id = state.slots[i]
   if (state.shops[id]) return shop(id)
   const fight = !!state.enemies[id]
-  const shooting = fight && state.bag.some(item => item.active && item.id === 'item_bow')
+  const weapon = fight && state.bag.find(item => item.active)
+  const shooting = weapon?.id === 'item_bow'
+  const lastUse = weapon?.count === 1
   if (i >= 0 && !fight && state.slots.some((k) => state.enemies[k]))
     return notify(tr('Сначала победи врагов или уйди'))
   const walk = ['walk', 'run', 'collect_all'].includes(a)
   const moving = i >= 0 || walk || batch
   const gathering = !fight && (i >= 0 || a === 'collect_all' || batch)
   const selected = index => index === i || a === 'collect_all' || batch?.includes(index)
-  let animationTime = moving ? 235 : 0
+  let animationTime = lastUse ? 280 : moving ? 235 : 0
   if (moving) {
     $('#toast').hidden = true
     if (fight && !shooting) {
@@ -1375,7 +1378,7 @@ async function act(a, pending) {
       targets[i].append(strike)
       setTimeout(() => strike.remove(), 300)
     }
-    if (!walk && !batch && stage) animationTime = stage.animate(i, fight)
+    if (!walk && !batch && stage) animationTime = stage.animate(i, fight, lastUse)
     const collectingCoins = state.slots.some((kind, index) => selected(index) && (kind === 'coin' || kind === 'chest'))
     if (!collectingCoins && !shooting) sound(fight ? 'fight' : gathering ? 'loot' : 'walk')
   }
@@ -1383,8 +1386,10 @@ async function act(a, pending) {
   const settle = a.startsWith('spin:') ? roll(sound, spinSound) : null
   let next
   try {
+    if (weapon) drawWeapons(prev.bag, true, weapon)
     ;[next] = await Promise.all([request(a), delay(animationTime)])
   } catch (error) {
+    if (weapon) drawWeapons(prev.bag, true)
     if (shooting) stage?.cancelShot()
     throw error
   } finally {
@@ -1407,6 +1412,11 @@ async function act(a, pending) {
       sound('shoot')
       if (stage) await delay(stage.release(missed && !prev.boss))
       else await flatShot(targets[i], missed && !prev.boss)
+    }
+    if (lastUse) {
+      const bag = next.end ? [] : next.bag
+      drawWeapons(bag, true)
+      stage?.finishAttack(bag.find(item => item.active)?.id)
     }
     const bossSurvives = prev.boss && next.boss && !next.end
     if (bossSurvives && !reducedMotion) {
