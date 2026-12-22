@@ -764,30 +764,15 @@ function projectedGoal(info, pending) {
   }
   return stage < freeStage ? { stage, goal, remaining: remaining - pending } : { stage, score: total }
 }
-function showGoal(earned) {
-  $('#goal')?.remove()
-  const info = state.mission
-  const summary = earned !== undefined
-  const duration = summary ? 2500 : 2000
-  const animate = summary && earned > 0 && !motionPreference.matches
+function goalPanel(info) {
   const panel = el('div', '', 'trip-account')
-  panel.id = 'goal'
-  panel.setAttribute('role', 'status')
   const title = el('strong')
   const balance = el('b')
   const rail = el('div', '', 'trip-rail')
   const fill = el('i')
   rail.append(fill)
   panel.append(title, balance, rail)
-  const loot = el('span', '', 'step-loot')
-  if (summary) {
-    loot.innerHTML = icon('coin')
-    loot.append('+' + gold(earned))
-    panel.prepend(loot)
-  }
-  $('#game').append(panel)
-  function draw(fraction) {
-    const pending = (state.checkpointCoins ?? 0) - Math.round((earned || 0) * (1 - fraction))
+  function draw(pending) {
     const { stage, goal, remaining: left, score: total } = projectedGoal(info, pending)
     rail.hidden = stage >= freeStage
     title.textContent = rail.hidden ? tr('Для души') : prize(stage)[0]
@@ -795,14 +780,32 @@ function showGoal(earned) {
       : tr('Осталось ') + gold(left) + tr(' из ') + gold(goal)
     if (!rail.hidden) fill.style.width = (100 * (1 - left / goal)) + '%'
   }
-  draw(1)
+  draw(state.checkpointCoins ?? 0)
+  return { panel, balance, rail, fill, draw }
+}
+function showGoal(earned) {
+  $('#goal')?.remove()
+  const summary = earned !== undefined
+  const duration = summary ? 2500 : 2000
+  const animate = summary && earned > 0 && !motionPreference.matches
+  const { panel, balance, rail, fill, draw } = goalPanel(state.mission)
+  panel.id = 'goal'
+  panel.setAttribute('role', 'status')
+  const loot = el('span', '', 'step-loot')
+  if (summary) {
+    loot.innerHTML = icon('coin')
+    loot.append('+' + gold(earned))
+    panel.prepend(loot)
+  }
+  $('#game').append(panel)
   panel.setAttribute('aria-label', panel.textContent)
   if (animate) {
     const start = performance.now()
     function tick(now) {
       if (!panel.isConnected) return
       const t = Math.max(0, Math.min(1, (now - start - 430) / 1350))
-      draw(t * t * (3 - 2 * t))
+      const fraction = t * t * (3 - 2 * t)
+      draw((state.checkpointCoins ?? 0) - Math.round(earned * (1 - fraction)))
       if (t < 1) requestAnimationFrame(tick)
     }
     const count = Math.min(earned, 9)
@@ -1043,7 +1046,7 @@ async function reveal(chapter, zone = state.zone, onContinue) {
     const heading = el('h2', name)
     heading.dataset.title = name
     panel.append(medallion, el('small', tr('Глава ') + (zone + 1)), heading, el('p', story))
-    screen.append(button(tr('Далее'), 'continue', 'primary'))
+    screen.append(goalPanel(state.mission).panel, button(tr('Далее'), 'continue', 'primary'))
   } else {
     screen.style.setProperty('--duration', stepDuration + 'ms')
     panel.append(el('strong', tr('Шаг ') + step))
@@ -1453,6 +1456,7 @@ function translateView() {
     const title = chapter.querySelector('h2')
     title.dataset.title = title.textContent = name
     chapter.querySelector('small').textContent = tr('Глава ') + (zone + 1)
+    chapter.querySelector('.trip-account').replaceWith(goalPanel(state.mission).panel)
     chapter.querySelector('p').textContent = story
     chapter.querySelector('button').textContent = tr('Далее')
   }

@@ -805,8 +805,13 @@ h2 {
   pointer-events: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-  #game :is(footer > button, #combat-gear, #place, #targets, #tip) { transition: opacity .36s }
+  #game :is(header, footer > button, #combat-gear, #place, #targets, #tip) { transition: opacity .36s }
   #game.travelling :is(footer > button, #combat-gear, #place, #targets, #tip) { transition-duration: .18s }
+}
+/* Hide the HUD on the first chapter frame. Only fade it back in after Continue. */
+main:has(#chapter.opening) #game :is(header, footer > button, #combat-gear, #place, #targets, #tip) {
+  opacity: 0;
+  transition: none;
 }
 #land {
   transform-origin: center top;
@@ -844,13 +849,28 @@ h2 {
   top: 19%;
   width: 100%;
 }
-#chapter strong {
+#chapter .caption strong {
   background: linear-gradient(90deg, transparent, #102435ee 18% 82%, transparent);
   display: inline-block;
   padding: 8px 15cqw;
   font: 400 6cqw Trip;
   color: #ffe387;
 }
+#chapter .trip-account {
+  position: absolute;
+  top: var(--top);
+  left: 4%;
+  width: calc(90% - 2 * clamp(36px, 12cqw, 48px) - 1.5cqw);
+  padding: 1.5cqw 3cqw 2cqw;
+  background: linear-gradient(#19354dee, #0c1d32ef);
+  border-color: #ffdc8877;
+  border-radius: 3.5cqw;
+  box-shadow: 0 3px 8px #06112766;
+  text-shadow: 0 1px 2px #061127;
+}
+#chapter .trip-account strong { font-size: 4cqw }
+#chapter .trip-account b { font-size: 3.6cqw }
+#chapter .trip-rail { height: 1.6cqw; margin-top: 1cqw }
 #chapter.opening .caption {
   top: auto;
   bottom: 17%;
