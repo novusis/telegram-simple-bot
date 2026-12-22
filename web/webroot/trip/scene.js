@@ -1,7 +1,7 @@
 import * as T from './vendor/three.module.min.js'
 import { roadside, journey, departure, glow } from './journey.js?v=18'
 import { summon, enchant } from './magic.js?v=1'
-import { model, dressArm } from './models.js?v=19'
+import { model, dressArm } from './models.js?v=20'
 
 export function createStage(canvas, targets) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: false, alpha: true })
@@ -78,7 +78,10 @@ export function createStage(canvas, targets) {
   })
   const wrist = new T.Vector3(),
     elbow = new T.Vector3(),
-    up = new T.Vector3(0, 1, 0)
+    up = new T.Vector3(0, 1, 0),
+    sleeveAxis = new T.Vector3(0, 0, 1),
+    inverseHand = new T.Quaternion(),
+    neutralWrist = new T.Quaternion()
   const contact = new T.Vector3(),
     edge = new T.Vector3()
   let axe = false,
@@ -108,7 +111,8 @@ export function createStage(canvas, targets) {
     slash = -1000,
     weapon,
     actionIndex = -1,
-    attack = false
+    attack = false,
+    punchSide = 0
   let width, height, coverScale
   function resize(force = false) {
     const w = canvas.clientWidth,
@@ -234,14 +238,15 @@ export function createStage(canvas, targets) {
     }
     hand.add(weapon)
   }
-  const actorsReady = import('./actors.js?v=17')
+  const actorsReady = import('./actors.js?v=19')
     .then(({ createActors }) => {
       actors = createActors(id => {
         if (id === 'glove') {
           for (const arm of arms) {
             arm.glove = actors.glove()
             arm.glove.root.traverse(dressArm)
-            arm.sleeve.visible = true
+            arm.sleeve.visible = !arm.glove.forearm
+            if (arm.glove.forearm) arm.glove.root.scale.setScalar(.79)
             arm.part.add(arm.glove.root)
           }
         }
@@ -433,14 +438,37 @@ export function createStage(canvas, targets) {
       shade.scale.setScalar(size * (loot ? 0.8 : 1))
     }
     trail.visible = false
+    const phase = elapsed / swingTime
+    const punch = hit > 0 && punchSide !== 0 && !weapon
+    const strikePose = punch && !reduced.matches
+      ? T.MathUtils.smoothstep(phase, 0, .2) * (1 - T.MathUtils.smoothstep(phase, .7, 1)) : 0
+    const extension = punch
+      ? T.MathUtils.smoothstep(phase, .16, .49) * (1 - T.MathUtils.smoothstep(phase, .54, 1)) : 0
     for (const { part, sleeve, s, glove } of arms) {
-      const reaching = attack || actionIndex % 2 !== 0 ? 1 : -1
-      const swing = s === reaching ? hit : 0
+      const reaching = punch ? punchSide : attack || actionIndex % 2 !== 0 ? 1 : -1
+      const swing = s === reaching ? (punch ? extension : hit) : 0
       const holding = s === 1 && weapon
       const drawing = s === -1 && hold
       const breath = reduced.matches ? 0 : Math.sin(t * 1.65 + s * .52)
-      const closure = holding ? 1 : drawing ? .96 : .65 + (attack ? .35 : -.65) * swing
-      glove?.pose(t, closure, holding || reduced.matches ? 1 : Math.max(drawing || 0, swing))
+      let closure = holding ? 1 : drawing ? .96 : .65 + (attack ? .35 : -.65) * swing
+      let motion, progress = phase, blend = holding || reduced.matches ? 1 : Math.max(drawing || 0, swing)
+      const striking = punch && s === punchSide
+      const guard = punch && !striking ? strikePose : 0
+      if (!weapon && glove?.forearm) {
+        // Close the fingers before extending the arm. Keep the fist shut through contact.
+        const flex = reduced.matches ? 0 : T.MathUtils.smoothstep(Math.sin(t * 1.68 + s * .55), -.62, .75)
+        motion = guard ? 'Guard' : 'Fist'
+        blend = guard || Math.max(flex, strikePose, swing)
+        closure = 1
+      } else if (swing && !reduced.matches) {
+        if (!attack) motion = holding ? undefined : 'PickUp'
+        else if (holding) motion = axe ? 'Chop' : ['Slash', 'Backhand', 'Thrust'][actionIndex % 3]
+        else motion = s === 1 ? 'PunchR' : 'PunchL'
+      } else if (drawing && !reduced.matches) {
+        motion = flight >= 0 ? 'BowRelease' : draw < 1 ? 'BowDraw' : 'BowAim'
+        progress = flight >= 0 ? flight / flightTime : draw < 1 ? elapsed / drawTime : (elapsed - drawTime) % 2400 / 2400
+      }
+      glove?.pose(t, closure, blend, motion, progress)
       const side = actionIndex === center ? 0 : actionIndex % 2 === 0 ? -1 : 1
       const chopping = axe && weapon && s === 1
       const scale = .385 + lift * .042
@@ -461,9 +489,38 @@ export function createStage(canvas, targets) {
         s * (.64 + .038 * breath * (1 - swing) * (1 - hold)),
         s * (0.23 + swing * 0.29) + sway * 0.17,
       )
+      if (glove?.forearm) {
+        part.position.x -= s * Math.min(.12, camera.aspect * .2) * (1 - swing) * (1 - hold)
+        part.rotation.x += .46 * (1 - swing) * (1 - hold) * (holding ? 0 : 1)
+      }
+      if (glove?.forearm) {
+        const power = striking ? strikePose * (.24 + .76 * extension) : 0
+        glove.root.scale.setScalar(.79 + .1 * power)
+        glove.wrist.scale.setScalar(1 + .85 * power)
+        if (striking) {
+          part.rotation.set(
+            T.MathUtils.lerp(part.rotation.x, .24, strikePose),
+            T.MathUtils.lerp(part.rotation.y, s * .52, strikePose),
+            T.MathUtils.lerp(part.rotation.z, s * 1.13, strikePose))
+          part.position.z += .12 * (strikePose - extension)
+        } else if (guard) {
+          part.position.x += s * .022 * guard
+          part.position.y += .19 * guard
+          part.rotation.set(
+            T.MathUtils.lerp(part.rotation.x, 1.36, guard),
+            T.MathUtils.lerp(part.rotation.y, s * .24, guard),
+            T.MathUtils.lerp(part.rotation.z, s * -1.08, guard))
+        }
+      }
+      if (holding && motion && glove?.forearm) {
+        // The weapon shares the wrist rotation. Keep the hit test in the same space.
+        glove.wrist.quaternion.slerp(neutralWrist, .72)
+        part.quaternion.multiply(glove.wrist.quaternion)
+        glove.wrist.quaternion.identity()
+      }
       if (s === 1 && bow) {
         part.position.x -= (0.17 + (side > 0 ? 0.82 : 0.09) * hold) * camera.aspect
-        part.position.y += 0.075 + 0.37 * hold
+        part.position.y += -.035 + .088 * hold
         part.rotation.y += 0.28
         weapon.quaternion.copy(restRotation)
         const arrow = bow.arrow
@@ -528,8 +585,15 @@ export function createStage(canvas, targets) {
         }
       }
       // Keep the sleeve attached to the moving wrist and extend it off camera.
-      wrist.set(0.04, -0.08, 0.193).multiply(part.scale).applyQuaternion(part.quaternion).add(part.position)
       elbow.set(s * camera.aspect * 1.42, -1.35, -1.04)
+      if (glove?.forearm) {
+        // Convert the camera-space elbow to the mirrored glove's bind space.
+        elbow.sub(part.position).applyQuaternion(inverseHand.copy(part.quaternion).invert())
+          .divide(part.scale).divide(glove.root.scale).sub(glove.forearm.parent.position).normalize()
+        glove.forearm.quaternion.setFromUnitVectors(sleeveAxis, elbow)
+        continue
+      }
+      wrist.set(0.04, -0.08, 0.193).multiply(part.scale).applyQuaternion(part.quaternion).add(part.position)
       sleeve.position.copy(wrist)
       sleeve.scale.setScalar(scale)
       sleeve.quaternion.setFromUnitVectors(up, wrist.sub(elbow).normalize())
@@ -670,6 +734,9 @@ export function createStage(canvas, targets) {
       released = Infinity
       missed = false
       actionIndex = i
+      // Remember the striking hand through the entire recovery, even if sync
+      // clears the enemy or changes the equipment before the swing ends.
+      punchSide = !weapon && fight ? (i !== center && i % 2 === 0 ? -1 : 1) : 0
       attack = fight
       slash = performance.now()
       return fight && bow ? drawTime : lastUse ? swingTime : 235

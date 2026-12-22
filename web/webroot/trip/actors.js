@@ -193,11 +193,43 @@ export function createActors(ready, resolve = graphic) {
         return action
       }
       const grip = sample(animations.find(c => c.name === 'Grip') ?? animations[0]).play()
+      const forearm = root.getObjectByName('Forearm')
+      const wrist = root.getObjectByName('Wrist')
+      const moves = new Map(animations.filter(c => !c.name.startsWith('Idle') && c.name !== 'Grip')
+        .map(c => [c.name, sample(c)]))
+      // The empty fist curls past the shaft grip. The guard uses a flat knife hand.
+      // Bind axes are shared by the mirrored instances of the Unity rig.
+      if (forearm) {
+        function combatPose(name, curl, thumb) {
+          const tracks = []
+          function joint(bone, pitch, yaw, roll = 0) {
+            const angles = [pitch, yaw, roll].map(T.MathUtils.degToRad)
+            const q = new T.Quaternion().setFromEuler(new T.Euler(...angles, 'YXZ'))
+            tracks.push(new T.QuaternionKeyframeTrack(bone.name + '.quaternion', [0], q.toArray()))
+          }
+          for (const base of wrist.children) {
+            if (base.name.startsWith('Finger')) {
+              const middle = base.children[0]
+              joint(base, 0, curl[0])
+              joint(middle, 0, curl[1])
+              joint(middle.children[0], 0, curl[2])
+            } else if (base.name.startsWith('Thumb')) {
+              joint(base, thumb[0], thumb[1], thumb[2])
+              joint(base.children[0], thumb[3], -6)
+            }
+          }
+          moves.set(name, sample(new T.AnimationClip(name, 1, tracks)))
+        }
+        combatPose('Fist', [79, 87, 42], [-48, 20, -12, -44])
+        combatPose('Guard', [4, 6, 3], [-18, -4, -6, -22])
+      }
+      let move
       const idles = animations.filter(c => c.name.startsWith('Idle')).map(sample)
       let queue = [], idle, start
       return {
         root,
-        pose(time, closure, blend) {
+        forearm, wrist,
+        pose(time, closure, blend, name, progress) {
           // Old graphics bundles contain only Grip.
           if (!idles.length) blend = 1
           else if (!idle || time >= start + idle.getClip().duration) {
@@ -213,8 +245,18 @@ export function createActors(ready, resolve = graphic) {
             idle.time = time - start
             idle.setEffectiveWeight(1 - blend)
           }
+          const next = moves.get(name)
+          if (move !== next) {
+            move?.stop()
+            move = next
+            move?.play()
+          }
+          if (move) {
+            move.time = move.getClip().duration * T.MathUtils.clamp(progress, 0, 1)
+            move.setEffectiveWeight(blend)
+          }
           grip.time = grip.getClip().duration * T.MathUtils.clamp(closure, 0, 1)
-          grip.setEffectiveWeight(blend)
+          grip.setEffectiveWeight(move ? 0 : blend)
           mixer.update(0)
         },
       }

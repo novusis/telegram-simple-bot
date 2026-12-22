@@ -109,6 +109,13 @@ leather.onBeforeCompile = shader => {
 
 export function dressArm(mesh) {
   if (!mesh.isMesh) return
+  if (mesh.material.map) {
+    // Keep the painted Unity atlas and its UVs on the integrated glove.
+    mesh.material.onBeforeCompile = leather.onBeforeCompile
+    mesh.material.roughness = .65
+    mesh.frustumCulled = false
+    return
+  }
   if (!leather.map) {
     leather.map = leatherGrain()
     leather.color.setScalar(1.65)
