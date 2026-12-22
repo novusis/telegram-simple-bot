@@ -233,7 +233,7 @@ export function createStage(canvas, targets) {
     }
     hand.add(weapon)
   }
-  const actorsReady = import('./actors.js?v=15')
+  const actorsReady = import('./actors.js?v=16')
     .then(({ createActors }) => {
       actors = createActors(id => {
         if (id === 'glove') {
@@ -419,7 +419,7 @@ export function createStage(canvas, targets) {
         prop.position.y = .045 + strike * .52
         prop.position.z = -.15 * focus + strike * .9 - pull * .16
         prop.rotation.z = 0
-        prop.scale.setScalar(Math.max(0.001, size * (i < 2 ? .81 : id === 'enemy_devil' ? .72 : .755)))
+        prop.scale.setScalar(Math.max(0.001, size * (i < 2 ? .81 : ['enemy_devil', 'enemy_dragon'].includes(id) ? .72 : .755)))
         prop.rotation.x = -0.23
       }
       if (id === 'item_bow') {
@@ -443,9 +443,9 @@ export function createStage(canvas, targets) {
         s * (camera.aspect * 0.73 - swing * camera.aspect * 0.6) +
           swing * side * camera.aspect * 0.35 +
           0.039 * sway,
-        -0.801 +
+        -0.696 +
           Math.sin(t * 2 + s) * 0.015 +
-          (0.37 + (actionIndex === center ? 0.14 : actionIndex < 2 ? 0.28 : 0)) * swing +
+          (0.265 + (actionIndex === center ? 0.14 : actionIndex < 2 ? 0.28 : 0)) * swing +
           0.08 * lift +
           0.105 * s * sway,
         -2 - 0.42 * swing + 0.14 * s * bob,

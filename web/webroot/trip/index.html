@@ -2,6 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <script>
+      // Local files cannot load the ES modules or serve the game API.
+      if (location.protocol === 'file:') location.replace('http://127.0.0.1:8096/trip/')
+    </script>
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
@@ -12,7 +16,7 @@
     <link rel="preconnect" href="https://storage.googleapis.com" />
     <title>Treasure Trip</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="style.css?v=50" />
+    <link rel="stylesheet" href="style.css?v=51" />
     <link rel="stylesheet" href="shops.css?v=9" />
     <script>
       if (location.hash.includes('tgWebAppData')) {
@@ -431,6 +435,6 @@
       </div>
       <div id="toast" hidden></div>
     </main>
-    <script type="module" src="client.js?v=81"></script>
+    <script type="module" src="client.js?v=83"></script>
   </body>
 </html>

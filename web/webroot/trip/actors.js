@@ -5,6 +5,8 @@ import { graphic } from './graphics.js'
 
 const files = {
   enemy: 'cast/skeleton',
+  enemy_rat: 'cast/ratbandit',
+  enemy_dragon: 'cast/dragon',
   enemy_devil: 'cast/demon',
   enemy_ghost_boss: 'cast/ghost',
   enemy_crocodile: 'cast/crocodile',

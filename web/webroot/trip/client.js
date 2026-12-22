@@ -1,7 +1,7 @@
-import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=4'
+import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=5'
 // Import audio only here. Different URL versions create independent music players.
-import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=20'
-import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=15'
+import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=21'
+import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=16'
 
 import { graphic } from './graphics.js'
 
@@ -36,6 +36,8 @@ const itemNames = () => ({
   energy: tr('Энергия'),
   fists: tr('Кулаки'),
   enemy: tr('Скелет'),
+  enemy_rat: tr('Крыса-бандит'),
+  enemy_dragon: tr('Дракон'),
   enemy_wizard: tr('Маг'),
   enemy_devil: tr('Демон'),
   enemy_ghost_boss: tr('Призрак'),
@@ -1075,7 +1077,7 @@ async function prepareLocation(zone, enter = false) {
           loadPainting(data.zone)
           update(10)
         }),
-        stage ? null : import('./scene.js?v=38')
+        stage ? null : import('./scene.js?v=40')
           .then(m => { stage = m.createStage($('#world'), targets) })
           .catch(() => notify(tr('Режим без 3D'))),
       ])

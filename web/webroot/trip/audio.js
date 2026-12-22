@@ -226,7 +226,10 @@ function coins(spending, delay = 0) {
 export function defeat(enemy) {
   if (!enabled || context?.state !== 'running') return
   duck(0.66)
-  if (enemy === 'enemy') {
+  if (enemy === 'enemy_rat') {
+    note(1150, 0, .13, 'triangle', .12, 1810)
+    note(1580, .1, .18, 'triangle', .09, 510)
+  } else if (enemy === 'enemy') {
     // A bouncing clatter of bones.
     for (const [i, hz] of [870, 552, 709, 362, 420].entries()) {
       const t = i * 0.071
@@ -250,7 +253,7 @@ export function defeat(enemy) {
       note(hz, i * .078, .38, 'sine', .105, hz * .78)
     }
     burst(2900, .12, .42, .08, 250)
-  } else if (enemy === 'enemy_devil') {
+  } else if (enemy === 'enemy_devil' || enemy === 'enemy_dragon') {
     burst(1530, 0, 0.95, 0.48, 95)
     for (const hz of [312, 155, 149]) note(hz, 0, 0.83, 'sawtooth', 0.063, hz * 0.26)
     note(104, 0.18, 0.66, 'sine', 0.21, 32)

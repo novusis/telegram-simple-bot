@@ -46,7 +46,10 @@ main,
 }
 main {
   --bottom: max(19px, env(safe-area-inset-bottom));
-  --top: max(14px, env(safe-area-inset-top));
+  /* Telegram's controls sit below the device safe area. */
+  --device-top: max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px));
+  --top-gap: 14px;
+  --top: calc(var(--device-top) + var(--tg-content-safe-area-inset-top, 0px) + var(--top-gap));
   max-width: min(100vw, 68dvh);
   margin: auto;
   overflow: hidden;
@@ -487,7 +490,7 @@ h2 {
 #toast {
   position: absolute;
   z-index: 7;
-  top: 19%;
+  top: max(19%, var(--top) + 56px);
   width: max-content;
   max-width: 88%;
   left: 50%;
@@ -641,11 +644,11 @@ h2 {
 }
 @media (max-height: 640px) {
   main {
-    --top: 5px;
+    --top-gap: 5px;
     --bottom: 9px;
   }
   #place {
-    top: 51px;
+    top: calc(var(--top) + 46px);
   }
   header {
     min-height: 38px;
@@ -674,7 +677,7 @@ h2 {
     max-width: 84dvh;
   }
   #place {
-    top: 43px;
+    top: calc(var(--top) + 38px);
   }
   #place small {
     font-size: 9px;
@@ -863,7 +866,7 @@ main:has(#chapter.opening) #game :is(header, footer > button, #combat-gear, #pla
 #chapter .caption {
   pointer-events: none;
   position: absolute;
-  top: 19%;
+  top: max(19%, var(--top) + 56px);
   width: 100%;
 }
 #chapter .caption strong {
@@ -1482,7 +1485,7 @@ footer [data-act=bag] svg {
 .step-loot .trip-coin { margin-left: -3cqw }
 .step-loot > svg { width: 6cqw; height: 6cqw; margin-right: 1cqw }
 main:has(#goal) #place { visibility: hidden }
-main:has(#combat-gear:not([hidden])):has(#modal[hidden]) #toast { top: 24%; pointer-events: none }
+main:has(#combat-gear:not([hidden])):has(#modal[hidden]) #toast { top: max(24%, var(--top) + 56px); pointer-events: none }
 main:has(#goal):has(#modal[hidden]) #toast { top: calc(var(--top) + 70px + 22cqw) }
 
 /* Homeward journey and the story that follows settlement. */

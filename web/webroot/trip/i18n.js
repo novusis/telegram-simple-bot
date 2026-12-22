@@ -31,6 +31,8 @@ const english = {
   'Энергия': 'Energy',
   'Кулаки': 'Fists',
   'Скелет': 'Skeleton',
+  'Крыса-бандит': 'Rat Bandit',
+  'Дракон': 'Dragon',
   'Маг': 'Mage',
   'Демон': 'Demon',
   'Призрак': 'Ghost',
@@ -256,7 +258,7 @@ const reasons = {
   shop: ['Shop', 'Лавка'],
   miss: ['Miss', 'Промах'],
 }
-const enemies = { Skeleton: 'Скелет', Ghost: 'Призрак', Crocodile: 'Крокодил', Маг: 'Маг', Devil: 'Демон' }
+const enemies = { 'Rat Bandit': 'Крыса-бандит', Dragon: 'Дракон', Skeleton: 'Скелет', Ghost: 'Призрак', Crocodile: 'Крокодил', Маг: 'Маг', Devil: 'Демон' }
 
 export function journalReason(value) {
   const ru = language === 'ru'

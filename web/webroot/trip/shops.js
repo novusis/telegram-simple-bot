@@ -1,4 +1,4 @@
-import { language, tr } from './i18n.js?v=4'
+import { language, tr } from './i18n.js?v=5'
 const symbols = ['grape', 'seven', 'lemon', 'bar']
 const captions = () => ({ grape: tr('Виноград'), seven: tr('Семёрка'), lemon: tr('Лимон'), bar: 'BAR' })
 const art = (id) => '<svg aria-hidden="true"><use href="#' + id + '"/></svg>'
