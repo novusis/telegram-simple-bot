@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://storage.googleapis.com" />
     <title>Treasure Trip</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="style.css?v=43" />
+    <link rel="stylesheet" href="style.css?v=44" />
     <link rel="stylesheet" href="shops.css?v=9" />
     <script>
       if (location.hash.includes('tgWebAppData')) {
@@ -332,6 +332,13 @@
           <button class="primary" data-act="play">
             <svg><use href="#go" /></svg><span data-ru="Играть">Play</span>
           </button>
+          <button class="invite" data-act="share">
+            <svg aria-hidden="true"><use href="#friends" /></svg>
+            <span>
+              <span data-ru="Пригласить друга">Invite a friend</span>
+              <small data-ru="+3 монеты за активного друга в начале похода">+3 coins per active friend at the start of a trip</small>
+            </span>
+          </button>
         </div>
       </section>
       <section id="game" hidden>
@@ -417,6 +424,6 @@
       </div>
       <div id="toast" hidden></div>
     </main>
-    <script type="module" src="client.js?v=66"></script>
+    <script type="module" src="client.js?v=67"></script>
   </body>
 </html>

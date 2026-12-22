@@ -737,6 +737,7 @@ function menu() {
     'menu',
     state.demo ? tr('Локальное демо') : 'Treasure Trip',
     state.name,
+    $('.start .invite').cloneNode(true),
     button(tr('Продолжить'), 'resume', 'primary'),
     group(button(tr('Рекорды'), 'top'), button(tr('Правила'), 'help')),
     group(soundControl(), button(tr('Музыка'), 'music')),
@@ -1174,25 +1175,7 @@ async function act(a, pending) {
     case 'friends': {
       const { friends, invite } = await request('friends')
       const share = button(tr('Пригласить друга'), 'share', 'primary')
-      share.onclick = async () => {
-        const app = tg()
-        if (!app || share.disabled) return
-        share.disabled = true
-        try {
-          if (app.shareMessage && app.isVersionAtLeast?.('8.0')) {
-            const { messageId } = await request('share')
-            if (messageId) {
-              app.shareMessage(messageId)
-              return
-            }
-          }
-        } catch (error) {
-          console.warn('Could not prepare invitation', error)
-        } finally {
-          share.disabled = false
-        }
-        app.openTelegramLink('https://t.me/share/url?url=' + encodeURIComponent(invite))
-      }
+      share.dataset.invite = invite
       return modal(
         'friends',
         tr('В поход вместе'),
@@ -1203,8 +1186,21 @@ async function act(a, pending) {
         button(tr('Назад'), 'menu'),
       )
     }
-    case 'share':
-      return
+    case 'share': {
+      const app = tg()
+      if (!app || state?.demo) return notify(tr('Приглашения доступны в Telegram'))
+      if (app.shareMessage && app.isVersionAtLeast?.('8.0')) {
+        try {
+          const { messageId } = await request('share')
+          if (messageId) return app.shareMessage(messageId)
+        } catch (error) {
+          console.warn('Could not prepare invitation', error)
+        }
+      }
+      const invite = $('#content [data-invite]')?.dataset.invite || (await request('friends')).invite
+      if (!invite) return notify(tr('Приглашения доступны в Telegram'))
+      return app.openTelegramLink('https://t.me/share/url?url=' + encodeURIComponent(invite))
+    }
     case 'journal': {
       const { logs, step } = await request('journal')
       return modal(
