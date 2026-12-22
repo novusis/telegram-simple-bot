@@ -238,7 +238,7 @@ export function createStage(canvas, targets) {
     }
     hand.add(weapon)
   }
-  const actorsReady = import('./actors.js?v=19')
+  const actorsReady = import('./actors.js?v=20')
     .then(({ createActors }) => {
       actors = createActors(id => {
         if (id === 'glove') {
@@ -453,12 +453,13 @@ export function createStage(canvas, targets) {
       let closure = holding ? 1 : drawing ? .96 : .65 + (attack ? .35 : -.65) * swing
       let motion, progress = phase, blend = holding || reduced.matches ? 1 : Math.max(drawing || 0, swing)
       const striking = punch && s === punchSide
-      const guard = punch && !striking ? strikePose : 0
+      const ready = !weapon && glove?.forearm && !reduced.matches && s === -1 ? .78 * (1 - swing) : 0
+      const guard = glove?.forearm ? T.MathUtils.lerp(ready, striking ? 0 : 1, strikePose) : 0
       if (!weapon && glove?.forearm) {
         // Close the fingers before extending the arm. Keep the fist shut through contact.
         const flex = reduced.matches ? 0 : T.MathUtils.smoothstep(Math.sin(t * 1.68 + s * .55), -.62, .75)
-        motion = guard ? 'Guard' : 'Fist'
-        blend = guard || Math.max(flex, strikePose, swing)
+        motion = 'Fist'
+        blend = Math.max(flex, strikePose, swing)
         closure = 1
       } else if (swing && !reduced.matches) {
         if (!attack) motion = holding ? undefined : 'PickUp'
@@ -468,7 +469,7 @@ export function createStage(canvas, targets) {
         motion = flight >= 0 ? 'BowRelease' : draw < 1 ? 'BowDraw' : 'BowAim'
         progress = flight >= 0 ? flight / flightTime : draw < 1 ? elapsed / drawTime : (elapsed - drawTime) % 2400 / 2400
       }
-      glove?.pose(t, closure, blend, motion, progress)
+      glove?.pose(t, closure, blend, motion, progress, guard)
       const side = actionIndex === center ? 0 : actionIndex % 2 === 0 ? -1 : 1
       const chopping = axe && weapon && s === 1
       const scale = .385 + lift * .042
@@ -492,24 +493,35 @@ export function createStage(canvas, targets) {
       if (glove?.forearm) {
         part.position.x -= s * Math.min(.12, camera.aspect * .2) * (1 - swing) * (1 - hold)
         part.rotation.x += .46 * (1 - swing) * (1 - hold) * (holding ? 0 : 1)
-      }
-      if (glove?.forearm) {
         const power = striking ? strikePose * (.24 + .76 * extension) : 0
         glove.root.scale.setScalar(.79 + .1 * power)
         glove.wrist.scale.setScalar(1 + .85 * power)
-        if (striking) {
-          part.rotation.set(
-            T.MathUtils.lerp(part.rotation.x, .24, strikePose),
-            T.MathUtils.lerp(part.rotation.y, s * .52, strikePose),
-            T.MathUtils.lerp(part.rotation.z, s * 1.13, strikePose))
-          part.position.z += .12 * (strikePose - extension)
-        } else if (guard) {
+        if (guard) {
           part.position.x += s * .022 * guard
           part.position.y += .19 * guard
           part.rotation.set(
-            T.MathUtils.lerp(part.rotation.x, 1.36, guard),
-            T.MathUtils.lerp(part.rotation.y, s * .24, guard),
-            T.MathUtils.lerp(part.rotation.z, s * -1.08, guard))
+            T.MathUtils.lerp(part.rotation.x, 1.47, guard),
+            T.MathUtils.lerp(part.rotation.y, s * .12, guard),
+            T.MathUtils.lerp(part.rotation.z, s * -.66, guard))
+        }
+        if (striking) {
+          part.rotation.set(
+            T.MathUtils.lerp(part.rotation.x, .60, strikePose),
+            T.MathUtils.lerp(part.rotation.y, s * .68, strikePose),
+            T.MathUtils.lerp(part.rotation.z, s * 1.14, strikePose))
+          part.position.z += .12 * (strikePose - extension)
+          const target = slots[actionIndex]
+          if (target?.enemy) {
+            // Aim the front knuckles at the target, compensating for the oversized fist.
+            contact.set(0, target.boss ? 1.35 : .9, 0)
+            target.group.localToWorld(contact)
+            camera.worldToLocal(contact)
+            edge.set(-.012, .03, -.18).multiplyScalar(glove.wrist.scale.x)
+              .add(glove.forearm.parent.position).multiply(glove.root.scale)
+              .multiply(part.scale).applyQuaternion(part.quaternion)
+            contact.multiplyScalar((part.position.z + edge.z) / contact.z).sub(edge)
+            part.position.lerp(contact, extension * extension)
+          }
         }
       }
       if (holding && motion && glove?.forearm) {
@@ -520,7 +532,7 @@ export function createStage(canvas, targets) {
       }
       if (s === 1 && bow) {
         part.position.x -= (0.17 + (side > 0 ? 0.82 : 0.09) * hold) * camera.aspect
-        part.position.y += -.035 + .088 * hold
+        part.position.y += .088 * hold - .035
         part.rotation.y += 0.28
         weapon.quaternion.copy(restRotation)
         const arrow = bow.arrow

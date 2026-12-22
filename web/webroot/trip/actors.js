@@ -223,13 +223,14 @@ export function createActors(ready, resolve = graphic) {
         combatPose('Fist', [79, 87, 42], [-48, 20, -12, -44])
         combatPose('Guard', [4, 6, 3], [-18, -4, -6, -22])
       }
+      const guard = moves.get('Guard')?.play()
       let move
       const idles = animations.filter(c => c.name.startsWith('Idle')).map(sample)
       let queue = [], idle, start
       return {
         root,
         forearm, wrist,
-        pose(time, closure, blend, name, progress) {
+        pose(time, closure, blend, name, progress, guardWeight = 0) {
           // Old graphics bundles contain only Grip.
           if (!idles.length) blend = 1
           else if (!idle || time >= start + idle.getClip().duration) {
@@ -241,9 +242,11 @@ export function createActors(ready, resolve = graphic) {
             idle = next.play()
             start = time
           }
+          guard?.setEffectiveWeight(guardWeight)
+          const remaining = 1 - guardWeight
           if (idle) {
             idle.time = time - start
-            idle.setEffectiveWeight(1 - blend)
+            idle.setEffectiveWeight((1 - blend) * remaining)
           }
           const next = moves.get(name)
           if (move !== next) {
@@ -253,7 +256,7 @@ export function createActors(ready, resolve = graphic) {
           }
           if (move) {
             move.time = move.getClip().duration * T.MathUtils.clamp(progress, 0, 1)
-            move.setEffectiveWeight(blend)
+            move.setEffectiveWeight(blend * remaining)
           }
           grip.time = grip.getClip().duration * T.MathUtils.clamp(closure, 0, 1)
           grip.setEffectiveWeight(move ? 0 : blend)
