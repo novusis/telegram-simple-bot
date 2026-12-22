@@ -5,9 +5,8 @@ const bud = new T.SphereGeometry(0.5, 6, 4)
 const ball = new T.SphereGeometry(0.5, 16, 11)
 const block = new T.BoxGeometry()
 const gem = new T.IcosahedronGeometry(0.5, 0)
-const barrel = new T.CylinderGeometry(0.5, 0.5, 1, 24)
 const cone = new T.ConeGeometry(0.5, 1, 12)
-const gold = 0xffac14, sun = 0xffec72, bone = 0xffedc3, bark = 0x78371c, mint = 0x20ecc5
+const sun = 0xffec72, bone = 0xffedc3
 const sides = [-1, 1]
 const material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.09 })
 const cache = new Map()
@@ -28,7 +27,7 @@ function sculpt(points, color, axis, squash = 1) {
   const centers = points.map(([x, y, z]) => new T.Vector3(x, y, z))
   const positions = [],
     indices = []
-  const segments = 12
+  const segments = 24
   let normal = new T.Vector3(...axis)
   for (let i = 0; i < points.length; i++) {
     const tangent = centers[Math.min(i + 1, points.length - 1)]
@@ -59,52 +58,71 @@ function sculpt(points, color, axis, squash = 1) {
   add(geo, color, 0, 0, 0, 1)
 }
 
+// Project fine leather grain in bind space so it follows each finger.
+const leather = new T.MeshStandardMaterial({ vertexColors: true, roughness: .68 })
+export function dressArm(mesh) {
+  if (!mesh.isMesh) return
+  if (!leather.map) {
+    const data = new Uint8Array(128 * 128 * 4)
+    for (let i = 0; i < data.length; i += 4) {
+      data[i] = data[i+1] = data[i+2] = 136 + Math.random() * 119
+      data[i+3] = 255
+    }
+    const grain = new T.DataTexture(data, 128, 128)
+    grain.wrapS = grain.wrapT = T.RepeatWrapping
+    grain.generateMipmaps = true
+    grain.minFilter = T.LinearMipmapLinearFilter
+    grain.magFilter = T.LinearFilter
+    grain.needsUpdate = true
+    leather.map = grain
+    leather.color.setScalar(1.3)
+  }
+  const geo = mesh.geometry
+  if (!geo.hasAttribute('uv')) {
+    const p = geo.attributes.position
+    const uv = new T.BufferAttribute(new Float32Array(p.count * 2), 2)
+    for (let i = 0; i < p.count; i++) {
+      uv.setXY(i, p.getX(i) + .72 * p.getZ(i), p.getY(i) - .57 * p.getZ(i))
+    }
+    geo.setAttribute('uv', uv)
+  }
+  mesh.material = leather
+}
+
 function bracer() {
-  sculpt(
-    [
-      [0, -6, 0, 0.32],
-      [0, -1.6, 0, 0.314],
-      [0, -1.36, 0, 0.308],
-      [0, -1.31, 0, 0.323],
-      [0, -1.24, 0, 0.29],
-      [0, -1.12, 0, 0.309],
-      [0, -0.88, 0, 0.283],
-      [0, -0.8, 0, 0.262],
-      [0, -0.72, 0, 0.289],
-      [0, -0.67, 0, 0.26],
-      [0, -0.55, 0, 0.214],
-      [0, -0.49, 0, 0.235],
-      [0, -0.1, 0, 0.18],
-    ],
-    0x14635a,
-    [1, 0, 0],
-  )
-  sculpt(
-    [
-      [0, -0.57, 0, 0.24],
-      [0, -0.51, 0, 0.253],
-      [0, -0.2, 0, 0.21],
-      [0, -0.04, 0, 0.196],
-      [0, 0, 0, 0.154],
-    ],
-    bark,
-    [1, 0, 0],
-  )
-  for (const y of [-1.01, -0.89]) {
-    add(barrel, 0x40222b, 0, y, 0, 0.606, 0.098, 0.606)
-    add(barrel, 0xa76133, 0, y, 0, 0.61, 0.064, 0.61)
+  // The fox's rolled linen shirt, orange forearm and flared leather cuff.
+  const profile = (rings, color) => sculpt(rings.map(([y, r]) => [0, y, 0, r]), color, [1, 0, 0])
+  profile([[-6, .32], [-1.22, .31], [-1, .27], [-.83, .25]], 0xd79958)
+  profile([[-1.11, .29], [-1.07, .33], [-.99, .34], [-.9, .32], [-.86, .29]], 0xffe1a3)
+  profile([[-.94, .29], [-.89, .32], [-.79, .32], [-.73, .29], [-.72, .22]], 0xffedc6)
+  profile([[-.89, .246], [-.72, .235], [-.53, .209], [-.31, .172], [-.13, .161]], 0xe76918)
+  for (let i = 0; i < 13; i++) {
+    const a = i * 2 * Math.PI / 13
+    const x = Math.sin(a), z = Math.cos(a)
+    const y = -.55 + .035 * Math.sin(i * 4)
+    sculpt([
+      [.15*x, y+.18, .15*z, .018], [.166*x, y, .166*z, .055],
+      [.203*x, y-.114, .203*z, .039], [.252*x, y-.19, .252*z, .002],
+    ], i % 3 === 0 ? 0xf47a1c : 0xe76918, [z, 0, -x], .66)
   }
-  for (const [y, d] of [
-    [-0.49, 0.513],
-    [-0.16, 0.437],
-    [-0.065, 0.421],
-  ]) {
-    add(barrel, 0x401d21, 0, y, 0, d, 0.078, d)
-    add(barrel, gold, 0, y + 0.024, 0, d + 0.01, 0.024, d + 0.01)
+  profile([[-.44, .20], [-.43, .251], [-.4, .257], [-.28, .244],
+    [-.16, .232], [-.095, .191], [.015, .178], [.075, .145]], 0x623023)
+  profile([[-.454, .238], [-.446, .258], [-.431, .261], [-.424, .254]], 0xbc7135)
+  profile([[-.427, .25], [-.421, .266], [-.37, .261], [-.363, .25]], 0x85432d)
+  profile([[-.371, .258], [-.36, .26], [-.349, .249]], 0x391b19)
+  profile([[-.166, .234], [-.149, .244], [-.091, .235], [-.069, .19]], 0x38191a)
+  profile([[-.146, .244], [-.137, .25], [-.102, .245], [-.09, .235]], 0x82402a)
+  for (let i = 0; i < 24; i++) {
+    const a = i * Math.PI / 12
+    add(ball, 0xc38551, .25*Math.sin(a), -.336, .25*Math.cos(a), .038, .011, .012, 0, a)
   }
-  add(ball, gold, 0, -0.31, 0.225, 0.192, 0.223, 0.059, -0.1)
-  add(gem, mint, 0, -0.31, 0.26, 0.144, 0.183, 0.07)
-  for (const s of sides) add(bud, gold, s * 0.139, -0.31, 0.183, 0.043)
+  for (let i = 0; i < 8; i++) {
+    const a = (i + .5) * Math.PI / 4
+    const x = Math.sin(a), z = Math.cos(a)
+    add(ball, 0x411d16, .239*x, -.235, .239*z, .103, .103, .031, 0, a)
+    add(ball, 0xe19839, .248*x, -.235, .248*z, .081, .081, .042, 0, a)
+    add(ball, 0xffdf86, .266*x, -.224, .266*z, .036, .025, .009, 0, a)
+  }
 }
 // Clipped corners with a shallow bevel keep the road readable at grazing angles.
 function paving(cut) {

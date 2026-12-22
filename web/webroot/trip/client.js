@@ -52,6 +52,11 @@ const itemNames = () => ({
   empty: tr('Пусто'),
 })
 let names = itemNames()
+function slotLabel(id, slots) {
+  if (id !== 'shop' && id !== 'items_shop') return names[id]
+  const count = slots.filter(slot => slot === id).length
+  return names[id] + (count >= 3 ? ' III' : count === 2 ? ' II' : '')
+}
 const chapters = () => [
   [tr('Родная деревня'), tr('На старой карте проступил путь к сокровищам.')],
   [tr('Забытый город'), tr('Под плющом на арке высечен знак горного озера.')],
@@ -563,7 +568,7 @@ function drawControls(s) {
     b.className = danger ? 'danger' : id === 'empty' ? 'empty' : ''
     const isBoss = s.boss?.enemy === id
     b.classList.toggle('boss', isBoss)
-    const label = isBoss ? s.boss[language] : names[id]
+    const label = isBoss ? s.boss[language] : slotLabel(id, s.slots)
     b.disabled = id === 'empty'
     b.replaceChildren()
     if (id !== 'empty') b.append(el('span', label + (danger ? '  −' + danger.damage : '')))
@@ -648,7 +653,7 @@ function shop(id) {
   const slots = id === 'slot_machine'
   const rows = slots ? [...casino(state, sound), button(tr('Таблица выплат'), 'payouts')] : [el('div', '', 'awning')]
   rows.push(...merchandise(id, state, names), button(tr('Дальше'), 'resume'))
-  modal(id, '', slots ? tr('Казино') : names[id], ...rows)
+  modal(id, '', slotLabel(id, state.slots), ...rows)
   wallet(state.coins)
   const promo = state.starsPromo
   if (!promo || !state.shops[id].some(item => item.stars)) return
@@ -1077,7 +1082,7 @@ async function prepareLocation(zone, enter = false) {
           loadPainting(data.zone)
           update(10)
         }),
-        stage ? null : import('./scene.js?v=40')
+        stage ? null : import('./scene.js?v=41')
           .then(m => { stage = m.createStage($('#world'), targets) })
           .catch(() => notify(tr('Режим без 3D'))),
       ])
@@ -1527,7 +1532,6 @@ function notifyChanges(prev, next) {
     ['lives', tr('Жизнь')],
     ['armor', tr('Броня')],
     ['coins', tr('Монеты')],
-    ['kills', tr('Бои')],
   ]) {
     const delta = next[k] - prev[k]
     if (delta) changes.push(n + ' ' + (delta > 0 ? '+' : '') + delta)

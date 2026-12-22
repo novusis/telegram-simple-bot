@@ -1,7 +1,7 @@
 import * as T from './vendor/three.module.min.js'
 import { GLTFLoader, clone } from './vendor/rigs.js'
 
-import { graphic } from './graphics.js'
+import { graphic } from './graphics.js?v=2'
 
 const files = {
   enemy: 'cast/skeleton',
@@ -183,12 +183,38 @@ export function createActors(ready, resolve = graphic) {
       }
     },
     glove() {
-      const { root, mixer, action, duration } = animated('glove')
-      action.paused = true
+      const { scene, animations } = request('glove')
+      const root = clone(scene)
+      const mixer = new T.AnimationMixer(root)
+      function sample(clip) {
+        const action = mixer.clipAction(clip).setLoop(T.LoopOnce, 1)
+        action.clampWhenFinished = true
+        action.paused = true
+        return action
+      }
+      const grip = sample(animations.find(c => c.name === 'Grip') ?? animations[0]).play()
+      const idles = animations.filter(c => c.name.startsWith('Idle')).map(sample)
+      let queue = [], idle, start
       return {
         root,
-        pose(grip) {
-          action.time = duration * grip
+        pose(time, closure, blend) {
+          // Old graphics bundles contain only Grip.
+          if (!idles.length) blend = 1
+          else if (!idle || time >= start + idle.getClip().duration) {
+            if (!queue.length) queue = [...idles]
+            const choices = queue.filter(a => a !== idle)
+            const next = choices[Math.floor(Math.random() * choices.length)] ?? queue[0]
+            queue.splice(queue.indexOf(next), 1)
+            idle?.stop()
+            idle = next.play()
+            start = time
+          }
+          if (idle) {
+            idle.time = time - start
+            idle.setEffectiveWeight(1 - blend)
+          }
+          grip.time = grip.getClip().duration * T.MathUtils.clamp(closure, 0, 1)
+          grip.setEffectiveWeight(blend)
           mixer.update(0)
         },
       }

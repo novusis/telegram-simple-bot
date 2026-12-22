@@ -1,7 +1,7 @@
 import * as T from './vendor/three.module.min.js'
 import { roadside, journey, departure, glow } from './journey.js?v=18'
 import { summon, enchant } from './magic.js?v=1'
-import { model } from './models.js?v=17'
+import { model, dressArm } from './models.js?v=18'
 
 export function createStage(canvas, targets) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: false, alpha: true })
@@ -71,6 +71,7 @@ export function createStage(canvas, targets) {
     palm = new T.Group()
   const arms = [hand, palm].map((part, i) => {
     const sleeve = model('bracer')
+    dressArm(sleeve)
     sleeve.visible = false
     camera.add(part, sleeve)
     return { part, sleeve, s: i === 0 ? 1 : -1 }
@@ -233,12 +234,13 @@ export function createStage(canvas, targets) {
     }
     hand.add(weapon)
   }
-  const actorsReady = import('./actors.js?v=16')
+  const actorsReady = import('./actors.js?v=17')
     .then(({ createActors }) => {
       actors = createActors(id => {
         if (id === 'glove') {
           for (const arm of arms) {
             arm.glove = actors.glove()
+            arm.glove.root.traverse(dressArm)
             arm.sleeve.visible = true
             arm.part.add(arm.glove.root)
           }
@@ -434,7 +436,11 @@ export function createStage(canvas, targets) {
     for (const { part, sleeve, s, glove } of arms) {
       const reaching = attack || actionIndex % 2 !== 0 ? 1 : -1
       const swing = s === reaching ? hit : 0
-      glove?.pose(s === 1 && weapon ? 1 : 0.83 + 0.07 * Math.sin(t * 2 + s) + (attack ? 0.1 : -0.72) * swing)
+      const holding = s === 1 && weapon
+      const drawing = s === -1 && hold
+      const breath = reduced.matches ? 0 : Math.sin(t * 1.65 + s * .52)
+      const closure = holding ? 1 : drawing ? .96 : .65 + (attack ? .35 : -.65) * swing
+      glove?.pose(t, closure, holding || reduced.matches ? 1 : Math.max(drawing || 0, swing))
       const side = actionIndex === center ? 0 : actionIndex % 2 === 0 ? -1 : 1
       const chopping = axe && weapon && s === 1
       const scale = 0.355 + lift * 0.042
@@ -444,7 +450,7 @@ export function createStage(canvas, targets) {
           swing * side * camera.aspect * 0.35 +
           0.039 * sway,
         -0.696 +
-          Math.sin(t * 2 + s) * 0.015 +
+          breath * .018 +
           (0.265 + (actionIndex === center ? 0.14 : actionIndex < 2 ? 0.28 : 0)) * swing +
           0.08 * lift +
           0.105 * s * sway,
@@ -452,7 +458,7 @@ export function createStage(canvas, targets) {
       )
       part.rotation.set(
         -0.18 - (chopping ? 0.67 : 0.36) * swing + 0.18 * s * bob,
-        s * 0.64,
+        s * (.64 + .038 * breath * (1 - swing) * (1 - hold)),
         s * (0.23 + swing * 0.29) + sway * 0.17,
       )
       if (s === 1 && bow) {
@@ -495,7 +501,6 @@ export function createStage(canvas, targets) {
         }
       } else if (s === -1 && hold) {
         part.position.lerp(nock, hold)
-        glove?.pose(0.96)
       }
       const fencing = s === 1 && equipped === 'item_shot_sword' && weapon?.isGroup
       if (chopping || (fencing && attack && swing > 0)) {
