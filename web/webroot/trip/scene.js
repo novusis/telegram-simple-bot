@@ -126,7 +126,8 @@ export function createStage(canvas, targets) {
       const far = i < 2
       // Leave room for the lanterns beside the far buildings.
       const lane = far ? (slots[i].building ? 1.15 : 1.33) : (slots[i].enemy ? .965 : 1.01)
-      group.position.set((i % 2 ? 1 : -1) * lane * scale, floorY, rowZ(i))
+      const offset = slots[i].building ? lane : lane * .88
+      group.position.set((i % 2 ? 1 : -1) * offset * scale, floorY, rowZ(i))
       group.scale.setScalar((far ? 1.19 : 0.935) * scale)
       const p = group.position.clone().project(camera)
       button.style.left = (p.x + 1) * 50 + '%'

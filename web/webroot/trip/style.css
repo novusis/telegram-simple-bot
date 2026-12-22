@@ -1390,7 +1390,9 @@ main:has(#toast:not([hidden])) #tip { visibility: hidden }
 #combat-gear button::before {
   content: '';
   position: absolute;
-  inset: 0 -4cqw 0 0;
+  inset: 0 auto 0 0;
+  width: calc(50% + 2cqw);
+  box-sizing: border-box;
   pointer-events: none;
   background: linear-gradient(90deg, #061328ed, #0a172acc 48%, transparent);
 }
