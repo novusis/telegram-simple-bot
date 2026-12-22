@@ -202,11 +202,11 @@ function sameTurn(before, after, action) {
   if (action.startsWith('stars:') && before.starsPromo?.changesAt !== after.starsPromo?.changesAt) return false
   return fields.every(key => JSON.stringify(before[key]) === JSON.stringify(after[key]))
 }
-async function request(action, timeout = 12000, refreshedRevision) {
+async function request(action, { timeout = 12000, refreshedRevision, enter } = {}) {
   const res = await fetch('play', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg()?.initData || raw || '' },
-    body: JSON.stringify({ action, revision: refreshedRevision ?? state?.revision }),
+    body: JSON.stringify({ action, enter, revision: refreshedRevision ?? state?.revision }),
     signal: AbortSignal.timeout?.(timeout),
   })
   const stale = res.status === 409 && res.headers.get('Content-Type')?.includes('application/json')
@@ -217,7 +217,7 @@ async function request(action, timeout = 12000, refreshedRevision) {
   if (stale) {
     // Only an explicit revision rejection guarantees the action wasn't applied.
     if (!refreshedRevision && data.revision && sameTurn(state, data, action)) {
-      return request(action, timeout, data.revision)
+      return request(action, { timeout, refreshedRevision: data.revision, enter })
     }
     state = data
     throw new Error('stale')
@@ -1052,7 +1052,7 @@ function loadPainting(zone) {
 }
 
 // Count completed resources. Fast cached loads never show the overlay.
-async function prepareLocation(zone) {
+async function prepareLocation(zone, enter = false) {
   const overlay = $('#loading')
   const progress = $('#progress')
   let active = true
@@ -1069,7 +1069,7 @@ async function prepareLocation(zone) {
   try {
     if (zone == null) {
       await Promise.all([
-        request('state').then(data => {
+        request('state', { enter }).then(data => {
           state = data
           loadPainting(data.zone)
           update(10)
@@ -1096,10 +1096,11 @@ async function prepareLocation(zone) {
     overlay.hidden = true
   }
 }
-async function play(opening = false) {
+async function play(enter = false) {
   finishChapter?.()
   // Keep the previous modal covering the field until the new session is ready.
-  await prepareLocation()
+  await prepareLocation(undefined, enter)
+  const opening = enter && state.showIntro === true
   finished = null
   if (opening) {
     const land = $('#land')
@@ -1535,7 +1536,7 @@ function applyLanguage(value) {
 }
 
 // Load only the preference on the title screen, without starting a trip or accepting an invite.
-const initialLanguage = request('language', 3500)
+const initialLanguage = request('language', { timeout: 3500 })
   .then(data => applyLanguage(data.language ?? 'auto'))
   .catch(() => applyLanguage('auto'))
   .finally(() => { languages.disabled = busy })
