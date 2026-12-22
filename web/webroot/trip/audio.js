@@ -37,10 +37,12 @@ function note(hz, delay, duration, type = 'sine', vol = 0.1, end = hz) {
   osc.start(t)
   osc.stop(t + duration + 0.01)
 }
-const titleUrl = new URL('./intro.mp3', import.meta.url).href
+const soundtrack = 'https://storage.googleapis.com/treasure-trip/media/'
+const titleUrl = soundtrack + 'main_menu.m4a'
+const bossUrl = soundtrack + 'main-boss.m4a'
+const gameplay = soundtrack + 'main_gameplay2.m4a'
 // The GCS download API supports cross-origin decoding. Keep local files for playFile().
 const mediaRoot = 'https://storage.googleapis.com/download/storage/v1/b/treasure-trip/o/media%2F'
-const original = 'https://storage.googleapis.com/treasure-trip/media/first_them.mp3'
 const trail = new URL('./music/adventure-trail.mp3', import.meta.url).href
 const mist = new URL('./music/secrets-of-the-ancient-forest.mp3', import.meta.url).href
 const pass = new URL('./music/march-to-battle.mp3', import.meta.url).href
@@ -49,10 +51,10 @@ const pass = new URL('./music/march-to-battle.mp3', import.meta.url).href
 function shuffleChapters() {
   const route = []
   for (const choices of [
-    [original], [mist, pass], [trail], [pass, mist], [mist, original],
+    [gameplay], [mist, pass], [trail], [pass, mist], [mist, gameplay],
     [pass, mist], [mist, pass], [trail], [trail, mist], [mist, trail],
-    [trail, original, pass], [pass, mist], [mist, trail], [trail, mist, original],
-    [mist, trail], [pass], [trail, original],
+    [trail, gameplay, pass], [pass, mist], [mist, trail], [trail, mist, gameplay],
+    [mist, trail], [pass], [trail, gameplay],
   ]) {
     const pool = choices.filter(url => url !== route.at(-1))
     route.push(pool[Math.floor(Math.random() * pool.length)])
@@ -95,7 +97,7 @@ function playFile() {
 async function playMusic() {
   if (!musicEnabled || loading || loop || !track.paused) return
   setLevel(restoreVolume ? musicLevel * .1 : volume)
-  if (source === titleUrl || !context) return playFile()
+  if (source === titleUrl || source === bossUrl || !context) return playFile()
 
   // Loop decoded samples without a media-element seek at the seam.
   if (!decoded) {
@@ -128,7 +130,7 @@ async function playMusic() {
 
 export function music(scene, zone) {
   if (scene === 'intro' && source !== titleUrl) route = shuffleChapters()
-  const next = scene === 'intro' ? titleUrl : route[zone] ?? source
+  const next = scene === 'intro' ? titleUrl : scene === 'boss' ? bossUrl : route[zone] ?? source
   const sceneLevel = scene === 'intro' ? 1 : scene === 'end' ? 0.14 : scene === 'battle' ? 0.26 : 0.34
   volume = musicLevel * sceneLevel
   if (source !== next) {

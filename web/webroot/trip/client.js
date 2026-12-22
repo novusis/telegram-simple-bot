@@ -1,7 +1,7 @@
-import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=2'
+import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=4'
 // Import audio only here. Different URL versions create independent music players.
-import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=17'
-import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=13'
+import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=20'
+import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=15'
 
 import { graphic } from './graphics.js'
 
@@ -196,7 +196,7 @@ function modal(id, label, title, ...content) {
 }
 // A cache eviction changes the revision even when the playable board is identical.
 function sameTurn(before, after, action) {
-  const fields = ['step', 'zone', 'slots', 'bag', 'lives', 'armor', 'energy', 'coins', 'kills', 'ransom']
+  const fields = ['step', 'zone', 'slots', 'boss', 'bag', 'lives', 'armor', 'energy', 'coins', 'kills', 'ransom']
   if (action === 'bonus') fields.push('bonus')
   if (/^(buy|spin|stars):/.test(action)) fields.push('shops', 'bets', 'payouts')
   if (action.startsWith('stars:') && before.starsPromo?.changesAt !== after.starsPromo?.changesAt) return false
@@ -517,7 +517,7 @@ function redraw(prev) {
   $('#intro').hidden = true
   const s = state
   const enemy = s.slots.find((id) => s.enemies[id])
-  music(enemy ? 'battle' : 'travel', s.zone)
+  music(s.boss ? 'boss' : enemy ? 'battle' : 'travel', s.zone)
   panorama($('#land'), s.zone)
 
   $('#resources').innerHTML = [
@@ -538,13 +538,26 @@ function redraw(prev) {
 function drawControls(s) {
   const enemy = s.slots.find((id) => s.enemies[id])
   const loot = s.slots.some((id) => id !== 'empty' && !s.shops[id])
-  $('#step').textContent = tr('Путь • ') + s.step
+  const health = $('#boss-health')
+  health.hidden = !s.boss
+  if (s.boss) {
+    const { hp, remaining } = s.boss
+    const name = s.boss[language]
+    health.querySelector('strong').textContent = name + '  ·  ' + remaining + '/' + hp
+    const meter = health.querySelector('[role=meter]')
+    meter.setAttribute('aria-label', name)
+    meter.setAttribute('aria-valuemax', hp)
+    meter.setAttribute('aria-valuenow', remaining)
+    meter.replaceChildren(...Array.from({ length: hp }, (_, i) => el('i', '', i < remaining ? 'live' : '')))
+  }
+  $('#step').textContent = (s.boss ? tr('Босс • ') : tr('Путь • ')) + s.step
   $('#zone').textContent = lands[s.zone][0]
   $('.track i').style.width = (s.zone === 16 ? 100 : (100 * (s.step % s.interval)) / s.interval) + '%'
   targets.forEach((b, i) => {
     const id = s.slots[i],
       danger = s.enemies[id]
     b.className = danger ? 'danger' : id === 'empty' ? 'empty' : ''
+    b.classList.toggle('boss', !!s.boss && !!danger)
     b.disabled = id === 'empty'
     b.replaceChildren()
     if (id !== 'empty') b.append(el('span', names[id] + (danger ? '  −' + danger.damage : '')))
@@ -555,7 +568,7 @@ function drawControls(s) {
   $('#main').classList.toggle('fight', !!enemy)
   $('#main').textContent = enemy ? '' : loot ? tr('Взять всё') : tr('Идти дальше')
   if (!enemy) $('#main').insertAdjacentHTML('afterbegin', icon(loot ? 'chest' : 'forward'))
-  $('#alt').hidden = !enemy
+  $('#alt').hidden = !enemy || !!s.boss
   drawWeapons(s, enemy)
   $('#tip').hidden = Boolean(enemy || !$('#combat-gear').hidden)
   if (!enemy) {
@@ -666,10 +679,8 @@ function syncAudio() {
   }
 }
 syncAudio()
-const storyKey = 'trip.prologue.v3'
 let openingStory = false
-let seenStory = false
-try { seenStory = localStorage.getItem(storyKey) === '1' } catch {}
+let storyIndex = 0
 
 function comicPanel(id, description, speech, speaker, caption) {
   const panel = el('div', '', 'comic-panel panel-' + id)
@@ -681,7 +692,17 @@ function comicPanel(id, description, speech, speaker, caption) {
   panel.append(el('div', speech, 'speech ' + speaker))
   return panel
 }
+function storyNav(index, count) {
+  const back = button(index ? tr('Назад') : tr('Пропустить'), index ? 'story:' + (index - 1) : 'close')
+  const last = index === count - 1
+  const exit = finished ? tr('К итогам') : openingStory ? tr('В путь') : tr('К меню')
+  const next = button(last ? exit : tr('Далее'), last ? 'close' : 'story:' + (index + 1), 'primary')
+  next.querySelector('svg')?.remove()
+  return group(back, el('span', (index + 1) + ' / ' + count), next)
+}
 function storyPage(index) {
+  storyIndex = index
+  if ((openingStory || finished) && state.mission.stage) return reunionPage(index)
   const pages = [
     [
       [1, tr('Лис обнимает принцессу на закате.'), tr('Я люблю тебя.\nЯ всегда буду тебя защищать.'), 'fox'],
@@ -692,28 +713,50 @@ function storyPage(index) {
       [4, tr('Лис отправляется за сокровищами.'), tr('Я соберу выкуп.\nЖди меня!'), 'fox'],
     ],
   ]
-  const back = button(index ? tr('Назад') : tr('Пропустить'), index ? 'story:0' : 'close')
-  const next = button(index ? (openingStory ? tr('В путь') : tr('К меню')) : tr('Далее'), index ? 'close' : 'story:1', 'primary')
-  next.querySelector('svg')?.remove()
-  const nav = group(back, el('span', (index + 1) + ' / 2'), next)
+  const nav = storyNav(index, pages.length)
   modal('story', '', '', ...pages[index].map(args => comicPanel(...args)), nav)
-  next.focus({ preventScroll: true })
+  nav.lastChild.focus({ preventScroll: true })
 }
 const rewards = () => [
-  [tr('Кольцо рассвета'), tr('Подарить принцессе кольцо с солнечным камнем.'), tr('«Теперь у меня всегда с собой кусочек нашего заката!»'), 'ring'],
-  [tr('Дом у озера'), tr('Построить дом для двоих на лесной поляне.'), tr('«А на крыльце мы будем встречать рассвет».'), 'house'],
-  [tr('Зимний сад'), tr('Вырастить целебные травы даже среди снегов.'), tr('«Эти травы помогут всей деревне!»'), 'garden'],
-  [tr('Небесный корабль'), tr('Вместе увидеть острова над облаками.'), tr('«Куда летим, капитан?»'), 'airship'],
-  [tr('Звёздная башня'), tr('Построить обсерваторию и дать имя новой звезде.'), tr('«Смотри, две звезды рядом. Как мы с тобой!»'), 'tower'],
+  {
+    art: 'ring', title: tr('Кольцо рассвета'),
+    task: tr('Подарить принцессе кольцо с солнечным камнем.'),
+    wish: tr('«Помнишь наш закат? Я хочу найти камень такого же цвета».'),
+    thanks: tr('«Теперь у меня всегда с собой кусочек нашего заката!»'),
+  },
+  {
+    art: 'house', title: tr('Дом у озера'),
+    task: tr('Построить дом для двоих на лесной поляне.'),
+    wish: tr('«А если построить дом у озера? С крыльцом на двоих!»'),
+    thanks: tr('«А на крыльце мы будем встречать рассвет».'),
+  },
+  {
+    art: 'garden', title: tr('Зимний сад'),
+    task: tr('Вырастить целебные травы даже среди снегов.'),
+    wish: tr('«Зимой в деревне кончаются травы. Давай вырастим их под стеклом!»'),
+    thanks: tr('«Эти травы помогут всей деревне!»'),
+  },
+  {
+    art: 'airship', title: tr('Небесный корабль'),
+    task: tr('Вместе увидеть острова над облаками.'),
+    wish: tr('«Видишь тень на облаках? Вдруг там целый остров?»'),
+    thanks: tr('«Куда летим, капитан?»'),
+  },
+  {
+    art: 'tower', title: tr('Звёздная башня'),
+    task: tr('Построить обсерваторию и дать имя новой звезде.'),
+    wish: tr('«С высоты я заметила новую звезду. Как бы разглядеть её поближе?»'),
+    thanks: tr('«Смотри, две звезды рядом. Как мы с тобой!»'),
+  },
 ]
 let gifts = rewards()
 function prize(stage) {
-  if (!stage) return [tr('Выкуп'), tr('Освободить принцессу из темницы.'), tr('«Ты сдержал обещание!»'), 'princess']
+  if (!stage) return { art: 'princess', title: tr('Выкуп'), thanks: tr('«Ты сдержал обещание!»') }
   return gifts[stage - 1]
 }
 const gold = value => value.toLocaleString(language)
 function badge(stage) {
-  const art = prize(stage)[3]
+  const art = prize(stage).art
   const badge = el('span', '', 'prize ' + art)
   if (stage) badge.innerHTML = icon('gift-' + art)
   return badge
@@ -776,7 +819,7 @@ function goalPanel(info) {
   function draw(pending) {
     const { stage, goal, remaining: left, score: total } = projectedGoal(info, pending)
     rail.hidden = stage >= freeStage
-    title.textContent = rail.hidden ? tr('Для души') : prize(stage)[0]
+    title.textContent = rail.hidden ? tr('Для души') : prize(stage).title
     balance.textContent = rail.hidden ? tr('Очки выкупа · ') + gold(total)
       : tr('Осталось ') + gold(left) + tr(' из ') + gold(goal)
     if (!rail.hidden) fill.style.width = (100 * (1 - left / goal)) + '%'
@@ -833,24 +876,31 @@ function showGoal(earned) {
   ], duration)
   setTimeout(() => panel.remove(), duration)
 }
-function nextScene() {
-  const i = finished.scene
-  if (i >= Math.min(state.mission.stage, freeStage)) return results()
-  finished.scene++
-  const camp = el('div', '', 'camp celebrate' + (i ? '' : ' release'))
-  const painting = el('div', '', 'painting')
-  panorama(painting, [0, 1, 0, 3, 2, 4][i])
-  camp.append(painting, tableau('fox', 'princess'), badge(i))
-  const last = i + 1 === freeStage
+function reunionPage(index) {
+  // Start with the rescue, then show every gift earned this trip and the current dream.
+  const stage = Math.min(state.mission.stage, freeStage)
+  const slides = [0]
+  const last = Math.min(stage, gifts.length)
+  const first = finished ? Math.max(1, finished.mission.stage) : last
+  for (let i = first; i <= last; i++) slides.push(i)
+  const id = slides[index]
+  const { title, task, wish, thanks, art } = prize(id)
+  const dream = id === stage
   const page = el('section', '', 'reunion')
-  page.append(el('small', i ? tr('Мечта сбылась') : tr('Обещание Лиса')),
-    el('h2', i ? prize(i)[0] : tr('Принцесса свободна!')), camp,
-    el('blockquote', prize(i)[2]),
-    el('strong', last ? tr('Для души') : tr('Следующая мечта')),
-    el('p', last ? tr('Теперь каждый поход приносит очки выкупа. Сколько соберём вместе?') : prize(i + 1)[1]),
-    button(i + 1 < Math.min(state.mission.stage, freeStage) ? tr('Далее') : tr('К итогам'), 'next-scene', 'primary'))
+  const frame = el('div', '', 'comic-panel')
+  const image = el('img')
+  image.src = `https://storage.googleapis.com/treasure-trip/media/story/${id ? art : 'reunion'}.webp`
+  image.alt = id ? title : tr('Принцесса свободна!')
+  frame.append(image)
+  const nav = storyNav(index, slides.length)
+  page.append(el('small', !id ? tr('Обещание Лиса') : dream ? tr('Следующая мечта') : tr('Мечта сбылась')),
+    el('h2', image.alt), frame, el('blockquote', dream ? wish : thanks))
+  if (dream) page.append(el('p', task))
+  if (id === gifts.length && stage === freeStage)
+    page.append(el('p', tr('Теперь каждый поход приносит очки выкупа. Сколько соберём вместе?')))
+  page.append(nav)
   modal('reunion', '', '', page)
-  sound('victory')
+  nav.lastChild.focus({ preventScroll: true })
 }
 function results(animate = false) {
   music('end')
@@ -876,7 +926,7 @@ function results(animate = false) {
   const account = el('div', '', 'trip-account')
   const balance = el('b')
   const bar = el('i')
-  account.append(el('strong', endless ? tr('Для души') : prize(info.stage)[0]), balance)
+  account.append(el('strong', endless ? tr('Для души') : prize(info.stage).title), balance)
   if (!endless) {
     const rail = el('div', '', 'trip-rail')
     rail.append(bar)
@@ -884,15 +934,26 @@ function results(animate = false) {
     account.append(rail)
   }
   const actions = el('div', '', 'trip-actions')
-  page.append(el('h2', tr('Дорога домой')), stats, el('small', tr('Добыто за поход')), loot, account, actions)
+  const title = el('h2', tr('Дорога домой'))
+  const caption = el('small', tr('Добыто за поход'))
+  actions.append(button(tr('Ещё раз'), 'play', 'primary'),
+    group(button(tr('Рекорды'), 'top'), button(tr('На главную'), 'home')))
+  page.append(title, stats, caption, loot, account, actions)
   modal('end', '', '', page)
+
+  // Keep the final layout in place while revealing each block from the top down.
+  const statsAt = 1100
+  const lootAt = statsAt + 1400
+  const progressAt = lootAt + 600
+  const actionsAt = lootAt + 2000
+  const totals = [run.step, run.kills, state.best]
   function draw(t) {
     const ease = x => 1 - (1 - Math.min(1, Math.max(x, 0))) ** 3
-    ;[run.step, run.kills, state.best].forEach((n, i) => {
-      numbers[i].textContent = gold(Math.round(n * ease((t - i * 130) / 840)))
+    totals.forEach((n, i) => {
+      numbers[i].textContent = gold(Math.round(n * ease((t - statsAt - 150 - i * 130) / 960)))
     })
-    amount.textContent = '+' + gold(Math.round(earned * ease((t - 490) / 960)))
-    const fraction = ease((t - 1450) / 1250)
+    amount.textContent = '+' + gold(Math.round(earned * ease((t - lootAt - 120) / 1100)))
+    const fraction = ease((t - progressAt) / 1250)
     if (endless) {
       balance.textContent = tr('Очки выкупа · ') + gold(score(info) + (animate ? Math.round(unsettled * fraction) : 0))
     } else {
@@ -901,35 +962,62 @@ function results(animate = false) {
       bar.style.width = 100 * (1 - left / info.goal) + '%'
     }
   }
-  function done() {
-    draw(2700)
-    actions.replaceChildren(button(tr('Ещё раз'), 'play', 'primary'),
-      group(button(tr('Рекорды'), 'top'), button(tr('На главную'), 'home')))
+  if (!animate) return draw(actionsAt)
+  const reduced = motionPreference.matches
+  if (reduced && !advanced) return draw(actionsAt)
+
+  const skip = button(tr('К итогам'), 'skip-count')
+  page.append(skip)
+  actions.inert = true
+  actions.style.visibility = 'hidden'
+  const motions = []
+  function reveal(node, delay, duration) {
+    motions.push(node.animate([
+      { opacity: 0, transform: 'translateY(2cqw)' },
+      { opacity: 1, transform: 'translateY(0)' },
+    ], { delay, duration, easing: 'ease-in-out', fill: 'backwards' }))
   }
-  if (!animate) return done()
-  run.scene = run.mission.stage
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+  function complete(skipped) {
+    run.skip = null
+    skip.remove()
+    if (advanced) {
+      sound('victory')
+      return storyPage(0)
+    }
+    draw(actionsAt)
+    if (skipped) {
+      for (const motion of motions) motion.finish()
+      loot.querySelectorAll('.trip-coin').forEach(coin => coin.remove())
+    }
+    actions.style.visibility = ''
+    actions.inert = false
+    if (!skipped) {
+      reveal(actions.firstChild, 0, 750)
+      reveal(actions.lastChild, 260, 750)
+    }
+  }
+  run.skip = () => complete(true)
   const start = performance.now()
   let ticks = 0
   function tick(now) {
     if (finished !== run || windowId !== 'end' || !page.isConnected || !run.skip) return
     const t = Math.max(0, now - start)
-    draw(reduced ? 2700 : t)
-    if (!reduced && earned && ticks < 9 && t > 580 + ticks * 190) {
+    if (t >= (reduced ? 1300 : actionsAt)) return complete(false)
+    draw(reduced ? actionsAt : t)
+    if (!reduced && earned && ticks < 9 && t > lootAt + 150 + ticks * 185) {
       sound('coin-tick')
       ticks++
     }
-    if (t >= (reduced ? 1300 : 3100)) return run.skip()
     requestAnimationFrame(tick)
   }
-  run.skip = () => {
-    run.skip = null
-    if (advanced) nextScene()
-    else done()
-  }
-  actions.append(button(tr('К итогам'), 'skip-count'))
   tick(start)
-  if (!reduced && unsettled) {
+  if (reduced) return
+  reveal(title, 0, statsAt)
+  reveal(stats, statsAt, 700)
+  reveal(caption, lootAt, 500)
+  reveal(loot, lootAt + 100, 600)
+  reveal(account, lootAt + 350, 650)
+  if (unsettled) {
     for (let i = 0; i < 14; i++) {
       const coin = el('span', '', 'trip-coin')
       coin.innerHTML = icon('coin')
@@ -937,7 +1025,7 @@ function results(animate = false) {
       coin.animate([{ opacity: 0, transform: 'scale(.3)' },
         { opacity: 1, transform: 'translate(' + (Math.random() * 52 - 26) + 'cqw,-11cqw) rotate(150deg)', offset: .35 },
         { opacity: 0, transform: 'translateY(23cqw) rotate(400deg) scale(.55)' }],
-        { duration: 880, delay: 980 + i * 65, easing: 'ease-in', fill: 'both' }).finished.then(() => coin.remove())
+        { duration: 880, delay: lootAt + 250 + i * 65, easing: 'ease-in', fill: 'both' }).finished.then(() => coin.remove())
     }
   }
 }
@@ -983,7 +1071,7 @@ async function prepareLocation(zone) {
           loadPainting(data.zone)
           update(10)
         }),
-        stage ? null : import('./scene.js?v=33')
+        stage ? null : import('./scene.js?v=34')
           .then(m => { stage = m.createStage($('#world'), targets) })
           .catch(() => notify(tr('Режим без 3D'))),
       ])
@@ -1007,15 +1095,19 @@ async function prepareLocation(zone) {
 }
 async function play(opening = false) {
   finishChapter?.()
-  finished = null
-  close()
+  // Keep the previous modal covering the field until the new session is ready.
   await prepareLocation()
-  redraw()
-  if (opening && !seenStory && state.ransom.remaining) {
-    openingStory = true
-    return storyPage(0)
+  finished = null
+  if (opening) {
+    const land = $('#land')
+    land.replaceChildren()
+    land.style.removeProperty('background-image')
+    delete land.dataset.zone
   }
-  if (opening) return reveal(true, state.zone, showBonus)
+  redraw()
+  openingStory = opening
+  if (opening) return storyPage(0)
+  close()
   showBonus()
 }
 function showBonus() {
@@ -1064,7 +1156,7 @@ async function reveal(chapter, zone = state.zone, onContinue) {
     $('#game').classList.remove('travelling')
     stop?.()
     stage?.settle()
-    if (chapter) music(state.slots.some((id) => state.enemies[id]) ? 'battle' : 'travel', state.zone)
+    if (chapter) music(state.boss ? 'boss' : state.slots.some((id) => state.enemies[id]) ? 'battle' : 'travel', state.zone)
   }
   try {
     if (!reduced) stage?.travel(chapter, step)
@@ -1115,11 +1207,10 @@ async function act(a, pending) {
     })
   }
   if (a.startsWith('story:')) return storyPage(Number(a.slice(6)))
-  if (a === 'close' && windowId === 'story') {
+  if (a === 'close' && (windowId === 'story' || windowId === 'reunion')) {
+    if (finished) return results()
     if (!openingStory) return menu()
     openingStory = false
-    seenStory = true
-    try { localStorage.setItem(storyKey, '1') } catch {}
     // Start the camera behind the opaque prologue before fading it out.
     const prologue = $('#modal')
     prologue.inert = true
@@ -1145,8 +1236,6 @@ async function act(a, pending) {
       return home()
     case 'skip-count':
       return finished?.skip?.()
-    case 'next-scene':
-      return nextScene()
     case 'menu':
       return menu()
     case 'bag':
@@ -1168,6 +1257,7 @@ async function act(a, pending) {
           'p',
           tr('Уход стоит одно сердце. При нуле ещё можно выжить. Ниже нуля поход заканчивается. Рекорд — самый дальний шаг.'),
         ),
+        el('p', tr('В конце каждой главы босс. Уйти нельзя. Каждый удар снимает одно деление здоровья. За победу получишь жизнь, оружие или сундук.')),
         button(tr('Назад'), 'menu'),
       )
     case 'map':
@@ -1311,8 +1401,8 @@ async function act(a, pending) {
     const missed = next.countered ?? (outcome.lives < prev.lives || outcome.armor < prev.armor)
     if (shooting) {
       sound('shoot')
-      if (stage) await delay(stage.release(missed))
-      else await flatShot(targets[i], missed)
+      if (stage) await delay(stage.release(missed && !prev.boss))
+      else await flatShot(targets[i], missed && !prev.boss)
     }
     if (missed) {
       if (stage) await delay(stage.counter())
@@ -1322,7 +1412,9 @@ async function act(a, pending) {
         { transform: 'translateY(18%) scale(1.24)' },
       ], 390).finished
     }
-    if (!missed) {
+    if (next.boss && !missed) {
+      if (!reducedMotion) await delay(300)
+    } else if (!next.end && (!missed || prev.boss)) {
       defeat(id)
       if (stage) await delay(stage.defeat())
     }
@@ -1349,7 +1441,7 @@ async function act(a, pending) {
   }
   if (fight) {
     const hurt = next.lives < prev.lives || next.armor < prev.armor
-    sound(hurt ? 'damage' : 'victory')
+    if (hurt || !next.boss) sound(hurt ? 'damage' : 'victory')
   }
   if (a.startsWith('spin:')) {
     const jackpot = ['first', 'second', 'third'].every(key => next.reels[key] === 'seven')
@@ -1457,6 +1549,7 @@ function translateView() {
     chapter.querySelector('button').textContent = tr('Далее')
   }
   if (!windowId) return
+  if (windowId === 'story' || windowId === 'reunion') return storyPage(storyIndex)
   if (windowId === 'bonus') return showBonus()
   if (windowId === 'menu') return menu()
   if (windowId === 'slot_machine' && $('#content [data-act="returnCasino"]')) return dispatch('payouts')

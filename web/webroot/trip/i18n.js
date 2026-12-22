@@ -22,6 +22,8 @@ export function localizePage(preference = 'auto') {
 export const tr = text => language === 'ru' ? text : english[text] ?? text
 
 const english = {
+  'Босс • ': 'Boss • ',
+  'В конце каждой главы босс. Уйти нельзя. Каждый удар снимает одно деление здоровья. За победу получишь жизнь, оружие или сундук.': 'Each chapter ends with a boss. You cannot flee. Each strike removes one health segment. Win to receive a heart, a weapon or a chest.',
   'Монета': 'Coin',
   'Сундук золота': 'Treasure chest',
   'Сердце': 'Heart',
@@ -126,6 +128,11 @@ const english = {
   'В путь': 'Set out',
   'К меню': 'Menu',
   'Далее': 'Next',
+  '«Помнишь наш закат? Я хочу найти камень такого же цвета».': '“Remember our sunset? I want to find a stone that colour.”',
+  '«А если построить дом у озера? С крыльцом на двоих!»': '“What if we built a cottage by the lake? With a porch for two!”',
+  '«Зимой в деревне кончаются травы. Давай вырастим их под стеклом!»': '“The village runs out of herbs in winter. Let’s grow them under glass!”',
+  '«Видишь тень на облаках? Вдруг там целый остров?»': '“See that shadow on the clouds? What if there’s an island up there?”',
+  '«С высоты я заметила новую звезду. Как бы разглядеть её поближе?»': '“I spotted a new star from the ship. How can we get a closer look?”',
   'Кольцо рассвета': 'Ring of Dawn',
   'Подарить принцессе кольцо с солнечным камнем.': 'Give the princess a ring set with a sunstone.',
   '«Теперь у меня всегда с собой кусочек нашего заката!»': '“Now I’ll always carry a little piece of our sunset!”',
@@ -240,6 +247,7 @@ const english = {
 
 // Older saves contain rendered log messages instead of event IDs.
 const reasons = {
+  'boss strike': ['Boss strike', 'Удар по боссу'],
   run: ['Fled', 'Уход'],
   'casino win': ['Casino win', 'Выигрыш в казино'],
   'casino win jackpot': ['Jackpot', 'Джекпот'],

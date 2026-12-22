@@ -128,12 +128,12 @@ export function createStage(canvas, targets) {
       const offset = slots[i].building
         ? (far ? 1.15 : .99)
         : (far ? 1.33 : slots[i].enemy ? .965 : 1.01) * .8
-      group.position.set((i % 2 ? 1 : -1) * offset * scale, floorY, rowZ(i))
+      group.position.set(slots[i].boss ? 0 : (i % 2 ? 1 : -1) * offset * scale, floorY, rowZ(i))
       group.scale.setScalar((far ? 1.19 : 0.935) * scale)
       const p = group.position.clone().project(camera)
       button.style.left = (p.x + 1) * 50 + '%'
       button.style.top = (1 - p.y) * 50 + '%'
-      button.style.height = scale * 18 + '%'
+      button.style.height = scale * (slots[i].boss ? 32 : 18) + '%'
     }
   }
   new ResizeObserver(() => resize()).observe(canvas)
@@ -259,7 +259,10 @@ export function createStage(canvas, targets) {
     setTheme(state.zone)
     for (const slot of slots) {
       const id = state.slots[slot.i]
-      if (!next && slot.id === id) continue
+      const boss = Boolean(state.boss && id === state.boss.enemy)
+      if (!next && slot.id === id && slot.boss === boss) continue
+      if (slot.boss !== boss) layoutChanged = true
+      slot.boss = boss
       slot.taken = null
       slot.opened = 0
       slot.lid = null
@@ -374,7 +377,7 @@ export function createStage(canvas, targets) {
       const taken = slots[i].taken
       const entrance = taken ? 1 - (id === 'chest' ? T.MathUtils.smoothstep(now - taken, 320, 810) : T.MathUtils.smoothstep(now - taken, 30, 185))
         : trip?.chapter ? move.fade : 1
-      const size = entrance * (slots[i].enemy ? enemyScale : loot ? 0.89 : 1) * intro * (1 - focus * 0.31)
+      const size = entrance * (slots[i].boss ? 1.5 : 1) * (slots[i].enemy ? enemyScale : loot ? 0.89 : 1) * intro * (1 - focus * 0.31)
       prop.position.x = -group.position.x * strike * 0.65
       prop.position.z = focus * (loot ? 0.52 : -0.31) + strike * 1.65 - pull * 0.32
       prop.scale.setScalar(Math.max(0.001, size))
@@ -448,7 +451,7 @@ export function createStage(canvas, targets) {
         bow.draw(draw * (1 - T.MathUtils.smoothstep(flight, 0, 48)))
         if (shooting) {
           const target = slots[actionIndex].group
-          aim.set(missed ? -Math.sign(target.position.x) * 1.12 : 0, 0.9, 0)
+          aim.set(missed ? -Math.sign(target.position.x) * 1.12 : 0, slots[actionIndex].boss ? 1.35 : 0.9, 0)
           target.localToWorld(aim)
           part.worldToLocal(contact.copy(aim))
           weapon.quaternion.slerp(aimedRotation.setFromUnitVectors(forward, contact.normalize()), hold)
@@ -492,7 +495,7 @@ export function createStage(canvas, targets) {
         if (chopping) weapon.rotation.y = Math.PI / 2 - part.rotation.y - bearing + 0.32 + 0.19 * (1 - swing)
         if (attack && swing > 0 && target) {
           // Match the projected edge to the enemy while keeping the hand in camera space.
-          contact.set(0, fencing ? 0.86 : 0.69, 0).multiply(target.group.scale).add(target.group.position)
+          contact.set(0, (fencing ? 0.86 : 0.69) * (slots[actionIndex]?.boss ? 1.5 : 1), 0).multiply(target.group.scale).add(target.group.position)
           camera.worldToLocal(contact)
           edge
             .set(chopping ? 0.455 : -0.08, chopping ? 0.54 : 1.08, 0)

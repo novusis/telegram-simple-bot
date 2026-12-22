@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://storage.googleapis.com" />
     <title>Treasure Trip</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="style.css?v=45" />
+    <link rel="stylesheet" href="style.css?v=48" />
     <link rel="stylesheet" href="shops.css?v=9" />
     <script>
       if (location.hash.includes('tgWebAppData')) {
@@ -355,6 +355,10 @@
           <small id="step"></small>
           <h1 id="zone"></h1>
           <div class="track"><i></i></div>
+          <div id="boss-health" hidden aria-live="polite">
+            <strong></strong>
+            <div role="meter" aria-valuemin="0"></div>
+          </div>
         </div>
         <div id="targets"></div>
         <footer>
@@ -427,6 +431,6 @@
       </div>
       <div id="toast" hidden></div>
     </main>
-    <script type="module" src="client.js?v=68"></script>
+    <script type="module" src="client.js?v=75"></script>
   </body>
 </html>
