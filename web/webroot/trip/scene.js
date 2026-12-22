@@ -33,7 +33,7 @@ export function createStage(canvas, targets) {
   const floorY = -0.27
   const enemyScale = 1.16
   const center = 4 // Fifth slot, shared by the boss and its reward.
-  const rowZ = (i) => i === center ? -0.55 : i < 2 ? -2.32 : slots[i].enemy ? 1.23 : 0.99
+  const rowZ = (i) => i === center ? 0.72 : i < 2 ? -2.32 : slots[i].enemy ? 1.23 : 0.99
   const shadowPlane = new T.PlaneGeometry(2, 1.5)
   const shadowMaterial = new T.MeshBasicMaterial({
     map: glow,

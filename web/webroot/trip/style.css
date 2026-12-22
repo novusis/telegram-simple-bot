@@ -1600,6 +1600,6 @@ article:is([data-view=end],[data-view=reunion]) #content { min-height: 100% }
 #boss-health i { flex: 1; height: 10px; background: #502839; border-radius: 3px }
 #boss-health i.live { background: linear-gradient(#ffb26c, #ff5046 44%, #c71b36 55%, #ed2540) }
 #targets button.boss { width: 62%; translate: -50% -88% }
-#game.flat #targets button[data-act=slot5] { left: 50%; top: 62%; translate: -50% -50% }
+#game.flat #targets button[data-act=slot5] { left: 50%; top: 72.54%; translate: -50% -50% }
 #game.flat #targets button.boss { height: 27%; width: 60% }
 #game.flat #targets .boss span { font-size: 6cqw }
