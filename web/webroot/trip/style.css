@@ -1372,6 +1372,7 @@ main:has(#toast:not([hidden])) #tip { visibility: hidden }
 }
 #tip { flex: 1; text-wrap: balance }
 #combat-gear {
+  translate: 0 -30px;
   display: flex;
   flex-direction: column;
   gap: clamp(2px, .6dvh, 6px);
