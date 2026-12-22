@@ -1,7 +1,7 @@
 import * as T from './vendor/three.module.min.js'
 import { roadside, journey, departure, glow } from './journey.js?v=18'
 import { summon, enchant } from './magic.js?v=1'
-import { model, dressArm } from './models.js?v=18'
+import { model, dressArm } from './models.js?v=19'
 
 export function createStage(canvas, targets) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: false, alpha: true })
@@ -443,7 +443,7 @@ export function createStage(canvas, targets) {
       glove?.pose(t, closure, holding || reduced.matches ? 1 : Math.max(drawing || 0, swing))
       const side = actionIndex === center ? 0 : actionIndex % 2 === 0 ? -1 : 1
       const chopping = axe && weapon && s === 1
-      const scale = 0.355 + lift * 0.042
+      const scale = .385 + lift * .042
       part.scale.set(s * scale, scale, scale)
       part.position.set(
         s * (camera.aspect * 0.73 - swing * camera.aspect * 0.6) +

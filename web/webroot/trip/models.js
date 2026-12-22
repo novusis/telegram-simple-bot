@@ -58,31 +58,67 @@ function sculpt(points, color, axis, squash = 1) {
   add(geo, color, 0, 0, 0, 1)
 }
 
-// Project fine leather grain in bind space so it follows each finger.
-const leather = new T.MeshStandardMaterial({ vertexColors: true, roughness: .68 })
+// Paint one tile at startup. Use bind-space coordinates so wear follows the joints.
+function leatherGrain() {
+  const canvas = document.createElement('canvas')
+  const size = canvas.width = canvas.height = 256
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = '#aaa'
+  ctx.fillRect(0, 0, size, size)
+  let seed = 719
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647
+  // Broad patches of dye, short dry brush strokes and hairline scratches.
+  for (const [count, length, width, opacity] of [
+    [800, 42, 14, .14], [3100, 13, 3, .22], [7500, 3, 1.6, .29], [75, 19, .75, .38],
+  ]) {
+    for (let i = 0; i < count; i++) {
+      const x = random() * size, y = random() * size
+      const dx = length * (.2 + random()), dy = dx * (random() - .65)
+      ctx.fillStyle = random() < .46 ? '#391d13' : '#fff9ea'
+      ctx.globalAlpha = opacity * (.4 + random())
+      const h = width * (.25 + random())
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+      ctx.lineTo(x + dx * .32, y + dy * .32 - h * .5)
+      ctx.lineTo(x + dx, y + dy)
+      ctx.lineTo(x + dx * .64, y + dy * .64 + h * .5)
+      ctx.fill()
+    }
+  }
+  const grain = new T.CanvasTexture(canvas)
+  grain.wrapS = grain.wrapT = T.RepeatWrapping
+  return grain
+}
+
+const leather = new T.MeshStandardMaterial({ vertexColors: true, roughness: .59 })
+leather.onBeforeCompile = shader => {
+  // A warm key and a cool edge in camera space, isolated to the first-person rig.
+  shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+    vec3 eye = normalize(vViewPosition);
+    float grazing = 1.0 - clamp(dot(normal, eye), 0.0, 1.0);
+    float amber = max(dot(normal, normalize(vec3(-.78, .86, -.28))), 0.0);
+    float sky = max(dot(normal, normalize(vec3(.86, .52, -.37))), 0.0);
+    float fold = smoothstep(-.54, .62, normal.y - .35*normal.x);
+    outgoingLight *= mix(vec3(.38,.32,.42), vec3(1.24,1.02,.88), fold);
+    outgoingLight += diffuseColor.rgb * vec3(1.8,.97,.25) * amber * amber;
+    float edge = grazing*grazing;
+    outgoingLight += edge * (vec3(1.0,.38,.07)*amber*amber + vec3(.18,.34,.88)*sky*sky);
+    #include <opaque_fragment>
+  `)
+}
+
 export function dressArm(mesh) {
   if (!mesh.isMesh) return
   if (!leather.map) {
-    const data = new Uint8Array(128 * 128 * 4)
-    for (let i = 0; i < data.length; i += 4) {
-      data[i] = data[i+1] = data[i+2] = 136 + Math.random() * 119
-      data[i+3] = 255
-    }
-    const grain = new T.DataTexture(data, 128, 128)
-    grain.wrapS = grain.wrapT = T.RepeatWrapping
-    grain.generateMipmaps = true
-    grain.minFilter = T.LinearMipmapLinearFilter
-    grain.magFilter = T.LinearFilter
-    grain.needsUpdate = true
-    leather.map = grain
-    leather.color.setScalar(1.3)
+    leather.map = leatherGrain()
+    leather.color.setScalar(1.65)
   }
   const geo = mesh.geometry
   if (!geo.hasAttribute('uv')) {
     const p = geo.attributes.position
     const uv = new T.BufferAttribute(new Float32Array(p.count * 2), 2)
     for (let i = 0; i < p.count; i++) {
-      uv.setXY(i, p.getX(i) + .72 * p.getZ(i), p.getY(i) - .57 * p.getZ(i))
+      uv.setXY(i, (p.getX(i) + .72*p.getZ(i))*1.04, (p.getY(i) - .57*p.getZ(i))*1.04)
     }
     geo.setAttribute('uv', uv)
   }
@@ -95,7 +131,7 @@ function bracer() {
   profile([[-6, .32], [-1.22, .31], [-1, .27], [-.83, .25]], 0xd79958)
   profile([[-1.11, .29], [-1.07, .33], [-.99, .34], [-.9, .32], [-.86, .29]], 0xffe1a3)
   profile([[-.94, .29], [-.89, .32], [-.79, .32], [-.73, .29], [-.72, .22]], 0xffedc6)
-  profile([[-.89, .246], [-.72, .235], [-.53, .209], [-.31, .172], [-.13, .161]], 0xe76918)
+  profile([[-.89, .246], [-.72, .235], [-.53, .209], [-.43, .209], [-.31, .172], [-.13, .161]], 0xe76918)
   for (let i = 0; i < 13; i++) {
     const a = i * 2 * Math.PI / 13
     const x = Math.sin(a), z = Math.cos(a)
@@ -105,23 +141,35 @@ function bracer() {
       [.203*x, y-.114, .203*z, .039], [.252*x, y-.19, .252*z, .002],
     ], i % 3 === 0 ? 0xf47a1c : 0xe76918, [z, 0, -x], .66)
   }
-  profile([[-.44, .20], [-.43, .251], [-.4, .257], [-.28, .244],
-    [-.16, .232], [-.095, .191], [.015, .178], [.075, .145]], 0x623023)
-  profile([[-.454, .238], [-.446, .258], [-.431, .261], [-.424, .254]], 0xbc7135)
-  profile([[-.427, .25], [-.421, .266], [-.37, .261], [-.363, .25]], 0x85432d)
-  profile([[-.371, .258], [-.36, .26], [-.349, .249]], 0x391b19)
-  profile([[-.166, .234], [-.149, .244], [-.091, .235], [-.069, .19]], 0x38191a)
-  profile([[-.146, .244], [-.137, .25], [-.102, .245], [-.09, .235]], 0x82402a)
-  for (let i = 0; i < 24; i++) {
-    const a = i * Math.PI / 12
-    add(ball, 0xc38551, .25*Math.sin(a), -.336, .25*Math.cos(a), .038, .011, .012, 0, a)
-  }
-  for (let i = 0; i < 8; i++) {
-    const a = (i + .5) * Math.PI / 4
+  // Recessed liner and rolled, burnished edges.
+  profile([[-.49, .168], [-.465, .258], [-.43, .258], [-.26, .239],
+    [-.15, .225], [-.098, .209], [-.05, .193], [.055, .15]], 0x38191a)
+  profile([[-.466,.25], [-.448,.263], [-.385,.257], [-.26,.24],
+    [-.17,.234], [-.12,.242], [-.09,.221]], 0x733623)
+  profile([[-.47,.254], [-.46,.269], [-.449,.269], [-.443,.262]], 0xb06432)
+  profile([[-.188,.233], [-.172,.242], [-.157,.24]], 0x371616)
+  profile([[-.159,.238], [-.15,.247], [-.104,.251], [-.082,.223]], 0x8d482a)
+  profile([[-.108,.249], [-.103,.252], [-.097,.249]], 0xce8041)
+  // Raised saddle stitches run through a dark groove.
+  profile([[-.159,.244], [-.145,.25], [-.123,.25]], 0x3a1c16)
+  for (let i = 0; i < 28; i++) {
+    const a = i * Math.PI / 14
     const x = Math.sin(a), z = Math.cos(a)
-    add(ball, 0x411d16, .239*x, -.235, .239*z, .103, .103, .031, 0, a)
-    add(ball, 0xe19839, .248*x, -.235, .248*z, .081, .081, .042, 0, a)
-    add(ball, 0xffdf86, .266*x, -.224, .266*z, .036, .025, .009, 0, a)
+    add(ball, 0x2e1513, .249*x, -.14, .249*z, .055, .029, .016, 0, a)
+    add(ball, 0xbd7541, .254*x, -.14, .254*z, .049, .014, .014, 0, a, -.13)
+  }
+  // Riveted strap.
+  profile([[-.428,.255], [-.413,.277], [-.284,.258], [-.267,.241]], 0x30151a)
+  profile([[-.412,.275], [-.4,.282], [-.296,.268], [-.284,.258]], 0x743c2b)
+  profile([[-.41,.277], [-.401,.284], [-.393,.282]], 0xcb8747)
+  profile([[-.303,.267], [-.296,.271], [-.287,.263]], 0xc17a39)
+  for (let i = 0; i < 7; i++) {
+    const a = i * 2 * Math.PI / 7
+    const x = Math.sin(a), z = Math.cos(a)
+    add(ball, 0x311518, .273*x, -.35, .273*z, .106, .106, .029, 0, a)
+    add(ball, 0x98491c, .283*x, -.35, .283*z, .089, .089, .042, 0, a)
+    add(ball, 0xf6b448, .295*x, -.343, .295*z, .063, .056, .026, 0, a)
+    add(ball, 0xfff2be, .307*x, -.336, .307*z, .028, .021, .01, 0, a)
   }
 }
 // Clipped corners with a shallow bevel keep the road readable at grazing angles.
