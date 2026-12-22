@@ -1573,6 +1573,12 @@ document.addEventListener('pointerdown', (event) => {
   button.classList.add('pressed')
 })
 for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, releasePress)
+$('.novusis').addEventListener('click', event => {
+  const app = tg()
+  if (!app?.openLink || !app.isVersionAtLeast?.('6.1')) return
+  event.preventDefault()
+  app.openLink(event.currentTarget.href)
+})
 // Browsers may require a gesture before the title music can start.
 $('#intro').addEventListener('click', (event) => {
   if (!event.target.closest('button')) wake()

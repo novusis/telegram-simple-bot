@@ -240,10 +240,26 @@ header {
   animation: arrive .92s ease-out both;
 }
 .start button,
+.start .novusis,
 footer button {
   height: clamp(48px, 13.8cqw, 66px);
   min-width: 14cqw;
 }
+.start .novusis {
+  aspect-ratio: 1;
+  border: 3px solid #12182c;
+  border-radius: 16px;
+  overflow: hidden;
+  background: black;
+  box-shadow: 0 3px #11172a, 0 5px 9px #09192b63;
+}
+.novusis img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.novusis:active { transform: translateY(3px) }
 .start svg {
   width: 7cqw;
   height: 7cqw;
@@ -645,6 +661,7 @@ h2 {
     font-size: 16px;
   }
   footer button,
+  .start .novusis,
   .start button {
     height: 42px;
     min-width: 36px;
