@@ -225,7 +225,7 @@ const english = {
   'Лимон': 'Lemon',
   ', цена ': ', price ',
   'При покупке за Stars': 'When you pay with Stars',
-  'Второй набор в подарок!': 'Buy one, get one free!',
+  'Награды ×': 'Rewards ×',
   'До конца акции': 'Offer ends in',
   'За монеты': 'Pay with coins',
   ', акция ×': ', bonus ×',

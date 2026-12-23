@@ -1,4 +1,4 @@
-import { language, tr } from './i18n.js?v=5'
+import { language, tr } from './i18n.js?v=6'
 const symbols = ['grape', 'seven', 'lemon', 'bar']
 const captions = () => ({ grape: tr('Виноград'), seven: tr('Семёрка'), lemon: tr('Лимон'), bar: 'BAR' })
 const art = (id) => '<svg aria-hidden="true"><use href="#' + id + '"/></svg>'
@@ -43,7 +43,7 @@ export function merchandise(id, state, names) {
   if (multiplier > 1 && state.shops[id].some(item => item.stars)) {
     const banner = node('aside', 'stars-promo')
     const copy = node('div', '', tr('При покупке за Stars'))
-    copy.prepend(node('strong', '', tr('Второй набор в подарок!')))
+    copy.prepend(node('strong', '', tr('Награды ×') + multiplier))
     const timer = node('div', 'promo-time', tr('До конца акции'))
     timer.append(node('b', 'promo-clock'))
     banner.append(copy, timer)
@@ -56,7 +56,7 @@ export function merchandise(id, state, names) {
     for (const item of offers) {
       const card = offerCard(id, item, names)
       if (stars && multiplier > 1) {
-        card.append(node('span', 'promo-badge', multiplier * 100 + '%'))
+        card.append(node('span', 'promo-badge', `+${(multiplier - 1) * 100}%`))
         card.ariaLabel += tr(', акция ×') + multiplier
       }
       card.disabled = !stars && state.coins < item.price

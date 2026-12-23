@@ -1,7 +1,7 @@
-import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=5'
+import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=6'
 // Import audio only here. Different URL versions create independent music players.
 import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=21'
-import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=16'
+import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=18'
 
 import { graphic } from './graphics.js'
 
@@ -301,6 +301,51 @@ async function flatShot(target, missed) {
   ], 280).finished
   arrow.remove()
 }
+// Sample the actual glyphs once. The lower rows break away first.
+function crumble(chip, digits) {
+  const canvas = el('canvas')
+  const width = canvas.width = digits.offsetWidth + 96
+  const height = canvas.height = digits.offsetHeight + 88
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return chip.remove()
+  const style = getComputedStyle(digits)
+  const ink = style.color
+  ctx.font = style.fontSize + ' ' + style.fontFamily
+  ctx.textBaseline = 'middle'
+  ctx.fillText(digits.textContent, 48, digits.offsetHeight / 2)
+  const pixels = ctx.getImageData(0, 0, width, digits.offsetHeight).data
+  const grains = []
+  for (let i = 3; i < pixels.length; i += 4) {
+    if (pixels[i] < 48) continue
+    const x = (i >> 2) % width
+    const y = Math.floor((i >> 2) / width)
+    grains.push({
+      x, y, alpha: pixels[i] / 255,
+      start: (1 - y / digits.offsetHeight) * .28 + Math.random() * .14,
+      drift: (Math.random() - .5) * 76,
+      fall: 48 + Math.random() * 36,
+      color: Math.random() < .35 ? '#ffe397' : ink,
+    })
+  }
+  digits.append(canvas)
+  digits.style.color = 'transparent'
+  digits.style.textShadow = 'none'
+  chip.querySelector('svg').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 350, fill: 'forwards' })
+  const start = performance.now()
+  function frame(now) {
+    const t = (now - start) / 850
+    if (t >= 1 || !chip.isConnected) return chip.remove()
+    ctx.clearRect(0, 0, width, height)
+    for (const g of grains) {
+      const u = Math.max(0, (t - g.start) / (1 - g.start))
+      ctx.globalAlpha = g.alpha * (1 - u ** 3)
+      ctx.fillStyle = u ? g.color : ink
+      ctx.fillRect(g.x + g.drift * u, g.y + g.fall * u * u, 1 + u, 1 + u)
+    }
+    requestAnimationFrame(frame)
+  }
+  frame(start)
+}
 function showLosses(prev, next) {
   const stats = document.querySelectorAll('.stat')
   for (const [key, id, anchor] of [
@@ -312,18 +357,21 @@ function showLosses(prev, next) {
     const rect = anchor.getBoundingClientRect()
     const chip = el('div', '', 'loss')
     chip.innerHTML = icon(id)
-    chip.append('−' + amount)
+    const digits = el('span', '−' + amount)
+    chip.append(digits)
     chip.style.left = rect.left + rect.width / 2 + 'px'
-    const top = Math.min(rect.bottom, innerHeight - 162)
+    const top = Math.min(rect.bottom, innerHeight - 222)
     chip.style.top = top + 'px'
     document.body.append(chip)
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (motionPreference.matches) {
+      chip.animate([{ opacity: 1 }, { opacity: 0 }], 950).finished.then(() => chip.remove())
+      continue
+    }
     chip.animate([
       { opacity: 0, transform: 'translateY(-10px)' },
-      { opacity: 1, offset: 0.12 },
-      { opacity: 1, offset: 0.68 },
-      { opacity: 0, transform: 'translateY(' + (reduced ? 0 : 124) + 'px)' },
-    ], { duration: 950, easing: 'ease-in' }).finished.then(() => chip.remove())
+      { opacity: 1, offset: .12 },
+      { opacity: 1, transform: 'translateY(124px)' },
+    ], { duration: 1900, easing: 'ease-in', fill: 'forwards' }).finished.then(() => crumble(chip, digits))
   }
 }
 function rewardChip(id, start) {
@@ -838,13 +886,14 @@ function goalPanel(info) {
   draw(state.checkpointCoins ?? 0)
   return { panel, balance, rail, fill, draw }
 }
-function showGoal(earned) {
+const chapterSummaryMs = 3000
+function showGoal(host = $('#game'), earned) {
   $('#goal')?.remove()
   const summary = earned !== undefined
-  const duration = summary ? 2500 : 2000
+  const duration = summary ? chapterSummaryMs : 2000
   const animate = summary && earned > 0 && !motionPreference.matches
   const { panel, balance, rail, fill, draw } = goalPanel(state.mission)
-  panel.id = 'goal'
+  if (!summary) panel.id = 'goal'
   panel.setAttribute('role', 'status')
   const loot = el('span', '', 'step-loot')
   if (summary) {
@@ -852,7 +901,7 @@ function showGoal(earned) {
     loot.append('+' + gold(earned))
     panel.prepend(loot)
   }
-  $('#game').append(panel)
+  host.append(panel)
   panel.setAttribute('aria-label', panel.textContent)
   if (animate) {
     const start = performance.now()
@@ -885,7 +934,7 @@ function showGoal(earned) {
     { opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, offset: .08 },
     { opacity: 1, offset: summary ? .91 : .8 }, { opacity: 0 },
   ], duration)
-  setTimeout(() => panel.remove(), duration)
+  return delay(duration).then(() => panel.remove())
 }
 function reunionPage(index) {
   // Start with the rescue, then show every gift earned this trip and the current dream.
@@ -1130,7 +1179,7 @@ async function fadeBoard() {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
   await $('#world').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 380, easing: 'ease-in' }).finished
 }
-async function reveal(chapter, zone = state.zone, onContinue) {
+async function reveal(chapter, zone = state.zone, onContinue, earned) {
   const { step } = state
   const [name, story] = lands[zone]
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -1152,7 +1201,7 @@ async function reveal(chapter, zone = state.zone, onContinue) {
     const heading = el('h2', name)
     heading.dataset.title = name
     panel.append(medallion, el('small', tr('Глава ') + (zone + 1)), heading, el('p', story))
-    screen.append(goalPanel(state.mission).panel, button(tr('Далее'), 'continue', 'primary'))
+    screen.append(button(tr('Далее'), 'continue', 'primary'))
   } else {
     screen.style.setProperty('--duration', stepDuration + 'ms')
     panel.append(el('strong', tr('Шаг ') + step))
@@ -1176,7 +1225,24 @@ async function reveal(chapter, zone = state.zone, onContinue) {
     stop = footsteps(chapter, reduced)
     if (chapter) {
       // Waiting for “Далее” must leave the menu free to handle actions.
-      if (!$('#options').open) screen.querySelector('button').focus({ preventScroll: true })
+      const proceedButton = screen.querySelector('button')
+      async function enableContinue() {
+        if (earned !== undefined) {
+          proceedButton.hidden = true
+          // Match the forward motion in journey() before counting this chapter's loot.
+          if (!reduced) await delay(3650)
+          if (!screen.isConnected) return
+          if (!reduced) panel.animate([
+            { opacity: 1 }, { opacity: 0, offset: .08 },
+            { opacity: 0, offset: .91 }, { opacity: 1 },
+          ], chapterSummaryMs)
+          await showGoal(screen, earned)
+          if (!screen.isConnected) return
+          proceedButton.hidden = false
+        }
+        if (!$('#options').open && !windowId) proceedButton.focus({ preventScroll: true })
+      }
+      enableContinue()
       finishChapter = async (proceed) => {
         finishChapter = null
         if (proceed && !reduced) {
@@ -1502,7 +1568,7 @@ async function act(a, pending) {
   if (chapter) {
     close()
     const earned = (next.checkpointCoins ?? 0) - (prev.checkpointCoins ?? 0)
-    return reveal(true, next.zone, () => showGoal(earned))
+    return reveal(true, next.zone, null, earned)
   }
   if (next.step !== prev.step) await reveal(false)
   if (a.startsWith('buy:') || a.startsWith('spin:')) {
@@ -1579,7 +1645,6 @@ function translateView() {
     const title = chapter.querySelector('h2')
     title.dataset.title = title.textContent = name
     chapter.querySelector('small').textContent = tr('Глава ') + (zone + 1)
-    chapter.querySelector('.trip-account').replaceWith(goalPanel(state.mission).panel)
     chapter.querySelector('p').textContent = story
     chapter.querySelector('button').textContent = tr('Далее')
   }
