@@ -33,7 +33,8 @@ export function createStage(canvas, targets) {
   const floorY = -0.27
   const enemyScale = 1.16
   const center = 4 // Fifth slot, shared by the boss and its reward.
-  const rowZ = (i) => i === center ? 0.72 : i < 2 ? -2.32 : slots[i].enemy ? 1.23 : 0.99
+  let nearEnemyZ = 1.23
+  const rowZ = (i) => i === center ? 0.72 : i < 2 ? -2.32 : slots[i].enemy ? nearEnemyZ : 0.99
   const shadowPlane = new T.PlaneGeometry(2, 1.5)
   const shadowMaterial = new T.MeshBasicMaterial({
     map: glow,
@@ -130,6 +131,11 @@ export function createStage(canvas, targets) {
     camera.position.set(0, 4.8, 6.2)
     camera.rotation.x = -0.55
     camera.updateMatrixWorld()
+    // Move the feet 10 CSS pixels up the road, keeping the shadow on the ground.
+    const feet = new T.Vector3(0, floorY, 1.23).project(camera)
+    feet.y += 2 * 10 / h
+    const ray = feet.unproject(camera).sub(camera.position)
+    nearEnemyZ = camera.position.z + ray.z * (floorY - camera.position.y) / ray.y
     const scale = Math.min(1, camera.aspect / 0.552)
     for (const { group, i, button } of slots) {
       const far = i < 2

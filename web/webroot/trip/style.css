@@ -22,6 +22,15 @@ body {
   -webkit-user-select: none;
   overflow: hidden;
 }
+#client-version {
+  position: fixed;
+  left: calc(8px + env(safe-area-inset-left));
+  bottom: calc(5px + env(safe-area-inset-bottom));
+  z-index: 21;
+  color: #ffffff80;
+  font: 10px/1 sans-serif;
+  pointer-events: none;
+}
 body:before {
   content: '';
   position: fixed;
@@ -792,6 +801,9 @@ h2 {
 }
 .flat #targets button:nth-child(n + 3) {
   top: 73%;
+}
+.flat #targets button.danger:nth-child(n + 3):not(.boss) {
+  top: calc(73% - 10px);
 }
 .flat #land {
   height: 100%;
