@@ -209,11 +209,11 @@ function sameTurn(before, after, action) {
   if (action.startsWith('stars:') && before.starsPromo?.changesAt !== after.starsPromo?.changesAt) return false
   return fields.every(key => JSON.stringify(before[key]) === JSON.stringify(after[key]))
 }
-async function request(action, { timeout = 12000, refreshedRevision, enter } = {}) {
+async function request(action, { timeout = 12000, refreshedRevision, enter, termsAccepted } = {}) {
   const res = await fetch('play', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg()?.initData || raw || '' },
-    body: JSON.stringify({ action, enter, revision: refreshedRevision ?? state?.revision }),
+    body: JSON.stringify({ action, enter, termsAccepted, revision: refreshedRevision ?? state?.revision }),
     signal: AbortSignal.timeout?.(timeout),
   })
   const stale = res.status === 409 && res.headers.get('Content-Type')?.includes('application/json')
@@ -224,7 +224,7 @@ async function request(action, { timeout = 12000, refreshedRevision, enter } = {
   if (stale) {
     // Only an explicit revision rejection guarantees the action wasn't applied.
     if (!refreshedRevision && data.revision && sameTurn(state, data, action)) {
-      return request(action, { timeout, refreshedRevision: data.revision, enter })
+      return request(action, { timeout, refreshedRevision: data.revision, enter, termsAccepted })
     }
     state = data
     throw new Error('stale')
@@ -301,51 +301,6 @@ async function flatShot(target, missed) {
   ], 280).finished
   arrow.remove()
 }
-// Sample the actual glyphs once. The lower rows break away first.
-function crumble(chip, digits) {
-  const canvas = el('canvas')
-  const width = canvas.width = digits.offsetWidth + 96
-  const height = canvas.height = digits.offsetHeight + 88
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return chip.remove()
-  const style = getComputedStyle(digits)
-  const ink = style.color
-  ctx.font = style.fontSize + ' ' + style.fontFamily
-  ctx.textBaseline = 'middle'
-  ctx.fillText(digits.textContent, 48, digits.offsetHeight / 2)
-  const pixels = ctx.getImageData(0, 0, width, digits.offsetHeight).data
-  const grains = []
-  for (let i = 3; i < pixels.length; i += 4) {
-    if (pixels[i] < 48) continue
-    const x = (i >> 2) % width
-    const y = Math.floor((i >> 2) / width)
-    grains.push({
-      x, y, alpha: pixels[i] / 255,
-      start: (1 - y / digits.offsetHeight) * .28 + Math.random() * .14,
-      drift: (Math.random() - .5) * 76,
-      fall: 48 + Math.random() * 36,
-      color: Math.random() < .35 ? '#ffe397' : ink,
-    })
-  }
-  digits.append(canvas)
-  digits.style.color = 'transparent'
-  digits.style.textShadow = 'none'
-  chip.querySelector('svg').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 350, fill: 'forwards' })
-  const start = performance.now()
-  function frame(now) {
-    const t = (now - start) / 850
-    if (t >= 1 || !chip.isConnected) return chip.remove()
-    ctx.clearRect(0, 0, width, height)
-    for (const g of grains) {
-      const u = Math.max(0, (t - g.start) / (1 - g.start))
-      ctx.globalAlpha = g.alpha * (1 - u ** 3)
-      ctx.fillStyle = u ? g.color : ink
-      ctx.fillRect(g.x + g.drift * u, g.y + g.fall * u * u, 1 + u, 1 + u)
-    }
-    requestAnimationFrame(frame)
-  }
-  frame(start)
-}
 function showLosses(prev, next) {
   const stats = document.querySelectorAll('.stat')
   for (const [key, id, anchor] of [
@@ -357,8 +312,7 @@ function showLosses(prev, next) {
     const rect = anchor.getBoundingClientRect()
     const chip = el('div', '', 'loss')
     chip.innerHTML = icon(id)
-    const digits = el('span', '−' + amount)
-    chip.append(digits)
+    chip.append(el('span', '−' + amount))
     chip.style.left = rect.left + rect.width / 2 + 'px'
     const top = Math.min(rect.bottom, innerHeight - 222)
     chip.style.top = top + 'px'
@@ -370,8 +324,9 @@ function showLosses(prev, next) {
     chip.animate([
       { opacity: 0, transform: 'translateY(-10px)' },
       { opacity: 1, offset: .12 },
-      { opacity: 1, transform: 'translateY(124px)' },
-    ], { duration: 1900, easing: 'ease-in', fill: 'forwards' }).finished.then(() => crumble(chip, digits))
+      { opacity: 1, offset: .85 },
+      { opacity: 0, transform: 'translateY(124px)' },
+    ], { duration: 1900, easing: 'ease-in', fill: 'forwards' }).finished.then(() => chip.remove())
   }
 }
 function rewardChip(id, start) {
@@ -693,6 +648,24 @@ function inventory() {
     stats,
     button(tr('Вернуться'), 'close', 'primary'),
   )
+}
+const checkout = $('#checkout')
+const agreement = checkout.querySelector('input')
+const proceed = checkout.querySelector('[value=accept]')
+agreement.onchange = () => { proceed.disabled = !agreement.checked }
+function confirmPurchase(action) {
+  const [, store, id] = action.split(':')
+  const offer = state.shops[store].find(item => item.stars && item.id === id)
+  const goods = offer.goods.map(([key, n]) => names[key] + ' × ' + n)
+  $('#purchase-summary').textContent = goods.join(', ') + ' — ' + offer.price + ' ⭐'
+  for (const link of checkout.querySelectorAll('a')) link.hash = language
+  agreement.checked = false
+  proceed.disabled = true
+  checkout.returnValue = ''
+  checkout.showModal()
+  return new Promise(resolve => {
+    checkout.onclose = () => resolve(checkout.returnValue === 'accept' && agreement.checked)
+  })
 }
 let shopTimer
 function shop(id) {
@@ -1419,7 +1392,14 @@ async function act(a, pending) {
     return
   }
   if (a.startsWith('equip:') && $('#content .equipped')?.dataset.act === a) return
-  if (a === 'refresh-shop' || (a.startsWith('stars:') && Date.now() >= state.starsPromo?.deadline)) {
+  let termsAccepted
+  const stars = a.startsWith('stars:')
+  if (stars && Date.now() < state.starsPromo?.deadline) {
+    clearTimeout(pending)
+    termsAccepted = await confirmPurchase(a)
+    if (!termsAccepted) return
+  }
+  if (a === 'refresh-shop' || (stars && (!termsAccepted || Date.now() >= state.starsPromo.deadline))) {
     const scroll = $('#content').scrollTop
     state = await request('state')
     redraw()
@@ -1463,7 +1443,7 @@ async function act(a, pending) {
   let next
   try {
     if (weapon) drawWeapons(prev.bag, true, weapon)
-    ;[next] = await Promise.all([request(a), delay(animationTime)])
+    ;[next] = await Promise.all([request(a, { termsAccepted }), delay(animationTime)])
   } catch (error) {
     if (weapon) drawWeapons(prev.bag, true)
     if (shooting) stage?.cancelShot()
@@ -1766,7 +1746,7 @@ document.addEventListener('pointerdown', (event) => {
   button.classList.add('pressed')
 })
 for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, releasePress)
-$('.novusis').addEventListener('click', event => {
+for (const link of document.querySelectorAll('.novusis, #checkout a')) link.addEventListener('click', event => {
   const app = tg()
   if (!app?.openLink || !app.isVersionAtLeast?.('6.1')) return
   event.preventDefault()
@@ -1778,7 +1758,7 @@ $('#intro').addEventListener('click', (event) => {
 })
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button')
-  if (b) dispatch(b.dataset.act)
+  if (b?.dataset.act) dispatch(b.dataset.act)
 })
 window.addEventListener('load', () => {
   bindTelegramAudio(tg())

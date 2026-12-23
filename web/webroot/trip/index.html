@@ -16,7 +16,7 @@
     <link rel="preconnect" href="https://storage.googleapis.com" />
     <title>Treasure Trip</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="style.css?v=52" />
+    <link rel="stylesheet" href="style.css?v=53" />
     <link rel="stylesheet" href="shops.css?v=9" />
     <script>
       if (location.hash.includes('tgWebAppData')) {
@@ -393,6 +393,20 @@
           <svg><use href="#menu" /></svg>
         </button>
       </nav>
+      <dialog id="checkout" aria-labelledby="checkout-title">
+        <form method="dialog">
+          <strong id="checkout-title" data-ru="Покупка за Telegram Stars">Purchase with Telegram Stars</strong>
+          <div id="purchase-summary"></div>
+          <a href="terms.html" target="_blank" rel="noopener noreferrer" data-ru="Условия использования">Terms of use</a>
+          <a href="privacy.html" target="_blank" rel="noopener noreferrer" data-ru="Политика конфиденциальности">Privacy policy</a>
+          <label>
+            <input type="checkbox" required autocomplete="off">
+            <span data-ru="Я прочитал(а) и принимаю условия использования Treasure Trip.">I have read and agree to the Treasure Trip terms of use.</span>
+          </label>
+          <button type="submit" value="accept" class="primary" disabled data-ru="Перейти к оплате">Continue to payment</button>
+          <button type="submit" value="cancel" formnovalidate data-ru="Отмена">Cancel</button>
+        </form>
+      </dialog>
       <dialog id="options" aria-labelledby="options-title">
         <div class="window-title">
           <button class="close" data-act="dismiss" aria-label="Close" data-ru-aria-label="Закрыть">×</button>
@@ -435,6 +449,6 @@
       </div>
       <div id="toast" hidden></div>
     </main>
-    <script type="module" src="client.js?v=92"></script>
+    <script type="module" src="client.js?v=93"></script>
   </body>
 </html>

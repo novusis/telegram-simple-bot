@@ -520,7 +520,7 @@ h2 {
   background: #081828aa;
   backdrop-filter: blur(5px);
 }
-#options::backdrop {
+#checkout::backdrop, #options::backdrop {
   background: #081828aa;
 }
 #options {
@@ -549,6 +549,7 @@ h2 {
 }
 #languages small { display: block; margin-top: 12px; font: 600 13px system-ui; color: #cde8ff }
 article,
+#checkout,
 #options {
   position: relative;
   width: 90%;
@@ -569,6 +570,12 @@ article:not([data-view=story], [data-view=end], [data-view=reunion]),
   flex-direction: column;
 }
 #options[open] { position: fixed }
+#checkout { position: fixed; max-width: 360px; color: inherit; overflow-y: auto }
+#checkout form { display: grid; gap: 12px }
+#checkout a { color: #ffe28b; text-underline-offset: 3px; padding: 4px }
+#checkout label { display: flex; align-items: center; gap: 12px; text-align: left; font: 500 16px/1.35 system-ui; padding: 6px 0 }
+#checkout input { flex: none; width: 24px; height: 24px; accent-color: #ffcd54 }
+#purchase-summary { background: #12283d; border-radius: 14px; padding: 14px; line-height: 1.5 }
 .window-title { flex: none }
 article:is([data-view=end], [data-view=reunion]) { overflow: auto }
 article:not([data-view=story], [data-view=end], [data-view=reunion]) #content,
@@ -984,13 +991,6 @@ main:has(#chapter.opening) #game :is(header, footer > button, #combat-gear, #pla
   inset: 0;
   background-size: inherit;
   pointer-events: none;
-}
-.loss span { position: relative }
-.loss canvas {
-  position: absolute;
-  left: -48px;
-  top: 0;
-  filter: drop-shadow(0 1px 1px #380e21);
 }
 .loss {
   position: fixed;
