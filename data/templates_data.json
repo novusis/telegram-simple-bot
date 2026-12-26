@@ -264,12 +264,12 @@
     "ru": "Забрать {0} [[throws_icon]]"
   },
   "daily_claimed": {
-    "en": "✅ Reward claimed: +{0} [[throws_icon]]\nYour throws: [[throws_icon]] {1}\nNext reward in {2} (00:00 UTC).",
-    "ru": "✅ Награда получена: +{0} [[throws_icon]]\nВаши броски: [[throws_icon]] {1}\nСледующая награда через {2} (в 00:00 UTC)."
+    "en": "✅ Reward claimed: +{0} [[throws_icon]]\nYour throws: [[throws_icon]] {1}\nNext reward in {2}.",
+    "ru": "✅ Награда получена: +{0} [[throws_icon]]\nВаши броски: [[throws_icon]] {1}\nСледующая награда через {2}."
   },
   "daily_already_claimed": {
-    "en": "Today's reward is already claimed.\nNext reward in {0} (00:00 UTC).",
-    "ru": "Сегодняшняя награда уже получена.\nСледующая награда через {0} (в 00:00 UTC)."
+    "en": "Today's reward is already claimed.\nNext reward in {0}.",
+    "ru": "Сегодняшняя награда уже получена.\nСледующая награда через {0}."
   },
   "share_friend_added": {
     "en": "\uD83E\uDD1D <b>{0}</b> opened the game you shared and is now your friend",
@@ -286,6 +286,10 @@
   "button_records": {
     "en": "🏆\nRECORDS",
     "ru": "🏆\nРЕКОРДЫ"
+  },
+  "throws_shop_button": {
+    "en": "Shop [[throws_icon]]",
+    "ru": "Магазин [[throws_icon]]"
   },
   "action_throws_shop_item": {
     "en": "BUY [[throws_icon]] {0} = [[slot_icon_star]] {1}",

@@ -19,8 +19,9 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 
 DAY_SECONDS = 24 * 60 * 60
+# Stable product ID used by Unity and existing invoices. The amount comes from PROMO.
 PROMO_ID = "welcome_10"
-PROMO = {"count": 10, "stars": 1}
+PROMO = {"count": 20, "stars": 1}
 WEEK_SECONDS = 7 * DAY_SECONDS
 # 1970-01-01 was a Thursday; the first Monday 00:00 UTC is 1970-01-05.
 FIRST_MONDAY = 4 * DAY_SECONDS
@@ -479,7 +480,7 @@ class ThrowsService:
 
     def welcome_offer(self, user_id, sid=None):
         """Only session.get with a new launch id can start the one-day window."""
-        regular = self.config.products.get("throws_10")
+        regular = self.config.product("throws_20")
         if not regular or regular["count"] != PROMO["count"] or regular["stars"] <= PROMO["stars"]:
             return None
         with (self._transaction() if sid else self._read()) as conn:

@@ -1011,7 +1011,7 @@ class GameApiMethodsTest(GameApiTest):
         self.assertEqual(self.call("purchase.create", params)["e"], "offer_unavailable")
         self.clock.now += 90000
         offer = self.call("session.get", {"sid": aid(2)})["r"]["offer"]
-        self.assertEqual(offer, {**params, "remaining": 86400, "regular_stars": 5, "count": 10, "stars": 1})
+        self.assertEqual(offer, {**params, "remaining": 86400, "regular_stars": 10, "count": 20, "stars": 1})
         self.assertEqual(self.call("purchase.send", params, token="222")["e"], "offer_unavailable")
         self.clock.now += 86399
         self.assertEqual(self.call("session.get", {"sid": aid(3)})["r"]["offer"]["remaining"], 1)
@@ -1041,7 +1041,7 @@ class GameApiMethodsTest(GameApiTest):
             self.call("session.get", {"sid": aid(n)})
         params = {"product": "welcome_10"}
         for method in ("purchase.create", "purchase.send"):
-            self.assertEqual(self.call(method, params)["r"]["count"], 10)
+            self.assertEqual(self.call(method, params)["r"]["count"], 20)
             self.assertEqual(self.bot.invoices[-1]["prices"][0].amount, 1)
         first, second = [item["payload"] for item in self.bot.invoices]
         check = self.game.check_throws_payment
@@ -1058,7 +1058,7 @@ class GameApiMethodsTest(GameApiTest):
             self.assertIsNone(error)
             applied, view = self.game.complete_throws_payment(invoice, product, "star")
             self.assertEqual(applied, expected)
-            self.assertEqual(view["balance"], before["throws"]["balance"] + 10)
+            self.assertEqual(view["balance"], before["throws"]["balance"] + 20)
         self.clock.now += 301
         self.assertEqual(check(first, 111, "XTR", 1)[2], "offer_unavailable")
         self.assertNotIn("offer", self.call("throws.get")["r"])
@@ -1183,6 +1183,10 @@ class FakeTelegram:
         assert isinstance(call["chat_id"], int) and isinstance(call["message_id"], int), call
         self.edited.append((call["chat_id"], call["message_id"], call["text"], call["reply_markup"]))
 
+    async def edit_message_reply_markup(self, *args, **kwargs):
+        call = bot_call("edit_message_reply_markup", args, kwargs)
+        self.edited.append((call["chat_id"], call["message_id"], None, call["reply_markup"]))
+
     async def delete_message(self, *args, **kwargs):
         bot_call("delete_message", args, kwargs)
 
@@ -1263,6 +1267,29 @@ class RemoveFriendBotTest(unittest.TestCase):
         from routers import callbacks
         asyncio.run(callbacks.callback_message(FakeCallback(user_id, data)))
         return self.telegram.edited[-1]
+
+    def test_shop_toggles_in_place_and_preserves_claim(self):
+        from routers import callbacks
+
+        def toggle(markup, action):
+            callback = FakeCallback(111, action)
+            callback.message.reply_markup = markup
+            asyncio.run(callbacks.callback_message(callback))
+            chat, message, text, result = self.telegram.edited[-1]
+            self.assertEqual((chat, message, text), (111, callback.message.message_id, None))
+            return result
+
+        buttons = self.bot_main.buttons
+        for markup, claim in [(self.bot_main.throws_status_message(self.anna)[1], ["daily_claim|new"]),
+                              (buttons.daily_claim(3), ["daily_claim"]), (buttons.throws_status(), [])]:
+            self.assertEqual(callback_data(markup), claim + ["throws_shop"])
+            self.assertIn("🛞", markup.inline_keyboard[-1][0].text)
+            opened = toggle(markup, "throws_shop")
+            self.assertEqual(callback_data(opened), claim + [
+                "buy_throws|throws_5", "buy_throws|throws_20", "buy_throws|throws_50", "throws_shop_back"])
+            self.assertEqual(toggle(opened, "throws_shop_back"), markup)
+        self.assertFalse(self.game.throws.daily_preview(self.anna.id)["claimed"])
+        self.assertEqual(self.telegram.sent, [])
 
     def test_daily_reminder_registration_minute_and_claim(self):
         service = self.game.throws

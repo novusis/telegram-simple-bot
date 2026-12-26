@@ -1,5 +1,6 @@
 import sys
 
+from aiogram.exceptions import TelegramBadRequest
 from aiogram import Router
 from aiogram import types
 
@@ -110,6 +111,16 @@ async def callback_message(callback: types.CallbackQuery):
         await bot_main.claim_daily(callback)
         return
 
+    if action in ("throws_shop", "throws_shop_back"):
+        await callback.answer()
+        markup = bot_main.buttons.shop_menu(callback.message.reply_markup, expanded=action == "throws_shop")
+        try:
+            await bot.edit_message_reply_markup(chat_id=chat_id, message_id=message_id, reply_markup=markup)
+        except TelegramBadRequest as error:
+            if "message is not modified" not in error.message:
+                raise
+        return
+
     if action == "buy_throws":
         await bot_main.send_throws_invoice(callback, user, callback.data.split('|', 1)[1] if '|' in callback.data else "")
         return
@@ -118,7 +129,7 @@ async def callback_message(callback: types.CallbackQuery):
         # Coin packs were replaced by throws; old shop buttons open the current shop.
         await callback.answer()
         text, markup = bot_main.throws_status_message(user)
-        await bot_main.send_info_message(chat_id, text, markup)
+        await bot_main.send_info_message(chat_id, text, bot_main.buttons.shop_menu(markup, expanded=True))
         return
 
     if action in ("friends", "records"):

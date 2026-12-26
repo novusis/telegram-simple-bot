@@ -25,11 +25,26 @@ class Keyboards:
         if claim_amount > 0:
             # "|new": the result goes to a new message and the screen with the button stays as is.
             builder.row(InlineKeyboardButton(text=self.templator.get('daily_claim_button', claim_amount), callback_data='daily_claim|new'))
-        if shop:
+        if shop and self.game.throws.config.shop_products():
+            builder.row(InlineKeyboardButton(text=self.templator.get("throws_shop_button"), callback_data="throws_shop"))
+
+    def shop_menu(self, current, expanded):
+        """Keep the original claim action (daily screen or balance) when toggling prices."""
+        builder = InlineKeyboardBuilder()
+        if current:
+            for row in current.inline_keyboard:
+                for button in row:
+                    if button.callback_data in ("daily_claim", "daily_claim|new"):
+                        builder.row(button)
+        if expanded:
             for product_id, product in self.game.throws.config.shop_products():
                 builder.row(InlineKeyboardButton(
                     text=self.templator.get("action_throws_shop_item", product["count"], product["stars"]),
                     callback_data=f'buy_throws|{product_id}'))
+            builder.row(InlineKeyboardButton(text=self.templator.get("button_back"), callback_data="throws_shop_back"))
+        else:
+            self._claim_and_shop(builder, 0, True)
+        return builder.as_markup()
 
     def throws_status(self, claim_amount=0, shop=True):
         """Claim button for the daily friends bonus (when available) and the throws shop."""
