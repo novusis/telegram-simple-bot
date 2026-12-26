@@ -22,6 +22,12 @@ export function localizePage(preference = 'auto') {
 export const tr = text => language === 'ru' ? text : english[text] ?? text
 
 const english = {
+  'Ежедневный бонус': 'Daily bonus',
+  'День ': 'Day ',
+  'Монеты уже на счету. Пропустишь день — серия начнётся заново.': 'Coins added to your balance. Miss a day and your streak resets.',
+  'Следующий бонус · ': 'Next bonus · ',
+  'Заходи каждый день. Через сутки после регистрации первый повторный вход принесёт 10 монет. С пятого дня получай по 50 монет.': 'Come back 24 hours after signing up for 10 coins. Play every day to earn 50 coins a day from day five.',
+
   'Босс • ': 'Boss • ',
   'В конце каждой главы босс. Уйти нельзя. Каждый удар снимает одно деление здоровья. За победу получишь жизнь, оружие или сундук.': 'Each chapter ends with a boss. You cannot flee. Each strike removes one health segment. Win to receive a heart, a weapon or a chest.',
   'Монета': 'Coin',

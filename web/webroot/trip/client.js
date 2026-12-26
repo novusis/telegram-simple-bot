@@ -1,7 +1,7 @@
-import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=6'
+import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=7'
 // Import audio only here. Different URL versions create independent music players.
 import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=21'
-import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=18'
+import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=19'
 
 import { graphic } from './graphics.js'
 
@@ -1145,7 +1145,26 @@ async function play(enter = false) {
   close()
   showBonus()
 }
+function showDailyBonus() {
+  const { day, coins, rewards, nextAt } = state.dailyBonus
+  const days = el('div', '', 'daily-days')
+  rewards.forEach((amount, i) => {
+    const tile = el('div', '', i + 1 === day ? 'today' : i < day ? 'earned' : '')
+    tile.append(el('small', tr('День ') + (i + 1) + (i === rewards.length - 1 ? '+' : '')))
+    tile.insertAdjacentHTML('beforeend', icon('coin'))
+    tile.append(el('strong', '+' + amount))
+    days.append(tile)
+  })
+  const time = new Date(nextAt * 1000).toLocaleString(language, {
+    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+  })
+  modal('daily', tr('Ежедневный бонус'), '+' + coins + tr(' монет'), days,
+    el('p', tr('Монеты уже на счету. Пропустишь день — серия начнётся заново.')),
+    el('div', tr('Следующий бонус · ') + time, 'daily-next'),
+    button(tr('Далее'), 'close', 'primary'))
+}
 function showBonus() {
+  if (state.dailyBonus) return showDailyBonus()
   if (state.bonus)
     modal('bonus', tr('Друзья'), tr('Подарок'), button(tr('Забрать ') + state.bonus + tr(' монет'), 'bonus', 'primary'))
 }
@@ -1279,6 +1298,11 @@ async function act(a, pending) {
     }
     return
   }
+  if (a === 'close' && windowId === 'daily') {
+    delete state.dailyBonus
+    close()
+    return showBonus()
+  }
   switch (a) {
     case 'play':
       return play(true)
@@ -1313,6 +1337,7 @@ async function act(a, pending) {
           tr('Уход стоит одно сердце. При нуле ещё можно выжить. Ниже нуля поход заканчивается. Рекорд — самый дальний шаг.'),
         ),
         el('p', tr('В конце каждой главы босс. Уйти нельзя. Каждый удар снимает одно деление здоровья. За победу получишь жизнь, оружие или сундук.')),
+        el('p', tr('Заходи каждый день. Через сутки после регистрации первый повторный вход принесёт 10 монет. С пятого дня получай по 50 монет.')),
         button(tr('Назад'), 'menu'),
       )
     case 'map':
@@ -1631,6 +1656,7 @@ function translateView() {
   }
   if (!windowId) return
   if (windowId === 'story' || windowId === 'reunion') return storyPage(storyIndex)
+  if (windowId === 'daily') return showDailyBonus()
   if (windowId === 'bonus') return showBonus()
   if (windowId === 'menu') return menu()
   if (windowId === 'slot_machine' && $('#content [data-act="returnCasino"]')) return dispatch('payouts')

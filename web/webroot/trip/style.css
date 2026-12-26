@@ -1626,3 +1626,29 @@ article:is([data-view=end],[data-view=reunion]) #content { min-height: 100% }
 #game.flat #targets button[data-act=slot5] { left: 50%; top: 72.54%; translate: -50% -50% }
 #game.flat #targets button.boss { height: 27%; width: 60% }
 #game.flat #targets .boss span { font-size: 6cqw }
+
+article[data-view=daily] h2 { color: #ffdf73; margin-bottom: 4px }
+.daily-days {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+.daily-days > div {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 10px 0;
+  border: 1px solid #7095b455;
+  border-radius: 12px;
+  background: #11293f;
+}
+.daily-days small { font: 700 clamp(10px, 3vw, 13px) system-ui }
+.daily-days svg { width: 26px; height: 26px }
+.daily-days .earned { background: #195553 }
+.daily-days .today {
+  color: #482707;
+  background: linear-gradient(#fff3ad, #ffb435);
+  border-color: #fff0ab;
+  box-shadow: 0 0 12px #ffcc4855;
+}
+.daily-next { color: #ffdf87; font-size: 14px; margin-bottom: 6px }
