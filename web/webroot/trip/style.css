@@ -879,6 +879,11 @@ main:has(#chapter.opening) #game :is(header, footer > button, #combat-gear, #pla
     0 3px 1px #131526,
     0 4px 16px #071128;
 }
+#game.finishing header,
+main:has(#chapter.summary) #world {
+  opacity: 0;
+}
+#chapter.summary { background: transparent }
 #chapter.opening {
   background: linear-gradient(#03142a91, transparent 31%, transparent 47%, #041626e8 82%, #091725b0);
 }
@@ -909,7 +914,7 @@ main:has(#chapter.opening) #game :is(header, footer > button, #combat-gear, #pla
   text-shadow: 0 1px 2px #061127;
 }
 @media (prefers-reduced-motion: reduce) {
-  #chapter:has(.trip-account) .caption { visibility: hidden }
+  #game.finishing #land { height: 100%; background-size: auto var(--atlas-size) }
 }
 #chapter.opening .caption {
   top: auto;
@@ -981,7 +986,7 @@ main:has(#chapter.opening) #game :is(header, footer > button, #combat-gear, #pla
   width: 52px;
   flex-shrink: 0;
 }
-#game.travelling.flat #land {
+#game.travelling.flat:not(.finishing) #land {
   animation: hike 3.65s ease-out both;
   transform-origin: 50% 45%;
 }
@@ -994,7 +999,7 @@ main:has(#chapter.opening) #game :is(header, footer > button, #combat-gear, #pla
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  #game.travelling.flat #land {
+  #game.travelling.flat:not(.finishing) #land {
     animation: none;
   }
 }

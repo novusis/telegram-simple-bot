@@ -860,11 +860,10 @@ function goalPanel(info) {
   draw(state.checkpointCoins ?? 0)
   return { panel, balance, rail, fill, draw }
 }
-const chapterSummaryMs = 3000
 function showGoal(host = $('#game'), earned) {
   $('#goal')?.remove()
   const summary = earned !== undefined
-  const duration = summary ? chapterSummaryMs : 2000
+  const duration = summary ? 3000 : 2000
   const animate = summary && earned > 0 && !motionPreference.matches
   const { panel, balance, rail, fill, draw } = goalPanel(state.mission)
   if (!summary) panel.id = 'goal'
@@ -1105,7 +1104,7 @@ async function prepareLocation(zone, enter = false) {
           loadPainting(data.zone)
           update(10)
         }),
-        stage ? null : import('./scene.js?v=46')
+        stage ? null : import('./scene.js?v=48')
           .then(m => { stage = m.createStage($('#world'), targets) })
           .catch(() => notify(tr('Режим без 3D'))),
       ])
@@ -1172,7 +1171,27 @@ async function fadeBoard() {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
   await $('#world').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 380, easing: 'ease-in' }).finished
 }
-async function reveal(chapter, zone = state.zone, onContinue, earned) {
+async function finishLocation(earned) {
+  const game = $('#game')
+  const summary = el('div', '', 'summary')
+  summary.id = 'chapter'
+  game.inert = true
+  game.classList.add('travelling', 'finishing')
+  try {
+    if (!motionPreference.matches) await stage?.depart()
+    await fadeBoard()
+    stage?.hide() // redraw() resumes rendering with the new zone.
+    $('main').append(summary)
+    // Keep the old painting and camera until the last coin has landed.
+    await delay(1000)
+    await showGoal(summary, earned)
+  } finally {
+    summary.remove()
+    game.classList.remove('travelling', 'finishing')
+    game.inert = false
+  }
+}
+async function reveal(chapter, zone = state.zone, onContinue) {
   const { step } = state
   const [name, story] = lands[zone]
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -1219,23 +1238,7 @@ async function reveal(chapter, zone = state.zone, onContinue, earned) {
     if (chapter) {
       // Waiting for “Далее” must leave the menu free to handle actions.
       const proceedButton = screen.querySelector('button')
-      async function enableContinue() {
-        if (earned !== undefined) {
-          proceedButton.hidden = true
-          // Match the forward motion in journey() before counting this chapter's loot.
-          if (!reduced) await delay(3650)
-          if (!screen.isConnected) return
-          if (!reduced) panel.animate([
-            { opacity: 1 }, { opacity: 0, offset: .08 },
-            { opacity: 0, offset: .91 }, { opacity: 1 },
-          ], chapterSummaryMs)
-          await showGoal(screen, earned)
-          if (!screen.isConnected) return
-          proceedButton.hidden = false
-        }
-        if (!$('#options').open && !windowId) proceedButton.focus({ preventScroll: true })
-      }
-      enableContinue()
+      if (!$('#options').open && !windowId) proceedButton.focus({ preventScroll: true })
       finishChapter = async (proceed) => {
         finishChapter = null
         if (proceed && !reduced) {
@@ -1564,18 +1567,11 @@ async function act(a, pending) {
     await prepareLocation(next.zone)
     clearTimeout(pending)
     document.body.classList.remove('waiting')
-    if (!motionPreference.matches && stage) {
-      $('#game').classList.add('travelling')
-      await stage.depart()
-    }
-    await fadeBoard()
+    close()
+    await finishLocation((next.checkpointCoins ?? 0) - (prev.checkpointCoins ?? 0))
   }
   redraw(prev)
-  if (chapter) {
-    close()
-    const earned = (next.checkpointCoins ?? 0) - (prev.checkpointCoins ?? 0)
-    return reveal(true, next.zone, null, earned)
-  }
+  if (chapter) return reveal(true)
   if (next.step !== prev.step) await reveal(false)
   if (a.startsWith('buy:') || a.startsWith('spin:')) {
     const scroll = $('#content').scrollTop

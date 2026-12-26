@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.min.js'
-import { roadside, journey, departure, glow } from './journey.js?v=18'
+import { roadside, stride, journey, departure, glow } from './journey.js?v=19'
 import { summon, enchant } from './magic.js?v=1'
 import { model, dressArm } from './models.js?v=20'
 
@@ -337,8 +337,8 @@ export function createStage(canvas, targets) {
     const lift = move?.lift || 0,
       bob = move?.bob || 0,
       sway = move?.sway || 0
-    const stride = move?.offset || 0
-    path.update(t, roadOffset + stride, camera.aspect)
+    const distance = move?.offset || 0
+    path.update(t, roadOffset + distance, camera.aspect)
     const elapsed = now - slash
     const shooting = bow && attack
     const flight = now - released
@@ -371,7 +371,7 @@ export function createStage(canvas, targets) {
     const positions = motes.attributes.position
     for (let i = 0; i < positions.count; i++) {
       const y = dots[3 * i + 1] + t * fallSpeed
-      const z = dots[3 * i + 2] + stride
+      const z = dots[3 * i + 2] + distance
       positions.setXYZ(
         i,
         dots[i * 3] + 0.34 * Math.sin(i + t * 0.82),
@@ -664,7 +664,7 @@ export function createStage(canvas, targets) {
     async preload(state, zone, cast) {
       await actorsReady
       return actors?.preload([
-        'glove', 'coin', 'live', 'armor', 'enemy', path.landmark(zone),
+        'glove', 'coin', 'live', 'armor', 'enemy', ...path.landmarks(zone),
         ...state.slots, ...state.bag.map(item => item.id), ...cast,
       ]) ?? []
     },
@@ -691,7 +691,7 @@ export function createStage(canvas, targets) {
       if (trip?.chapter) Object.assign(trip, { exit: performance.now(), duration })
     },
     settle() {
-      if (trip?.chapter) roadOffset += travelPose(performance.now()).offset
+      if (trip && !trip.departing) roadOffset += stride
       trip = null
       land.style.removeProperty('transform')
     },
