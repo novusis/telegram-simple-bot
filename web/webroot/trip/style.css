@@ -990,12 +990,17 @@ main:has(#chapter.summary) #world {
   animation: hike 3.65s ease-out both;
   transform-origin: 50% 45%;
 }
+main:has(#chapter.passage:not(.opening)) #game.travelling.flat:not(.finishing) #land {
+  animation-duration: 940ms;
+  animation-timing-function: ease-in-out;
+  --step-scale: 1.04;
+}
 @keyframes hike {
   from {
     transform: scale(1);
   }
   55% {
-    transform: scale(1.08);
+    transform: scale(var(--step-scale, 1.08));
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1647,7 +1652,9 @@ article[data-view=daily] h2 { color: #ffdf73; margin-bottom: 4px }
   border-radius: 12px;
   background: #11293f;
 }
-.daily-days small { font: 700 clamp(10px, 3vw, 13px) system-ui }
+.daily-days small { font-size: 16px; letter-spacing: normal }
+.daily-days .today small { color: #000 }
+article[data-view=daily] #content button[data-act=close] svg { transform: scaleX(-1) }
 .daily-days svg { width: 26px; height: 26px }
 .daily-days .earned { background: #195553 }
 .daily-days .today {

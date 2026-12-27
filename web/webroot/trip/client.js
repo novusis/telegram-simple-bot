@@ -1,7 +1,7 @@
-import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=7'
+import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=8'
 // Import audio only here. Different URL versions create independent music players.
 import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=21'
-import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=19'
+import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=20'
 
 import { graphic } from './graphics.js'
 
@@ -302,7 +302,8 @@ async function flatShot(target, missed) {
   ], 280).finished
   arrow.remove()
 }
-function showLosses(prev, next) {
+function showLosses(prev, next, duration) {
+  const animations = []
   const stats = document.querySelectorAll('.stat')
   for (const [key, id, anchor] of [
     ['lives', 'live', stats[0]], ['armor', 'armor', stats[1]],
@@ -318,17 +319,17 @@ function showLosses(prev, next) {
     const top = Math.min(rect.bottom, innerHeight - 222)
     chip.style.top = top + 'px'
     document.body.append(chip)
-    if (motionPreference.matches) {
-      chip.animate([{ opacity: 1 }, { opacity: 0 }], 950).finished.then(() => chip.remove())
-      continue
-    }
-    chip.animate([
-      { opacity: 0, transform: 'translateY(-10px)' },
-      { opacity: 1, offset: .12 },
-      { opacity: 1, offset: .85 },
-      { opacity: 0, transform: 'translateY(124px)' },
-    ], { duration: 1900, easing: 'ease-in', fill: 'forwards' }).finished.then(() => chip.remove())
+    const animation = motionPreference.matches
+      ? chip.animate([{ opacity: 1 }, { opacity: 0 }], duration ?? 950)
+      : chip.animate([
+        { opacity: 0, transform: 'translateY(-10px)' },
+        { opacity: 1, offset: .12 },
+        { opacity: 1, offset: .85 },
+        { opacity: 0, transform: 'translateY(124px)' },
+      ], { duration: duration ?? 1900, easing: 'ease-in', fill: 'forwards' })
+    animations.push(animation.finished.then(() => chip.remove()))
   }
+  return Promise.all(animations)
 }
 function rewardChip(id, start) {
   const gold = id === 'payout' || id === 'chest' || id === 'coin'
@@ -1104,7 +1105,7 @@ async function prepareLocation(zone, enter = false) {
           loadPainting(data.zone)
           update(10)
         }),
-        stage ? null : import('./scene.js?v=48')
+        stage ? null : import('./scene.js?v=50')
           .then(m => { stage = m.createStage($('#world'), targets) })
           .catch(() => notify(tr('Режим без 3D'))),
       ])
@@ -1149,7 +1150,7 @@ function showDailyBonus() {
   const days = el('div', '', 'daily-days')
   rewards.forEach((amount, i) => {
     const tile = el('div', '', i + 1 === day ? 'today' : i < day ? 'earned' : '')
-    tile.append(el('small', tr('День ') + (i + 1) + (i === rewards.length - 1 ? '+' : '')))
+    tile.append(el('small', i + 1))
     tile.insertAdjacentHTML('beforeend', icon('coin'))
     tile.append(el('strong', '+' + amount))
     days.append(tile)
@@ -1157,7 +1158,8 @@ function showDailyBonus() {
   const time = new Date(nextAt * 1000).toLocaleString(language, {
     day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
   })
-  modal('daily', tr('Ежедневный бонус'), '+' + coins + tr(' монет'), days,
+  modal('daily', tr('Ежедневный бонус'), '+' + coins + tr(' монет'),
+    el('div', tr('Бонус каждый день:')), days,
     el('p', tr('Монеты уже на счету. Пропустишь день — серия начнётся заново.')),
     el('div', tr('Следующий бонус · ') + time, 'daily-next'),
     button(tr('Далее'), 'close', 'primary'))
@@ -1179,7 +1181,6 @@ async function finishLocation(earned) {
   game.classList.add('travelling', 'finishing')
   try {
     if (!motionPreference.matches) await stage?.depart()
-    await fadeBoard()
     stage?.hide() // redraw() resumes rendering with the new zone.
     $('main').append(summary)
     // Keep the old painting and camera until the last coin has landed.
@@ -1444,13 +1445,13 @@ async function act(a, pending) {
       ? state.slots.findIndex((id) => state.enemies[id])
       : -1
   const id = state.slots[i]
-  if (state.shops[id]) return shop(id)
   const fight = !!state.enemies[id]
   const weapon = fight && state.bag.find(item => item.active)
   const shooting = weapon?.id === 'item_bow'
   const lastUse = weapon?.count === 1
   if (i >= 0 && !fight && state.slots.some((k) => state.enemies[k]))
     return notify(tr('Сначала победи врагов или уйди'))
+  if (state.shops[id]) return shop(id)
   const walk = ['walk', 'run', 'collect_all'].includes(a)
   const moving = i >= 0 || walk || batch
   const gathering = !fight && (i >= 0 || a === 'collect_all' || batch)
@@ -1480,6 +1481,18 @@ async function act(a, pending) {
   } finally {
     if (settle) await settle(next?.reels)
   }
+  if (next.invoice) {
+    state = next
+    const app = tg()
+    if (!app?.openInvoice || !app.isVersionAtLeast('6.1')) return notify(tr('Обновите Telegram'))
+    app.openInvoice(next.invoice, async (status) => {
+      if (status === 'paid') {
+        await delay(750)
+        dispatch('play')
+      }
+    })
+    return
+  }
   if (gathering) {
     clearTimeout(pending)
     document.body.classList.remove('waiting')
@@ -1488,11 +1501,13 @@ async function act(a, pending) {
       (next.step !== prev.step || next.slots[index] !== kind) ? [index] : [])
     await collectRewards(taken, prev, next)
   }
+  const outcome = next.end ?? next
+  const hurt = outcome.lives < prev.lives || outcome.armor < prev.armor
+  let defeatEnemy = false
   if (fight) {
     clearTimeout(pending)
     document.body.classList.remove('waiting')
-    const outcome = next.end ?? next
-    const missed = next.countered ?? (outcome.lives < prev.lives || outcome.armor < prev.armor)
+    const missed = next.countered ?? hurt
     if (shooting) {
       sound('shoot')
       if (stage) await delay(stage.release(missed && !prev.boss))
@@ -1520,35 +1535,33 @@ async function act(a, pending) {
         { transform: 'translateY(18%) scale(1.24)' },
       ], 390).finished
     }
-    if (!bossSurvives && !next.end && (!missed || prev.boss)) {
-      defeat(id)
-      if (stage) await delay(stage.defeat())
-    }
+    defeatEnemy = !bossSurvives && !next.end && (!missed || !!prev.boss)
+  }
+  const finalCounter = fight && !!prev.boss && hurt && (defeatEnemy || !!next.end)
+  const losses = a !== 'restart' && showLosses(prev, outcome, finalCounter ? 550 : undefined)
+  if (fight && hurt && !next.end) sound('damage')
+  if (next.end || (a !== 'restart' && outcome.lives < prev.lives)) {
+    flashDamage()
+    if (!next.end && tg()?.isVersionAtLeast?.('6.1')) tg().HapticFeedback?.impactOccurred('medium')
+  }
+  if (finalCounter) {
+    const stats = document.querySelectorAll('.stat')
+    stats[0].lastChild.textContent = outcome.lives
+    stats[1].lastChild.textContent = outcome.armor
+    await losses
+  }
+  if (defeatEnemy) {
+    defeat(id)
+    if (stage) await delay(stage.defeat())
   }
   state = next
-  if (next.invoice) {
-    const app = tg()
-    if (!app?.openInvoice || !app.isVersionAtLeast('6.1')) return notify(tr('Обновите Telegram'))
-    app.openInvoice(next.invoice, async (status) => {
-      if (status === 'paid') {
-        await delay(750)
-        dispatch('play')
-      }
-    })
-    return
-  }
-  if (a !== 'restart') showLosses(prev, next.end ?? next)
   if (next.end || a === 'restart') {
     finishChapter?.()
     finished = { ...(next.end ?? prev), mission: prev.mission, checkpointCoins: prev.checkpointCoins ?? 0 }
-    if (next.end) flashDamage()
     sound('end')
     return results(true)
   }
-  if (fight) {
-    const hurt = next.lives < prev.lives || next.armor < prev.armor
-    if (hurt || !next.boss) sound(hurt ? 'damage' : 'victory')
-  }
+  if (fight && !hurt && !next.boss) sound('victory')
   if (a.startsWith('spin:')) {
     const jackpot = ['first', 'second', 'third'].every(key => next.reels[key] === 'seven')
     sound(!next.win ? 'noWin' : jackpot ? 'jackpot' : 'payout')
@@ -1556,10 +1569,6 @@ async function act(a, pending) {
     sound('spend')
   } else if (next.coins > prev.coins && (!gathering || matchMedia('(prefers-reduced-motion: reduce)').matches)) {
     sound('collect')
-  }
-  if (next.lives < prev.lives) {
-    flashDamage()
-    if (tg()?.isVersionAtLeast?.('6.1')) tg().HapticFeedback?.impactOccurred('medium')
   }
   if (next.step !== prev.step) $('#goal')?.remove()
   const chapter = next.zone !== prev.zone
@@ -1592,7 +1601,7 @@ async function act(a, pending) {
     return
   }
   close()
-  notifyChanges(prev, next)
+  if (!finalCounter) notifyChanges(prev, next)
 }
 function notifyChanges(prev, next) {
   const changes = []

@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.min.js'
-import { roadside, stride, journey, departure, glow } from './journey.js?v=19'
+import { roadside, stride, journey, departure, glow } from './journey.js?v=21'
 import { summon, enchant } from './magic.js?v=1'
 import { model, dressArm } from './models.js?v=20'
 
@@ -20,8 +20,14 @@ export function createStage(canvas, targets) {
   ground.material.roughness = 0.97
   ground.material.transparent = true
   ground.renderOrder = -3
+  const curvature = { value: 0 }
   // Fade only the distant paving into the painting. Tall props can cross the skyline.
   ground.material.onBeforeCompile = (shader) => {
+    shader.uniforms.curvature = curvature
+    shader.vertexShader = 'uniform float curvature;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\ntransformed.y -= curvature * position.x * position.x;',
+    )
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <opaque_fragment>',
       'diffuseColor.a *= 1.0 - smoothstep(9.5, 14.0, vViewPosition.z);\n#include <opaque_fragment>',
@@ -337,8 +343,13 @@ export function createStage(canvas, targets) {
     const lift = move?.lift || 0,
       bob = move?.bob || 0,
       sway = move?.sway || 0
+    // Keep the paving under the painting until it covers the entire viewport.
+    const rise = move?.rise || 0
+    const clearSky = rise ** 13
     const distance = move?.offset || 0
-    path.update(t, roadOffset + distance, camera.aspect)
+    const arch = move?.arch || 0
+    curvature.value = .028 * arch
+    path.update(t, roadOffset + distance, camera.aspect, curvature.value)
     const elapsed = now - slash
     const shooting = bow && attack
     const flight = now - released
@@ -351,19 +362,19 @@ export function createStage(canvas, targets) {
     const impact = attack ? hit : 0
     camera.position.set(
       sway * 0.113,
-      4.8 - 2.86 * lift + 0.082 * bob + Math.sin(t * 2.2) * 0.023 - hit * 0.15,
+      4.8 + 2.5 * rise + 3.7 * clearSky - 2.86 * lift + 0.082 * bob + Math.sin(t * 2.2) * 0.023 - hit * 0.15,
       6.2 - 0.22 * impact,
     )
     camera.rotation.set(
-      -0.55 + lift * 0.43 + 0.014 * bob - 0.02 * impact,
+      -0.55 + .44 * rise + .38 * clearSky + lift * 0.43 - .08 * arch + 0.014 * bob - 0.02 * impact,
       (move?.direction || 0) * 0.035 * sway,
       0.021 * sway + 0.032 * impact,
     )
     if (move) {
       // Keep both atlas layers covering the canvas through the chapter crossfade.
-      const scale = Math.max(1 + 0.31 * lift, 1 + (coverScale - 1) * move.zoom)
+      const scale = Math.max(1 + (trip.chapter ? .31 : .155) * lift, 1 + (coverScale - 1) * move.zoom)
       land.style.transform = `translateX(${-sway * 1.3}%) scale(${scale})`
-      if (trip.onCovered && move.zoom === 1) {
+      if (trip.onCovered && rise === 1) {
         trip.onCovered()
         trip.onCovered = null
       }
@@ -383,7 +394,7 @@ export function createStage(canvas, targets) {
     sweep.value = reduced.matches ? -10 : (t % 3.2) * 2.9 - 1.3
     for (const { group, prop, id, i, birth, shade, loot, building, yaw } of slots) {
       group.position.z = rowZ(i) + (move?.approach || 0)
-      group.position.y = floorY - (move && !trip.chapter ? 1.86 * (1 - move.fade) : 0)
+      group.position.y = floorY - curvature.value * group.position.x ** 2 - (move && !trip.chapter ? 1.86 * (1 - move.fade) : 0)
       group.visible = !move || move.fade > 0
       if (group.visible) slots[i].magic.update(now, reduced.matches, slots[i].taken)
       if (!prop) continue
@@ -491,6 +502,8 @@ export function createStage(canvas, targets) {
           0.105 * s * sway,
         -2 - 0.42 * swing + 0.14 * s * bob,
       )
+      // Lower the first-person hands by 2 CSS pixels before blending toward attack targets.
+      part.position.y += 2 * 2 * part.position.z / (height * camera.projectionMatrix.elements[5])
       part.rotation.set(
         -0.18 - (chopping ? 0.67 : 0.36) * swing + 0.18 * s * bob,
         s * (.64 + .038 * breath * (1 - swing) * (1 - hold)),
@@ -602,6 +615,8 @@ export function createStage(canvas, targets) {
           part.position.lerp(contact, swing * swing)
         }
       }
+      // Hands are camera children, so lower them separately as the view tilts up.
+      part.position.y -= 1.5 * rise
       // Keep the sleeve attached to the moving wrist and extend it off camera.
       elbow.set(s * camera.aspect * 1.42, -1.35, -1.04)
       if (glove?.forearm) {
