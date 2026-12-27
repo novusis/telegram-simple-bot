@@ -44,7 +44,7 @@ const english = {
   'Призрак': 'Ghost',
   'Крокодил': 'Crocodile',
   'Лавка': 'Shop',
-  'Лавка магии': 'Magic shop',
+  'Магия': 'Magic',
   'Армагеддон': 'Armageddon',
   'Золото ×2': 'Gold ×2',
   'Побег': 'Escape',

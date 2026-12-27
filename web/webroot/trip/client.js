@@ -1,8 +1,8 @@
 import { castEffect, scrollIds } from './spells.js?v=5'
-import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=11'
+import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=12'
 // Import audio only here. Different URL versions create independent music players.
 import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=21'
-import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=23'
+import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=24'
 
 import { graphic } from './graphics.js'
 
@@ -44,7 +44,7 @@ const itemNames = () => ({
   enemy_devil: tr('Демон'),
   enemy_ghost_boss: tr('Призрак'),
   enemy_crocodile: tr('Крокодил'),
-  magic_shop: tr('Лавка магии'),
+  magic_shop: tr('Магия'),
   armageddon: tr('Армагеддон'),
   gold: tr('Золото ×2'),
   escape: tr('Побег'),
@@ -663,6 +663,11 @@ function gearCard(item, canEquip) {
   }
   return card
 }
+function updateScrollOffer(card, parchment, offer) {
+  card.disabled = state.coins < offer.price
+  const count = state.scrolls?.[offer.id] || 0
+  parchment.replaceChildren(...(count ? [el('span', '×' + count)] : []))
+}
 function scrollCards(store = false) {
   const cards = []
   for (const [id, description] of [
@@ -674,16 +679,18 @@ function scrollCards(store = false) {
     const usable = canCast(id)
     const count = state.scrolls?.[id] || 0
     if (!store && !count) continue
-    const price = store && state.shops.magic_shop.find(o => o.id === id).price
+    const offer = store && state.shops.magic_shop.find(o => o.id === id)
+    const quantity = store ? offer.goods[0][1] : 1
     const action = store ? 'buy:magic_shop:' + id : 'quick:' + id
     const card = button('', action, 'spell')
-    card.disabled = store ? state.coins < price : !usable
+    if (!store) card.disabled = !usable
     const copy = el('div')
-    copy.append(el('strong', names[id]), el('small', description))
-    const cost = el('b', store ? String(price) : usable ? tr('В руку') : '—')
+    copy.append(el('strong', names[id] + (quantity > 1 ? ' ×' + quantity : '')), el('small', description))
+    const cost = el('b', store ? String(offer.price) : usable ? tr('В руку') : '—')
     if (store) cost.insertAdjacentHTML('beforeend', icon('coin'))
     const parchment = el('i', '', 'parchment ' + id)
-    if (count) parchment.append(el('span', '×' + count))
+    if (store) updateScrollOffer(card, parchment, offer)
+    else parchment.append(el('span', '×' + count))
     card.append(parchment, copy, cost)
     cards.push(card)
   }
@@ -749,9 +756,10 @@ let shopTimer
 function shop(id) {
   clearInterval(shopTimer)
   if (!state.shops[id]) return close()
-  if (id === 'magic_shop') return modal(id, tr('Свитки'), names[id],
-    el('div', tr('Монеты') + ' · ' + state.coins + ' — ' + tr('Выбери свиток слева'), 'bag-note'),
-    ...scrollCards(true), button(tr('Вернуться'), 'close', 'primary'))
+  if (id === 'magic_shop') {
+    modal(id, '', names[id], ...scrollCards(true), button(tr('Вернуться'), 'close', 'primary'))
+    return wallet(state.coins)
+  }
   const slots = id === 'slot_machine'
   const rows = slots ? [...casino(state, sound), button(tr('Таблица выплат'), 'payouts')] : [el('div', '', 'awning')]
   rows.push(...merchandise(id, state, names), button(tr('Дальше'), 'resume'))
@@ -1700,7 +1708,13 @@ async function act(a, pending) {
   if (next.step !== prev.step) await reveal(false)
   if (a.startsWith('buy:') || a.startsWith('spin:')) {
     const scroll = $('#content').scrollTop
-    shop(windowId)
+    if (windowId === 'magic_shop' && next.shops.magic_shop) {
+      wallet(next.coins)
+      for (const offer of next.shops.magic_shop) {
+        const card = $('#content [data-act="buy:magic_shop:' + offer.id + '"]')
+        updateScrollOffer(card, card.querySelector('.parchment'), offer)
+      }
+    } else shop(windowId)
     if (a.startsWith('spin:') && next.win) await payWinnings(next)
     if (a.startsWith('buy:')) {
       $('#content').scrollTop = scroll

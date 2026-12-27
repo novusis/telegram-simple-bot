@@ -16,11 +16,11 @@ button svg {
 button[aria-pressed='false'][data-act='sound'] {
   background: linear-gradient(#404961, #222a41);
 }
-main:has(#modal:not([hidden]) > article:is([data-view='shop'], [data-view='items_shop'], [data-view='slot_machine'])) #game header {
+main:has(#modal:not([hidden]) > article:is([data-view='shop'], [data-view='items_shop'], [data-view='magic_shop'], [data-view='slot_machine'])) #game header {
   z-index: 7;
   pointer-events: none;
 }
-article:is([data-view='bag'], [data-view='shop'], [data-view='items_shop'], [data-view='slot_machine']) {
+article:is([data-view='bag'], [data-view='shop'], [data-view='items_shop'], [data-view='magic_shop'], [data-view='slot_machine']) {
   width: 94%;
   max-height: 94%;
   padding: 16px 4cqw;
@@ -33,7 +33,7 @@ article:is([data-view='bag'], [data-view='shop'], [data-view='items_shop'], [dat
     0 12px 30px #04081d88;
   scrollbar-width: thin;
 }
-article:is([data-view='bag'], [data-view='shop'], [data-view='items_shop'], [data-view='slot_machine'])
+article:is([data-view='bag'], [data-view='shop'], [data-view='items_shop'], [data-view='magic_shop'], [data-view='slot_machine'])
   .close {
   background: linear-gradient(#ff8b5f, #c93245);
   box-shadow:
@@ -46,7 +46,7 @@ article:is([data-view='bag'], [data-view='shop'], [data-view='items_shop'], [dat
   right: 13px;
   z-index: 2;
 }
-article:is([data-view='bag'], [data-view='shop'], [data-view='items_shop'], [data-view='slot_machine']) h2 {
+article:is([data-view='bag'], [data-view='shop'], [data-view='items_shop'], [data-view='magic_shop'], [data-view='slot_machine']) h2 {
   margin: 0;
   font-size: clamp(18px, 5.25cqw, 29px);
   text-shadow: 0 3px #171533;
@@ -786,6 +786,8 @@ article[data-view='bag'] #label:empty {
   font-size: clamp(14px, 4cqw, 18px);
   text-shadow: 0 1px 2px #170e29;
 }
+/* Keep auto-height cards the same size during the shared press animation. */
+#modal #content .spell:enabled:is(:active, .pressed) { padding-block: 9px }
 #content .spell:disabled { opacity: .8; filter: none }
 .spell:disabled b { color: #c2b8c5 }
 .spell small { display: block; margin-top: 4px; font: 500 13px/1.3 system-ui; color: #f1e9ff }
