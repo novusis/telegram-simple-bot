@@ -1,7 +1,7 @@
 import * as T from './vendor/three.module.min.js'
 import { GLTFLoader, clone } from './vendor/rigs.js'
 
-import { graphic } from './graphics.js?v=2'
+import { graphic } from './graphics.js?v=4'
 
 const files = {
   enemy: 'cast/skeleton',
@@ -15,6 +15,7 @@ const files = {
   guard: 'cast/guard',
   princess: 'cast/princess',
   chest: 'chest',
+  magic_shop: 'buildings/magic_shop',
   shop: 'buildings/shop',
   items_shop: 'buildings/items_shop',
   slot_machine: 'buildings/slot_machine',

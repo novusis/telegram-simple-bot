@@ -1,7 +1,8 @@
-import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=8'
+import { castEffect, scrollIds } from './spells.js?v=5'
+import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=11'
 // Import audio only here. Different URL versions create independent music players.
 import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=21'
-import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=20'
+import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=23'
 
 import { graphic } from './graphics.js'
 
@@ -43,6 +44,11 @@ const itemNames = () => ({
   enemy_devil: tr('Демон'),
   enemy_ghost_boss: tr('Призрак'),
   enemy_crocodile: tr('Крокодил'),
+  magic_shop: tr('Лавка магии'),
+  armageddon: tr('Армагеддон'),
+  gold: tr('Золото ×2'),
+  escape: tr('Побег'),
+  freeze: tr('Заморозка'),
   shop: tr('Лавка'),
   items_shop: tr('Оружейная'),
   slot_machine: tr('Казино'),
@@ -197,14 +203,14 @@ function modal(id, label, title, ...content) {
   $('#label').textContent = label
   $('#modal h2').textContent = title
   $('#content').replaceChildren(...content)
-  shineIcons('#content .product > svg, #content .bag-stats > div:first-child svg')
+  shineIcons('#content .product > svg, #content .bag-stats > svg')
   $('#modal').hidden = false
   $('article').scrollTop = 0
   $('#content').scrollTop = 0
 }
 // A cache eviction changes the revision even when the playable board is identical.
 function sameTurn(before, after, action) {
-  const fields = ['step', 'zone', 'slots', 'boss', 'bag', 'lives', 'armor', 'energy', 'coins', 'kills', 'ransom']
+  const fields = ['step', 'zone', 'slots', 'boss', 'bag', 'scrolls', 'doubleGold', 'frozen', 'lives', 'armor', 'energy', 'coins', 'kills', 'ransom']
   if (action === 'bonus') fields.push('bonus')
   if (/^(buy|spin|stars):/.test(action)) fields.push('shops', 'bets', 'payouts')
   if (action.startsWith('stars:') && before.starsPromo?.changesAt !== after.starsPromo?.changesAt) return false
@@ -307,7 +313,7 @@ function showLosses(prev, next, duration) {
   const stats = document.querySelectorAll('.stat')
   for (const [key, id, anchor] of [
     ['lives', 'live', stats[0]], ['armor', 'armor', stats[1]],
-    ['coins', 'coin', stats[2]], ['energy', 'bolt', $('[data-act=bag]')],
+    ['coins', 'coin', stats[2]],
   ]) {
     const amount = prev[key] - next[key]
     if (!(amount > 0)) continue
@@ -335,7 +341,8 @@ function rewardChip(id, start) {
   const gold = id === 'payout' || id === 'chest' || id === 'coin'
   const chip = el('div', '', 'reward' + (gold ? ' gold-drop' : ''))
   if (id === 'payout') chip.classList.add('payout-coin')
-  chip.innerHTML = icon(gold ? 'coin' : id === 'energy' ? 'bolt' : document.getElementById(id) ? id : 'bag')
+  if (scrollIds.includes(id)) chip.append(el('i', '', 'parchment ' + id))
+  else chip.innerHTML = icon(gold ? 'coin' : id === 'energy' ? 'bolt' : document.getElementById(id) ? id : 'bag')
   chip.style.left = start.x + 'px'
   chip.style.top = start.y + 'px'
   document.body.append(chip)
@@ -449,7 +456,8 @@ async function collectRewards(indices, prev, next) {
   }
   // Collect all returns one aggregate. Reserve the loose coins before
   // distributing the rest among simultaneous fountains.
-  let gold = next.coins - prev.coins - indices.filter(i => prev.slots[i] === 'coin').length
+  const coinValue = prev.doubleGold ? 2 : 1
+  let gold = next.coins - prev.coins - coinValue * indices.filter(i => prev.slots[i] === 'coin').length
   let lastChime = -Infinity
   const pulses = new Map()
   const flights = []
@@ -459,7 +467,7 @@ async function collectRewards(indices, prev, next) {
     const rect = targets[i].getBoundingClientRect()
     const start = stage?.take(i) ?? { x: rect.left + rect.width / 2, y: rect.top + rect.height * .4 }
     const chest = id === 'chest'
-    const count = chest ? Math.round(gold / chests) : 1
+    const count = chest ? Math.round(gold / chests) : id === 'coin' ? coinValue : 1
     targets[i].firstElementChild?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 165, fill: 'forwards' })
     if (reduced) {
       flights.push(fadeReward(id, start))
@@ -499,29 +507,44 @@ async function collectRewards(indices, prev, next) {
 }
 function drawWeapon(button, item, prefix = '') {
   const face = el('span', '', 'weapon-face')
-  face.innerHTML = icon(item.id)
+  if (scrollIds.includes(item.id)) face.append(el('i', '', 'parchment ' + item.id))
+  else face.innerHTML = icon(item.id)
   if (item.count != null) face.append(el('b', item.count))
   button.replaceChildren(face)
   button.setAttribute('aria-label', prefix + names[item.id] + (item.count != null ? ' × ' + item.count : ''))
+}
+// Scroll selection overlays the equipped weapon without spending its charges.
+let heldScroll = null
+function canCast(id, board = state) {
+  if (board.boss) return id === 'armageddon'
+  if (id === 'gold') return !board.doubleGold
+  return board.slots.some(k => board.enemies[k])
 }
 function drawWeapons(bag, enemy, used) {
   // Keep the last charge visible as zero until the strike lands.
   const weapons = bag.filter(item => item.count > 0 && item.chance > 0)
     .map(item => item === used ? { ...item, count: item.count - 1 } : item)
-  const current = weapons.find(item => item.active) || { id: 'fists' }
+  const spells = scrollIds.filter(id => state.scrolls?.[id] > 0).map(id => ({ id, count: state.scrolls[id] }))
+  const current = spells.find(item => item.id === heldScroll) || weapons.find(item => item.active) || { id: 'fists' }
   const strip = $('#combat-gear')
   strip.replaceChildren()
-  strip.hidden = !weapons.length
-  for (const item of [{ id: 'fists' }, ...weapons]) {
+  strip.hidden = !weapons.length && !spells.length
+  for (const item of [{ id: 'fists' }, ...weapons, ...spells]) {
     const slot = el('button')
     slot.dataset.act = 'quick:' + item.id
+    slot.disabled = scrollIds.includes(item.id) && !canCast(item.id)
+    slot.title = names[item.id]
     slot.setAttribute('aria-pressed', String(current.id === item.id))
     drawWeapon(slot, item)
     strip.append(slot)
   }
   const main = $('#main')
   main.removeAttribute('aria-label')
-  if (enemy) {
+  main.classList.toggle('casting', !!heldScroll)
+  if (heldScroll) {
+    main.dataset.act = 'read'
+    drawWeapon(main, current, tr('Читать') + ' · ')
+  } else if (enemy) {
     drawWeapon(main, current, tr('Атаковать') + ' · ')
   }
 }
@@ -529,6 +552,7 @@ function redraw(prev) {
   $('#game').hidden = false
   $('#intro').hidden = true
   const s = state
+  if (!s.scrolls?.[heldScroll] || !canCast(heldScroll, s) || !prev || s.step !== prev.step) heldScroll = null
   const enemy = s.slots.find((id) => s.enemies[id])
   music(s.boss ? 'boss' : enemy ? 'battle' : 'travel', s.zone)
   panorama($('#land'), s.zone)
@@ -543,9 +567,18 @@ function redraw(prev) {
       : '<div class="stat" aria-label="' + names[k] + '">' + icon(k) + v + '</div>')
     .join('')
   shineIcons('.stat svg')
+  const indicator = $('#gold-turns')
+  indicator.hidden = !s.doubleGold
+  indicator.querySelector('b').textContent = s.doubleGold || ''
+  indicator.title = names.gold + ' · ' + tr('Осталось ходов') + ' ' + s.doubleGold
+  indicator.setAttribute('aria-label', indicator.title)
+  if (s.doubleGold && s.doubleGold !== prev?.doubleGold && !motionPreference.matches)
+    indicator.animate([{ scale: 1.38, filter: 'brightness(2)' }, { scale: 1, filter: 'brightness(1)' }], 540)
+  $('#repeat-magic').hidden = !s.magicDemo
+  $('#demo-boss').hidden = !s.magicDemo || !!s.boss
   // Keep the outgoing labels through their fade. Swap them before fading back in.
   if (!prev || prev.step === s.step) drawControls(s)
-  stage?.sync(s, prev)
+  stage?.sync(s, prev, heldScroll)
   $('#game').classList.toggle('flat', !stage)
 }
 function drawControls(s) {
@@ -573,11 +606,14 @@ function drawControls(s) {
     b.className = danger ? 'danger' : id === 'empty' ? 'empty' : ''
     const isBoss = s.boss?.enemy === id
     b.classList.toggle('boss', isBoss)
-    const label = isBoss ? s.boss[language] : slotLabel(id, s.slots)
+    const doubled = s.doubleGold && ['chest', 'coin'].includes(id)
+    const label = doubled ? names[id] + ' ×2' : isBoss ? s.boss[language] : slotLabel(id, s.slots)
+    if (s.frozen?.[i]) b.classList.add('frozen')
     b.disabled = id === 'empty'
     b.replaceChildren()
+    if (scrollIds.includes(id)) b.append(el('i', '', 'parchment on-field ' + id))
     if (id !== 'empty') b.append(el('span', label + (danger ? '  −' + danger.damage : '')))
-    else b.setAttribute('aria-label', tr('Пусто'))
+    else b.setAttribute('aria-label', s.frozen?.[i] ? names.freeze + ' · ' + names[s.frozen[i]] : tr('Пусто'))
     if (id !== 'empty') b.removeAttribute('aria-label')
   })
   $('#main').dataset.act = enemy ? 'fight_weapon' : loot ? 'collect_all' : 'walk'
@@ -585,6 +621,10 @@ function drawControls(s) {
   $('#main').textContent = enemy ? '' : loot ? tr('Взять всё') : tr('Идти дальше')
   if (!enemy) $('#main').insertAdjacentHTML('afterbegin', icon(loot ? 'chest' : 'forward'))
   $('#alt').hidden = !enemy || !!s.boss
+  const total = Object.values(s.scrolls || {}).reduce((a, b) => a + b, 0)
+  const bag = $('[data-act=bag]')
+  bag.dataset.scrolls = total || ''
+  bag.setAttribute('aria-label', tr('Рюкзак') + (total ? ' · ' + tr('Свитки') + ' ' + total : ''))
   drawWeapons(s.bag, enemy)
   $('#tip').hidden = Boolean(enemy || !$('#combat-gear').hidden)
   if (!enemy) {
@@ -623,26 +663,62 @@ function gearCard(item, canEquip) {
   }
   return card
 }
+function scrollCards(store = false) {
+  const cards = []
+  for (const [id, description] of [
+    ['armageddon', tr('По 1 урону каждому врагу без ответного удара.')],
+    ['gold', tr('Золото с поля и из сундуков ×2 на 5 ходов, включая текущий.')],
+    ['escape', tr('Уйти без потери жизни. Добыча останется на поле. Кроме боссов.')],
+    ['freeze', tr('Один враг не мешает сбору, но не даёт добычи. Кроме боссов.')],
+  ]) {
+    const usable = canCast(id)
+    const count = state.scrolls?.[id] || 0
+    if (!store && !count) continue
+    const price = store && state.shops.magic_shop.find(o => o.id === id).price
+    const action = store ? 'buy:magic_shop:' + id : 'quick:' + id
+    const card = button('', action, 'spell')
+    card.disabled = store ? state.coins < price : !usable
+    const copy = el('div')
+    copy.append(el('strong', names[id]), el('small', description))
+    const cost = el('b', store ? String(price) : usable ? tr('В руку') : '—')
+    if (store) cost.insertAdjacentHTML('beforeend', icon('coin'))
+    const parchment = el('i', '', 'parchment ' + id)
+    if (count) parchment.append(el('span', '×' + count))
+    card.append(parchment, copy, cost)
+    cards.push(card)
+  }
+  return cards
+}
+async function showSpell(action) {
+  close()
+  const [, spell, target] = action.split(':')
+  const affected = targets.filter((_, i) => {
+    const id = state.slots[i]
+    if (target) return target === 'slot' + (i + 1)
+    return spell === 'gold' ? id === 'coin' || id === 'chest' : state.enemies[id]
+  })
+  if (motionPreference.matches) {
+    notify(names[spell], 900)
+    return
+  }
+  stage?.cast()
+  await castEffect($('#game'), spell, affected, sound)
+}
 function inventory() {
+  const spells = scrollCards()
   const canEquip = state.bag.length > 0
   const list = el('div', '', 'loadout')
   const fists = { id: 'fists', chance: state.fistsChance, active: !state.bag.some((item) => item.active) }
   for (const item of [...state.bag, fists]) list.append(gearCard(item, canEquip))
-  const stats = el('div', '', 'bag-stats')
-  for (const [id, name, value] of [
-    ['bolt', tr('Энергия'), state.energy],
-    ['trophy', tr('Бои'), state.kills],
-  ]) {
-    const stat = el('div', name)
-    stat.insertAdjacentHTML('afterbegin', icon(id))
-    stat.append(el('strong', value))
-    stats.append(stat)
-  }
+  const stats = el('div', tr('Бои'), 'bag-stats')
+  stats.insertAdjacentHTML('afterbegin', icon('trophy'))
+  stats.append(el('strong', state.kills))
   const note = tr('Шанс атаки — вероятность победить без урона. Удар оружием тратит один заряд, кулаки доступны всегда.')
   modal(
     'bag',
     '',
     tr('Рюкзак'),
+    ...(spells.length ? [el('div', tr('Свитки'), 'shelf'), ...spells] : []),
     el('div', canEquip ? tr('Выбери оружие') : tr('Снаряжение'), 'shelf'),
     list,
     el('p', note, 'bag-note'),
@@ -673,6 +749,9 @@ let shopTimer
 function shop(id) {
   clearInterval(shopTimer)
   if (!state.shops[id]) return close()
+  if (id === 'magic_shop') return modal(id, tr('Свитки'), names[id],
+    el('div', tr('Монеты') + ' · ' + state.coins + ' — ' + tr('Выбери свиток слева'), 'bag-note'),
+    ...scrollCards(true), button(tr('Вернуться'), 'close', 'primary'))
   const slots = id === 'slot_machine'
   const rows = slots ? [...casino(state, sound), button(tr('Таблица выплат'), 'payouts')] : [el('div', '', 'awning')]
   rows.push(...merchandise(id, state, names), button(tr('Дальше'), 'resume'))
@@ -818,7 +897,6 @@ function menu() {
     button(tr('Продолжить'), 'resume', 'primary'),
     group(button(tr('Рекорды'), 'top'), button(tr('Правила'), 'help')),
     group(soundControl(), button(tr('Музыка'), 'music')),
-    group(button(tr('Карта'), 'map'), button(tr('Журнал'), 'journal')),
     group(button(tr('Язык'), 'language'), button(tr('Друзья'), 'friends')),
     group(button(tr('Пролог'), 'story:0'), button(tr('Домой'), 'confirm')),
     button(tr('На главный экран'), 'home'),
@@ -1105,7 +1183,7 @@ async function prepareLocation(zone, enter = false) {
           loadPainting(data.zone)
           update(10)
         }),
-        stage ? null : import('./scene.js?v=50')
+        stage ? null : import('./scene.js?v=58')
           .then(m => { stage = m.createStage($('#world'), targets) })
           .catch(() => notify(tr('Режим без 3D'))),
       ])
@@ -1308,6 +1386,14 @@ async function act(a, pending) {
     return showBonus()
   }
   switch (a) {
+    case 'magic_boss':
+    case 'reset_magic':
+      if (!state.magicDemo) return
+      $('#toast').hidden = true
+      $('#goal')?.remove()
+      state = await request(a)
+      redraw()
+      return
     case 'play':
       return play(true)
     case 'continue':
@@ -1328,6 +1414,7 @@ async function act(a, pending) {
         'help',
         tr('Памятка'),
         tr('Как играть'),
+        el('p', tr('Выбери свиток слева и нажми на врага или на кнопку свитка внизу. Повторное нажатие слева вернёт оружие.')),
         el(
           'p',
           tr('Собирай добычу на четырёх площадках. В сундуке от 5 до 15 монет. Раз в ') + state.interval + tr(' шагов открывается новая земля.'),
@@ -1415,13 +1502,37 @@ async function act(a, pending) {
   }
   if (a.startsWith('quick:')) {
     const id = a.slice(6)
-    if ((state.bag.find(item => item.active)?.id ?? 'fists') === id) return
+    if (scrollIds.includes(id)) {
+      if (!state.scrolls?.[id] || !canCast(id)) return
+      heldScroll = heldScroll === id && !windowId ? null : id
+      close()
+      redraw(state)
+      return
+    }
+    if ((state.bag.find(item => item.active)?.id ?? 'fists') === id) {
+      heldScroll = null
+      redraw(state)
+      return
+    }
+    heldScroll = null
     const prev = state
     state = await request('equip:' + id)
     redraw(prev)
     return
   }
-  if (a.startsWith('equip:') && $('#content .equipped')?.dataset.act === a) return
+  if (a.startsWith('equip:')) {
+    heldScroll = null
+    if ($('#content .equipped')?.dataset.act === a) {
+      close()
+      redraw(state)
+      return
+    }
+  }
+  if (a === 'read' || (heldScroll && /^slot[1-5]$/.test(a) && state.enemies[state.slots[Number(a.at(-1)) - 1]])) {
+    if (!heldScroll || !canCast(heldScroll)) return
+    const target = a === 'read' ? 'slot' + (1 + state.slots.findIndex(id => state.enemies[id])) : a
+    a = 'cast:' + heldScroll + (heldScroll === 'freeze' ? ':' + target : '')
+  }
   let termsAccepted
   const stars = a.startsWith('stars:')
   if (stars && Date.now() < state.starsPromo?.deadline) {
@@ -1480,6 +1591,11 @@ async function act(a, pending) {
     throw error
   } finally {
     if (settle) await settle(next?.reels)
+  }
+  if (a.startsWith('cast:')) {
+    clearTimeout(pending)
+    document.body.classList.remove('waiting')
+    await showSpell(a)
   }
   if (next.invoice) {
     state = next
@@ -1613,6 +1729,10 @@ function notifyChanges(prev, next) {
     const delta = next[k] - prev[k]
     if (delta) changes.push(n + ' ' + (delta > 0 ? '+' : '') + delta)
   }
+  for (const key of scrollIds) {
+    const delta = (next.scrolls?.[key] || 0) - (prev.scrolls?.[key] || 0)
+    if (delta > 0) changes.push(names[key] + ' +' + delta)
+  }
   for (const item of next.bag) {
     const before = prev.bag.find((old) => old.id === item.id)?.count || 0
     if (item.count > before) changes.push(names[item.id] + ' +' + (item.count - before))
@@ -1665,7 +1785,7 @@ function translateView() {
   if (windowId === 'bonus') return showBonus()
   if (windowId === 'menu') return menu()
   if (windowId === 'slot_machine' && $('#content [data-act="returnCasino"]')) return dispatch('payouts')
-  if (['shop', 'items_shop', 'slot_machine'].includes(windowId)) return shop(windowId)
+  if (['magic_shop', 'shop', 'items_shop', 'slot_machine'].includes(windowId)) return shop(windowId)
   // Only re-open read-only views. Never repeat an action that changes the board.
   if (['map', 'top', 'friends', 'journal', 'help', 'bag', 'confirm'].includes(windowId)) dispatch(windowId)
 }

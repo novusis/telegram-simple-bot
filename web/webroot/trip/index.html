@@ -11,13 +11,13 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
     />
     <meta name="theme-color" content="#11263a" />
-    <meta name="application-version" content="0.5.4" />
+    <meta name="application-version" content="0.5.5" />
     <meta name="graphics-version" content="60614f6386d19be3" />
     <link rel="preconnect" href="https://storage.googleapis.com" />
     <title>Treasure Trip</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="style.css?v=59" />
-    <link rel="stylesheet" href="shops.css?v=9" />
+    <link rel="stylesheet" href="shops.css?v=15" />
     <script>
       if (location.hash.includes('tgWebAppData')) {
         const api = document.createElement('script')
@@ -365,9 +365,12 @@
           </div>
         </div>
         <div id="targets"></div>
+        <div id="gold-turns" role="status" hidden><i class="parchment gold"></i><b></b></div>
+        <button id="demo-boss" data-act="magic_boss" hidden data-ru="Босс">Boss</button>
+        <button id="repeat-magic" data-act="reset_magic" hidden data-ru="↻ Заново">↻ Reset</button>
         <footer>
           <div class="action-info">
-            <div id="combat-gear" role="group" aria-label="Choose a weapon" data-ru-aria-label="Выбери оружие" hidden></div>
+            <div id="combat-gear" role="group" aria-label="Choose a weapon or scroll" data-ru-aria-label="Выбери оружие или свиток" hidden></div>
             <div id="tip"></div>
           </div>
           <button data-act="bag" aria-label="Backpack" data-ru-aria-label="Рюкзак">
@@ -450,6 +453,6 @@
       <div id="toast" hidden></div>
     </main>
     <span id="client-version"></span>
-    <script type="module" src="client.js?v=102"></script>
+    <script type="module" src="client.js?v=111"></script>
   </body>
 </html>

@@ -1,5 +1,7 @@
+import { scrollProp, icePrison } from './spell-props.js?v=4'
+import { scrollIds } from './spells.js?v=5'
 import * as T from './vendor/three.module.min.js'
-import { roadside, stride, journey, departure, glow } from './journey.js?v=21'
+import { roadside, stride, journey, departure, glow } from './journey.js?v=22'
 import { summon, enchant } from './magic.js?v=1'
 import { model, dressArm } from './models.js?v=20'
 
@@ -206,12 +208,15 @@ export function createStage(canvas, targets) {
     }
     mesh.material = materials.get(base)
   }
+  const iceTime = { value: -1 }
+  let iceTemplate, scroll, castStart = -Infinity
   function display(slot) {
+    if (slot.ice) slot.ice.removeFromParent()
     const { id, group } = slot
     if (slot.prop) group.remove(slot.prop)
     slot.actor = slot.prop = null
     slot.shade.visible = false
-    if (id === 'empty' || slot.taken) return
+    if (id === 'empty' || scrollIds.includes(id) || slot.taken) return
     if (!actors?.request(id)) {
       slot.magic.reset(true, slot.enemy ? 1 : .82)
       return
@@ -223,6 +228,11 @@ export function createStage(canvas, targets) {
       if (!slot.cast.has(id)) slot.cast.set(id, actors.character(id))
       slot.actor = slot.cast.get(id)
       slot.prop = slot.actor.root
+      if (slot.frozen) {
+        iceTemplate ??= icePrison(iceTime)
+        slot.ice ??= iceTemplate.clone()
+        slot.prop.add(slot.ice)
+      }
     } else {
       if (id === 'item_bow') slot.bowDrop ??= actors.prop(id)
       slot.prop = id === 'item_bow' ? slot.bowDrop : actors.prop(id)
@@ -237,6 +247,13 @@ export function createStage(canvas, targets) {
     axe = id === 'item_woodcutters_ax'
     if (weapon) hand.remove(weapon)
     weapon = null
+    if (scrollIds.includes(id)) {
+      scroll ??= scrollProp()
+      scroll.select(id)
+      weapon = scroll.root
+      hand.add(weapon)
+      return
+    }
     if (!id || !actors?.request(id) || !arms[0].glove) return
     if (id === 'item_bow') {
       arms[0].archery ??= actors.bow()
@@ -250,7 +267,7 @@ export function createStage(canvas, targets) {
     }
     hand.add(weapon)
   }
-  const actorsReady = import('./actors.js?v=20')
+  const actorsReady = import('./actors.js?v=22')
     .then(({ createActors }) => {
       actors = createActors(id => {
         if (id === 'glove') {
@@ -273,7 +290,7 @@ export function createStage(canvas, targets) {
       actors.request(equipped)
     })
     .catch(error => console.warn('3D library unavailable', error))
-  function sync(state, prev) {
+  function sync(state, prev, heldScroll) {
     attack = false
     deathStart = recoilStart = counterStart = -Infinity
     visible = true
@@ -281,9 +298,11 @@ export function createStage(canvas, targets) {
     const next = !prev || prev.step !== state.step
     setTheme(state.zone)
     for (const slot of slots) {
-      const id = state.slots[slot.i] ?? 'empty'
+      const frozen = state.frozen?.[slot.i]
+      const id = frozen || (state.slots[slot.i] ?? 'empty')
       const boss = Boolean(state.boss && id === state.boss.enemy)
-      if (!next && slot.id === id && slot.boss === boss) continue
+      if (!next && slot.id === id && slot.boss === boss && slot.frozen === frozen) continue
+      slot.frozen = frozen
       if (slot.boss !== boss) layoutChanged = true
       slot.boss = boss
       slot.taken = null
@@ -294,7 +313,7 @@ export function createStage(canvas, targets) {
       if (slot.enemy !== enemy) layoutChanged = true
       slot.enemy = enemy
       slot.loot = id.startsWith('item_') || ['live', 'coin', 'armor', 'energy', 'chest'].includes(id)
-      const building = ['shop', 'items_shop', 'slot_machine'].includes(id)
+      const building = ['magic_shop', 'shop', 'items_shop', 'slot_machine'].includes(id)
       if (slot.building !== building) layoutChanged = true
       slot.building = building
       if (building) {
@@ -307,7 +326,7 @@ export function createStage(canvas, targets) {
     }
     resize(layoutChanged)
     enemyIndex = state.slots.findIndex((k) => state.enemies[k])
-    equip(state.bag.find((i) => i.active)?.id)
+    equip(heldScroll || state.bag.find((i) => i.active)?.id)
     if (!tick) tick = requestAnimationFrame(frame)
   }
   function setTheme(zone) {
@@ -391,6 +410,7 @@ export function createStage(canvas, targets) {
       )
     }
     positions.needsUpdate = true
+    iceTime.value = reduced.matches ? -1 : t
     sweep.value = reduced.matches ? -10 : (t % 3.2) * 2.9 - 1.3
     for (const { group, prop, id, i, birth, shade, loot, building, yaw } of slots) {
       group.position.z = rowZ(i) + (move?.approach || 0)
@@ -431,7 +451,8 @@ export function createStage(canvas, targets) {
       }
       if (slots[i].actor) {
         const actor = slots[i].actor
-        if (selected && Number.isFinite(deathStart)) actor.pose(t, 'Death', (now - deathStart) / deathTime)
+        if (slots[i].frozen) actor.pose(0)
+        else if (selected && Number.isFinite(deathStart)) actor.pose(t, 'Death', (now - deathStart) / deathTime)
         else if (selected && now - recoilStart < recoilTime) {
           // Play only the first third of Death, easing back into the starting pose.
           const phase = T.MathUtils.clamp((now - recoilStart) / recoilTime, 0, 1)
@@ -442,9 +463,11 @@ export function createStage(canvas, targets) {
         else actor.pose(reduced.matches ? 0 : t * .84 + i * .53)
         prop.position.y = .045 + strike * .52
         prop.position.z = -.15 * focus + strike * .9 - pull * .16
+        if (slots[i].frozen) prop.rotation.y = -Math.sign(group.position.x) * .2
         prop.rotation.z = 0
         prop.scale.setScalar(Math.max(0.001, size * (i < 2 ? .81 : ['enemy_devil', 'enemy_dragon'].includes(id) ? .72 : .755)))
-        prop.rotation.x = -0.23
+        prop.rotation.x = slots[i].frozen ? -.1 : -.23
+        if (slots[i].frozen) prop.scale.multiplyScalar(.84)
       }
       if (id === 'item_bow') {
         prop.position.y += 0.09
@@ -509,6 +532,12 @@ export function createStage(canvas, targets) {
         s * (.64 + .038 * breath * (1 - swing) * (1 - hold)),
         s * (0.23 + swing * 0.29) + sway * 0.17,
       )
+      if (holding && weapon === scroll?.root) {
+        const reach = Math.sin(Math.PI * T.MathUtils.clamp((now - castStart) / 820, 0, 1))
+        part.position.x -= camera.aspect * (.09 + .42 * reach)
+        part.position.y += .06 + .23 * reach
+        part.rotation.x -= .38 * reach
+      }
       if (glove?.forearm) {
         part.position.x -= s * Math.min(.12, camera.aspect * .2) * (1 - swing) * (1 - hold)
         part.rotation.x += .46 * (1 - swing) * (1 - hold) * (holding ? 0 : 1)
@@ -684,6 +713,7 @@ export function createStage(canvas, targets) {
       ]) ?? []
     },
     sync,
+    cast() { castStart = performance.now() },
     finishAttack(id) {
       attack = false
       equip(id)

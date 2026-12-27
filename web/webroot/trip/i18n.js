@@ -44,6 +44,22 @@ const english = {
   'Призрак': 'Ghost',
   'Крокодил': 'Crocodile',
   'Лавка': 'Shop',
+  'Лавка магии': 'Magic shop',
+  'Армагеддон': 'Armageddon',
+  'Золото ×2': 'Gold ×2',
+  'Побег': 'Escape',
+  'Заморозка': 'Freeze',
+  'Свитки': 'Scrolls',
+  'По 1 урону каждому врагу без ответного удара.': 'Deal 1 damage to every enemy without a counterattack.',
+  'Золото с поля и из сундуков ×2 на 5 ходов, включая текущий.': 'Double loose coins and chest gold for 5 turns, including this one.',
+  'Осталось ходов': 'Turns left',
+  'Уйти без потери жизни. Добыча останется на поле. Кроме боссов.': 'Leave without losing a life. Forfeit loot. Excludes bosses.',
+  'Один враг не мешает сбору, но не даёт добычи. Кроме боссов.': 'Bypass one enemy. No loot from that enemy. Excludes bosses.',
+  'Читать': 'Cast',
+  'В руку': 'Equip',
+  'Выбери свиток слева': 'Select a scroll on the left',
+  'Выбери свиток слева и нажми на врага или на кнопку свитка внизу. Повторное нажатие слева вернёт оружие.': 'Select a scroll on the left and tap an enemy or the scroll button below. Tap the same scroll on the left again to restore your weapon.',
+
   'Оружейная': 'Armory',
   'Казино': 'Casino',
   'Топор': 'Axe',
@@ -255,6 +271,10 @@ const english = {
 
 // Older saves contain rendered log messages instead of event IDs.
 const reasons = {
+  armageddon: ['Armageddon', 'Армагеддон'],
+  freeze: ['Freeze', 'Заморозка'],
+  gold: ['Gold ×2', 'Золото ×2'],
+  escape: ['Escape', 'Побег'],
   'boss strike': ['Boss strike', 'Удар по боссу'],
   run: ['Fled', 'Уход'],
   'casino win': ['Casino win', 'Выигрыш в казино'],

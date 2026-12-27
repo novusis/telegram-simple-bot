@@ -139,8 +139,12 @@ export function roadside(scene, ground) {
       figure.rotation.y = -side * 0.32 + (row % 3 - 1) * .18
       const size = .84 + .06 * side + .04 * (row % 3 - 1)
       figure.scale.setScalar(size)
-      aura.position.set(x, y + size * (prop.id === 'lamp' ? 1.93 : 1.27), z + 0.22)
-      aura.scale.setScalar(size * (1.3 + 0.14 * Math.sin(t * 5 + j * 2 + side)))
+      // Keep the halo on the front facet of the rotating obelisk jewel.
+      const jewel = prop.id === 'obelisk'
+      if (jewel) figure.localToWorld(aura.position.set(0, 1.687, .17))
+      else aura.position.set(x, y + size * (prop.id === 'lamp' ? 1.93 : 1.27), z + 0.22)
+      const diameter = jewel ? .92 : 1.3
+      aura.scale.setScalar(size * (diameter + 0.14 * Math.sin(t * 5 + j * 2 + side)))
     }
   }
   return { setZone, update, connect, refresh, landmarks }
