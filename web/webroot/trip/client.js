@@ -1,4 +1,4 @@
-import { castEffect, scrollIds } from './spells.js?v=6'
+import { castEffect, scrollIds } from './spells.js?v=7'
 import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=12'
 // Import audio only here. Different URL versions create independent music players.
 import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=21'
@@ -468,7 +468,9 @@ async function collectRewards(indices, prev, next) {
     const start = stage?.take(i) ?? { x: rect.left + rect.width / 2, y: rect.top + rect.height * .4 }
     const chest = id === 'chest'
     const count = chest ? Math.round(gold / chests) : id === 'coin' ? coinValue : 1
-    targets[i].firstElementChild?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 165, fill: 'forwards' })
+    for (const child of targets[i].children) {
+      child.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 165, fill: 'forwards' })
+    }
     if (reduced) {
       flights.push(fadeReward(id, start))
       continue
@@ -679,11 +681,12 @@ function scrollCards(store = false) {
     const card = button('', action, 'spell')
     card.disabled = store ? state.coins < offer.price : !usable
     const copy = el('div')
-    copy.append(el('strong', names[id]), el('small', description))
+    const title = store && quantity > 1 ? names[id] + ' ×' + quantity : names[id]
+    copy.append(el('strong', title), el('small', description))
     const cost = el('b', store ? String(offer.price) : usable ? tr('В руку') : '—')
     if (store) cost.insertAdjacentHTML('beforeend', icon('coin'))
     const parchment = el('i', '', 'parchment ' + id)
-    parchment.append(el('span', '×' + quantity))
+    if (!store) parchment.append(el('span', '×' + quantity))
     card.append(parchment, copy, cost)
     cards.push(card)
   }
@@ -1184,7 +1187,7 @@ async function prepareLocation(zone, enter = false) {
           loadPainting(data.zone)
           update(10)
         }),
-        stage ? null : import('./scene.js?v=59')
+        stage ? null : import('./scene.js?v=62')
           .then(m => { stage = m.createStage($('#world'), targets) })
           .catch(() => notify(tr('Режим без 3D'))),
       ])

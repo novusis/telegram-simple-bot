@@ -132,18 +132,21 @@ export function roadside(scene, ground) {
       prop.entered ??= t
       const fade = smooth((t - prop.entered) / .32)
       for (const material of prop.materials) material.opacity = fade
-      aura.material.opacity = fade
+      const crystal = prop.id === 'crystal'
+      aura.material.opacity = fade * (crystal ? .74 : 1)
+      aura.renderOrder = crystal ? 1 : 0
       const x = side * Math.min(3.2, aspect * 4.35)
       const y = -0.28 - curvature * x * x
       figure.position.set(x, y, z)
       figure.rotation.y = -side * 0.32 + (row % 3 - 1) * .18
       const size = .84 + .06 * side + .04 * (row % 3 - 1)
       figure.scale.setScalar(size)
-      // Keep the halo on the front facet of the rotating obelisk jewel.
+      // The central crystal tip spans y = 1.369 … 1.852 in art/collection.py.
       const jewel = prop.id === 'obelisk'
       if (jewel) figure.localToWorld(aura.position.set(0, 1.687, .17))
+      else if (crystal) figure.localToWorld(aura.position.set(0, 1.56, .15))
       else aura.position.set(x, y + size * (prop.id === 'lamp' ? 1.93 : 1.27), z + 0.22)
-      const diameter = jewel ? .92 : 1.3
+      const diameter = crystal ? .72 : jewel ? .92 : 1.3
       aura.scale.setScalar(size * (diameter + 0.14 * Math.sin(t * 5 + j * 2 + side)))
     }
   }

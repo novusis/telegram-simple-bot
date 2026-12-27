@@ -1,7 +1,7 @@
 import * as T from './vendor/three.module.min.js'
-import { scrollIds } from './spells.js?v=6'
+import { scrollIds } from './spells.js?v=7'
 
-// The bottom roller shares the grip origin with the other held props.
+// The handle shares the grip origin with the other held props.
 export function scrollProp() {
   const root = new T.Group()
   const map = new T.TextureLoader().load(new URL('./scrolls.png', import.meta.url).href)
@@ -18,15 +18,7 @@ export function scrollProp() {
   root.add(sheet)
   const wood = new T.MeshStandardMaterial({ color: 0x87371a })
   const brass = new T.MeshStandardMaterial({ color: 0xffb52e, metalness: .42, roughness: .35 })
-  for (const [y, radius, length] of [[0, .055, .53], [.245, .042, .49], [.66, .043, .48]]) {
-    const rod = new T.Mesh(new T.CylinderGeometry(radius, radius, length, 16), y ? brass : wood)
-    rod.position.y = y
-    if (y) {
-      rod.rotation.z = Math.PI / 2
-      rod.position.z = -.035
-    }
-    root.add(rod)
-  }
+  root.add(new T.Mesh(new T.CylinderGeometry(.055, .055, .53, 16), wood))
   for (const y of [-.24, .19]) {
     const ring = new T.Mesh(new T.CylinderGeometry(.064, .064, .05, 16), brass)
     ring.position.y = y

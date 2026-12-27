@@ -6,55 +6,74 @@ const tau = Math.PI * 2
 const unit = n => Math.min(1, Math.max(0, n))
 const ease = n => 1 - (1 - unit(n)) ** 3
 
-// A small heat map keeps the flame cost independent of screen pixel density.
-// Advect several scales of smooth noise up the plume, then map heat to colour.
-function makeFire() {
-  const res = 160
-  const layer = document.createElement('canvas')
-  layer.width = layer.height = res
-  const ctx = layer.getContext('2d')
-  const image = ctx.createImageData(res, res)
-  const pixels = image.data
-  const field = Float32Array.from({ length: 65536 }, () => Math.random() - .5)
-  function noise(x, y) {
-    const i = Math.floor(x), j = Math.floor(y)
-    const a = x - i, b = y - j
-    const u = a * a * (3 - 2 * a), v = b * b * (3 - 2 * b)
-    const k = (i + j * 256) & 65535
-    const top = field[k] * (1 - u) + field[(k + 1) & 65535] * u
-    const bottom = field[(k + 256) & 65535] * (1 - u) + field[(k + 257) & 65535] * u
-    return top + (bottom - top) * v
+// Paint nested silhouettes from the cool rim to the white-hot centre.
+// The tips bend independently while the base stays welded to the rock.
+function flame(c, x, y, width, height, rotation, phase, color) {
+  c.save()
+  c.translate(x, y)
+  c.rotate(rotation)
+  c.scale(width, height)
+  const bend = .13 * Math.sin(phase)
+  const left = .56 + .1 * Math.sin(phase + 2)
+  const right = .62 + .09 * Math.cos(phase * 1.3)
+  c.beginPath()
+  c.moveTo(0, .17)
+  c.bezierCurveTo(-.54, .16, -.59, -.15, -.42, -left)
+  c.quadraticCurveTo(-.39, -.34, -.24, -.29)
+  c.bezierCurveTo(-.37, -.62, .04 + bend, -.7, bend, -1)
+  c.bezierCurveTo(.26 + bend, -.74, .09, -.51, .25, -.4)
+  c.quadraticCurveTo(.37, -.47, .38, -right)
+  c.bezierCurveTo(.59, -.27, .59, .15, 0, .17)
+  if (!color) {
+    color = c.createLinearGradient(0, -1, 0, .1)
+    color.addColorStop(0, '#ff3946')
+    color.addColorStop(.55, '#ff7213')
+    color.addColorStop(1, '#ffba12')
   }
-  return function fire(c, x, y, width, height, rotation, time, burst = null) {
-    const base = burst === null ? .82 : .58
-    for (let row = 0, k = 0; row < res; row++) {
-      const h = base - row / res
-      const flow = h * 6 - time * 12
-      for (let col = 0; col < res; col++, k += 4) {
-        const u = col / res - .5
-        const swirl = noise(u * 7, flow)
-        const v = u + swirl * (.06 + .21 * Math.max(h, 0))
-        const grain = noise(v * 19, flow * 2.3) + .45 * noise(v * 43, flow * 5)
-        const d = burst !== null
-          ? Math.sqrt(v * v + h * h * 1.35) * 2.55
-          : Math.sqrt(v * v * 9 + h * h * (h > 0 ? 1.9 : 46))
-        const heat = 1 - d + .56 * swirl + .43 * grain - burst * .42
-        const edge = unit((.5 - Math.abs(u)) * 12) * unit((.5 - Math.abs(row / res - .5)) * 12)
-        pixels[k] = 46 + heat * 640
-        pixels[k + 1] = 28 + Math.max(0, heat - .23) * 490
-        pixels[k + 2] = 20 + Math.max(0, heat - .53) * 490
-        pixels[k + 3] = 255 * unit((heat + .07) * 4) * edge
-      }
-    }
-    ctx.putImageData(image, 0, 0)
-    c.save()
-    c.translate(x, y)
-    c.rotate(rotation)
-    c.globalCompositeOperation = 'source-over'
-    c.globalAlpha = 1 - burst * burst
-    c.drawImage(layer, -width / 2, -height * base, width, height)
-    c.restore()
+  c.fillStyle = color
+  c.fill()
+  c.restore()
+}
+
+function meteor(c, x, y, r, length, heading, t) {
+  c.save()
+  c.globalCompositeOperation = 'source-over'
+  c.globalAlpha = 1
+  c.translate(x, y)
+  c.rotate(heading)
+  const phase = t * 21
+  for (let i = 0; i < 10; i++) {
+    const p = (t * 2.5 + i * .37) % 1
+    const side = i % 2 ? 1 : -1
+    const w = r * (.18 - .14 * p)
+    c.fillStyle = i % 3 ? '#ff9a17' : '#fff297'
+    c.beginPath()
+    c.ellipse(side * r * (1.45 + p * Math.sin(i + phase * .25)), -length * p, w, w * 2.6, side * .13, 0, tau)
+    c.fill()
   }
+  flame(c, 0, 0, r * 3.1, length, 0, phase)
+  flame(c, 0, 0, r * 2.64, length * .76, .03, phase - .45, '#ffda24')
+  flame(c, 0, 0, r * 2.24, length * .48, -.04, phase - .85, '#fff9b0')
+  // Chunky basalt plates separated by molten seams.
+  c.rotate(t * 4.5)
+  c.scale(r, r)
+  c.lineJoin = 'round'
+  c.lineWidth = .085
+  c.strokeStyle = '#ffac21'
+  for (const [ink, path] of [
+    ['#963039', [-.97,-.22, -.62,-.83, .15,-.99, .81,-.54, .98,.13, .52,.84, -.22,.97, -.84,.59]],
+    ['#53203e', [-.97,-.22, -.41,-.36, -.04,.06, -.22,.57, -.84,.59]],
+    ['#411938', [-.04,.06, .42,-.24, .98,.13, .52,.84, -.22,.57]],
+    ['#b83d2c', [-.62,-.83, .15,-.99, .42,-.24, -.04,.06, -.41,-.36]],
+  ]) {
+    c.fillStyle = ink
+    c.beginPath()
+    for (let i = 0; i < path.length; i += 2) c.lineTo(path[i], path[i + 1])
+    c.closePath()
+    c.fill()
+    c.stroke()
+  }
+  c.restore()
 }
 
 export function castEffect(game, spell, targets, sound) {
@@ -77,7 +96,6 @@ export function castEffect(game, spell, targets, sound) {
   })
   const center = [w * .5, h * .55]
   const blast = spell === 'armageddon'
-  const fire = blast && makeFire()
   const victims = blast ? points.splice(0) : []
   if (!points.length || spell === 'escape') points.splice(0, points.length, center)
   const impact = spell === 'escape' ? 1080 : 820
@@ -193,30 +211,7 @@ export function castEffect(game, spell, targets, sound) {
       const mx = x + (1 - f) * w * .38, my = y - (1 - f) * (y + 45)
       const heading = Math.atan2(w * .38, y + 45)
       halo(mx, my, size * .24, .65)
-      fire(c, mx, my, size * .34, size * (.32 + f * .48), heading, t * .82)
-      c.save()
-      c.translate(mx, my)
-      c.rotate(t * 5)
-      c.globalCompositeOperation = 'source-over'
-      c.globalAlpha = 1
-      const rock = size * (.04 + .025 * f)
-      const ember = c.createRadialGradient(-rock * .24, 0, 0, 0, 0, rock)
-      ember.addColorStop(0, '#150f10')
-      ember.addColorStop(.65, '#5e190b')
-      ember.addColorStop(1, '#ffde64')
-      c.fillStyle = ember
-      c.strokeStyle = '#ff9829'
-      c.lineWidth = 2
-      c.beginPath()
-      for (let k = 0; k < 11; k++) {
-        const a = k * tau / 11
-        const d = rock * (.95 + .09 * Math.sin(k * 4))
-        c.lineTo(d * Math.cos(a), d * Math.sin(a))
-      }
-      c.closePath()
-      c.fill()
-      c.stroke()
-      c.restore()
+      meteor(c, mx, my, size * (.056 + .03 * f), size * (.29 + f * .29), heading, t)
     } else if (spell === 'freeze') {
       for (const { angle, speed } of particles) {
         const d = r * (1.5 - q) * speed
@@ -250,6 +245,47 @@ export function castEffect(game, spell, targets, sound) {
       halo(x, y, r * 1.5, q)
     }
   }
+  function eruption(x, y, radius, t) {
+    c.save()
+    c.translate(x, y)
+    // A flattened shock front stays on the ground as the fire rolls upwards.
+    c.globalAlpha = (1 - t) ** 2
+    c.lineWidth = size * .028 * (1 - t)
+    c.strokeStyle = '#ffc52e'
+    c.beginPath()
+    c.ellipse(0, 0, radius, radius * .51, 0, 0, tau)
+    c.stroke()
+    c.globalCompositeOperation = 'source-over'
+    c.translate(0, -size * .19 * t)
+    const fade = unit((.92 - t) * 2.5)
+    const spread = radius * .5
+    const puff = size * (.054 + .121 * ease(t * 3)) * (1 - t ** 1.6)
+    // Draw all lobes of each colour together so their edges merge.
+    for (const [ink, scale, distance] of [
+      ['#b32639', 1.05, 1], ['#ff5320', .98, .98], ['#ff9812', .89, .89],
+      ['#ffde29', .77, .74], ['#fffac0', .64, .47],
+    ]) {
+      const cooling = unit((t - .25) * 2.2)
+      c.globalAlpha = fade * (1 - cooling * (1 - distance) * 1.8)
+      c.fillStyle = ink
+      c.beginPath()
+      for (let i = 0; i < 10; i++) {
+        const a = i * tau / 10 + .14 * Math.sin(i * 4 + t * 3)
+        const drift = .12 * Math.cos(i * 7) + cooling * .21 * Math.sin(i * 11)
+        const d = spread * (distance + (1 - distance) * cooling) * (.92 + drift)
+        const r = puff * scale * (.93 + .24 * Math.sin(i * 5 + t * 6)) *
+          (1 - cooling * (.45 + .42 * Math.cos(i * 8)))
+        const px = Math.cos(a) * d
+        const py = Math.sin(a) * d * .81 - cooling * size * .12 * (1 + Math.sin(i * 3.7))
+        c.moveTo(px + r, py)
+        c.arc(px, py, r, 0, tau)
+      }
+      c.fill()
+    }
+    c.globalAlpha = unit(1 - t * 3)
+    star(0, 0, size * .19, .23 + t, '#fffef3')
+    c.restore()
+  }
   function after(x, y, t) {
     const radius = size * (.06 + (blast ? .56 : .26) * ease(t))
     if (blast) {
@@ -260,13 +296,17 @@ export function castEffect(game, spell, targets, sound) {
         if (glow > 0) halo(tx, ty, size * .18, glow * .74)
       }
       halo(x, y, radius * 1.45, (1 - t) ** 3)
-      fire(c, x, y - size * .17 * t, radius * 2.1, radius * 1.9, 0, .82 + t * .76, t)
+      eruption(x, y, radius, t)
       // Hot fragments travel outwards, slow down and fall under gravity.
       for (const { angle, speed, width } of particles) {
         const d = radius * speed
         const dx = Math.cos(angle) * d, dy = Math.sin(angle) * d
         const fall = size * (.46 * t * t - .24 * t)
         c.globalAlpha = unit((1 - t) * 2)
+        if (speed > .82) {
+          star(x + dx, y + dy + fall, size * width * 1.9 * (1 - t), angle + t, '#fff7a0')
+          continue
+        }
         c.strokeStyle = speed > .76 ? '#ffe696' : '#ff6616'
         c.lineWidth = Math.max(1, size * width * .56 * (1 - t))
         c.beginPath()
