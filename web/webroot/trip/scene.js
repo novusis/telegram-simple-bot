@@ -1,5 +1,5 @@
-import { scrollProp, icePrison } from './spell-props.js?v=4'
-import { scrollIds } from './spells.js?v=5'
+import { scrollProp, icePrison } from './spell-props.js?v=5'
+import { scrollIds } from './spells.js?v=6'
 import * as T from './vendor/three.module.min.js'
 import { roadside, stride, journey, departure, glow } from './journey.js?v=22'
 import { summon, enchant } from './magic.js?v=1'

@@ -1,4 +1,4 @@
-import { castEffect, scrollIds } from './spells.js?v=5'
+import { castEffect, scrollIds } from './spells.js?v=6'
 import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=12'
 // Import audio only here. Different URL versions create independent music players.
 import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=21'
@@ -663,11 +663,6 @@ function gearCard(item, canEquip) {
   }
   return card
 }
-function updateScrollOffer(card, parchment, offer) {
-  card.disabled = state.coins < offer.price
-  const count = state.scrolls?.[offer.id] || 0
-  parchment.replaceChildren(...(count ? [el('span', '×' + count)] : []))
-}
 function scrollCards(store = false) {
   const cards = []
   for (const [id, description] of [
@@ -677,20 +672,18 @@ function scrollCards(store = false) {
     ['freeze', tr('Один враг не мешает сбору, но не даёт добычи. Кроме боссов.')],
   ]) {
     const usable = canCast(id)
-    const count = state.scrolls?.[id] || 0
-    if (!store && !count) continue
     const offer = store && state.shops.magic_shop.find(o => o.id === id)
-    const quantity = store ? offer.goods[0][1] : 1
+    const quantity = store ? offer.goods[0][1] : state.scrolls?.[id]
+    if (!quantity) continue
     const action = store ? 'buy:magic_shop:' + id : 'quick:' + id
     const card = button('', action, 'spell')
-    if (!store) card.disabled = !usable
+    card.disabled = store ? state.coins < offer.price : !usable
     const copy = el('div')
-    copy.append(el('strong', names[id] + (quantity > 1 ? ' ×' + quantity : '')), el('small', description))
+    copy.append(el('strong', names[id]), el('small', description))
     const cost = el('b', store ? String(offer.price) : usable ? tr('В руку') : '—')
     if (store) cost.insertAdjacentHTML('beforeend', icon('coin'))
     const parchment = el('i', '', 'parchment ' + id)
-    if (store) updateScrollOffer(card, parchment, offer)
-    else parchment.append(el('span', '×' + count))
+    parchment.append(el('span', '×' + quantity))
     card.append(parchment, copy, cost)
     cards.push(card)
   }
@@ -1191,7 +1184,7 @@ async function prepareLocation(zone, enter = false) {
           loadPainting(data.zone)
           update(10)
         }),
-        stage ? null : import('./scene.js?v=58')
+        stage ? null : import('./scene.js?v=59')
           .then(m => { stage = m.createStage($('#world'), targets) })
           .catch(() => notify(tr('Режим без 3D'))),
       ])
@@ -1712,7 +1705,7 @@ async function act(a, pending) {
       wallet(next.coins)
       for (const offer of next.shops.magic_shop) {
         const card = $('#content [data-act="buy:magic_shop:' + offer.id + '"]')
-        updateScrollOffer(card, card.querySelector('.parchment'), offer)
+        card.disabled = next.coins < offer.price
       }
     } else shop(windowId)
     if (a.startsWith('spin:') && next.win) await payWinnings(next)

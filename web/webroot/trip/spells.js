@@ -6,6 +6,57 @@ const tau = Math.PI * 2
 const unit = n => Math.min(1, Math.max(0, n))
 const ease = n => 1 - (1 - unit(n)) ** 3
 
+// A small heat map keeps the flame cost independent of screen pixel density.
+// Advect several scales of smooth noise up the plume, then map heat to colour.
+function makeFire() {
+  const res = 160
+  const layer = document.createElement('canvas')
+  layer.width = layer.height = res
+  const ctx = layer.getContext('2d')
+  const image = ctx.createImageData(res, res)
+  const pixels = image.data
+  const field = Float32Array.from({ length: 65536 }, () => Math.random() - .5)
+  function noise(x, y) {
+    const i = Math.floor(x), j = Math.floor(y)
+    const a = x - i, b = y - j
+    const u = a * a * (3 - 2 * a), v = b * b * (3 - 2 * b)
+    const k = (i + j * 256) & 65535
+    const top = field[k] * (1 - u) + field[(k + 1) & 65535] * u
+    const bottom = field[(k + 256) & 65535] * (1 - u) + field[(k + 257) & 65535] * u
+    return top + (bottom - top) * v
+  }
+  return function fire(c, x, y, width, height, rotation, time, burst = null) {
+    const base = burst === null ? .82 : .58
+    for (let row = 0, k = 0; row < res; row++) {
+      const h = base - row / res
+      const flow = h * 6 - time * 12
+      for (let col = 0; col < res; col++, k += 4) {
+        const u = col / res - .5
+        const swirl = noise(u * 7, flow)
+        const v = u + swirl * (.06 + .21 * Math.max(h, 0))
+        const grain = noise(v * 19, flow * 2.3) + .45 * noise(v * 43, flow * 5)
+        const d = burst !== null
+          ? Math.sqrt(v * v + h * h * 1.35) * 2.55
+          : Math.sqrt(v * v * 9 + h * h * (h > 0 ? 1.9 : 46))
+        const heat = 1 - d + .56 * swirl + .43 * grain - burst * .42
+        const edge = unit((.5 - Math.abs(u)) * 12) * unit((.5 - Math.abs(row / res - .5)) * 12)
+        pixels[k] = 46 + heat * 640
+        pixels[k + 1] = 28 + Math.max(0, heat - .23) * 490
+        pixels[k + 2] = 20 + Math.max(0, heat - .53) * 490
+        pixels[k + 3] = 255 * unit((heat + .07) * 4) * edge
+      }
+    }
+    ctx.putImageData(image, 0, 0)
+    c.save()
+    c.translate(x, y)
+    c.rotate(rotation)
+    c.globalCompositeOperation = 'source-over'
+    c.globalAlpha = 1 - burst * burst
+    c.drawImage(layer, -width / 2, -height * base, width, height)
+    c.restore()
+  }
+}
+
 export function castEffect(game, spell, targets, sound) {
   const bounds = game.getBoundingClientRect()
   const { width: w, height: h } = bounds
@@ -26,6 +77,7 @@ export function castEffect(game, spell, targets, sound) {
   })
   const center = [w * .5, h * .55]
   const blast = spell === 'armageddon'
+  const fire = blast && makeFire()
   const victims = blast ? points.splice(0) : []
   if (!points.length || spell === 'escape') points.splice(0, points.length, center)
   const impact = spell === 'escape' ? 1080 : 820
@@ -45,7 +97,7 @@ export function castEffect(game, spell, targets, sound) {
     c.strokeStyle = ink
     c.lineWidth = width
     c.beginPath()
-c.arc(x, y, radius, start, start + length)
+    c.arc(x, y, radius, start, start + length)
     c.stroke()
   }
   function star(x, y, r, angle, ink) {
@@ -138,23 +190,22 @@ c.arc(x, y, radius, start, start + length)
     if (blast) {
       const f = q * q
       seal(x, y, r * (1.3 - .57 * q), -t * 2)
-      // One trail and one rock, independent of the number of targets.
-      for (let j = 16; j >= 0; j--) {
-        const d = 1 - f + j * .026
-        halo(x + d * w * .38, y - d * (y + 45), size * (.095 - j * .0045), .94 - j * .05)
-      }
+      const mx = x + (1 - f) * w * .38, my = y - (1 - f) * (y + 45)
+      const heading = Math.atan2(w * .38, y + 45)
+      halo(mx, my, size * .24, .65)
+      fire(c, mx, my, size * .34, size * (.32 + f * .48), heading, t * .82)
       c.save()
-      c.translate(x + (1 - f) * w * .38, y - (1 - f) * (y + 45))
+      c.translate(mx, my)
       c.rotate(t * 5)
       c.globalCompositeOperation = 'source-over'
       c.globalAlpha = 1
       const rock = size * (.04 + .025 * f)
       const ember = c.createRadialGradient(-rock * .24, 0, 0, 0, 0, rock)
-      ember.addColorStop(0, '#31172a')
-      ember.addColorStop(.65, '#a22c15')
+      ember.addColorStop(0, '#150f10')
+      ember.addColorStop(.65, '#5e190b')
       ember.addColorStop(1, '#ffde64')
       c.fillStyle = ember
-      c.strokeStyle = '#fff4ac'
+      c.strokeStyle = '#ff9829'
       c.lineWidth = 2
       c.beginPath()
       for (let k = 0; k < 11; k++) {
@@ -208,8 +259,22 @@ c.arc(x, y, radius, start, start + length)
         const glow = unit(1 - Math.abs(radius - distance) / (size * .16))
         if (glow > 0) halo(tx, ty, size * .18, glow * .74)
       }
-      c.globalAlpha = (1 - t) ** 2
-      arc(x, y, radius * .92, 0, tau, size * .035, '#ff6a28')
+      halo(x, y, radius * 1.45, (1 - t) ** 3)
+      fire(c, x, y - size * .17 * t, radius * 2.1, radius * 1.9, 0, .82 + t * .76, t)
+      // Hot fragments travel outwards, slow down and fall under gravity.
+      for (const { angle, speed, width } of particles) {
+        const d = radius * speed
+        const dx = Math.cos(angle) * d, dy = Math.sin(angle) * d
+        const fall = size * (.46 * t * t - .24 * t)
+        c.globalAlpha = unit((1 - t) * 2)
+        c.strokeStyle = speed > .76 ? '#ffe696' : '#ff6616'
+        c.lineWidth = Math.max(1, size * width * .56 * (1 - t))
+        c.beginPath()
+        c.moveTo(x + dx, y + dy + fall)
+        c.lineTo(x + dx * .94, y + dy * .94 + fall - size * .035 * t)
+        c.stroke()
+      }
+      return
     }
     halo(x, y, radius * 1.8, (1 - t) ** 3)
     c.globalAlpha = (1 - t) ** 2
@@ -219,7 +284,7 @@ c.arc(x, y, radius, start, start + length)
       const dx = Math.cos(angle) * d, dy = Math.sin(angle) * d
       const f = spell === 'gold' ? t * t : 0
       const px = x + dx + (w * .9 - x - dx) * f
-      const py = y + dy + (spell === 'armageddon' ? size * .29 * t * t : -size * .12 * t)
+      const py = y + dy - size * .12 * t
       c.globalAlpha = 1 - t ** 2
       if (spell === 'freeze') {
         splinter(px, py + size * .28 * t * t, width * size * 2.7 * (1 - t), angle + t * 4)
@@ -233,7 +298,7 @@ c.arc(x, y, radius, start, start + length)
   return new Promise(resolve => {
     let landed = false
     function frame(now) {
-      const t = Math.max(0, now - start)
+      const t = Math.max(0, now - start) * (spell === 'escape' ? 2 : 1)
       const tail = unit((t - impact) / 760)
       c.clearRect(0, 0, w, h)
       c.globalCompositeOperation = 'source-over'

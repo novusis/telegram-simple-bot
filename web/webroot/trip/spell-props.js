@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.min.js'
-import { scrollIds } from './spells.js?v=5'
+import { scrollIds } from './spells.js?v=6'
 
 // The bottom roller shares the grip origin with the other held props.
 export function scrollProp() {
