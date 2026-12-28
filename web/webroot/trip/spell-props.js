@@ -1,10 +1,40 @@
 import * as T from './vendor/three.module.min.js'
 import { scrollIds } from './spells.js?v=7'
 
+const atlas = new URL('./scrolls.png', import.meta.url).href
+
+// Each face gets fixed UVs so changing the spell in hand cannot change a drop.
+export function scrollDrops() {
+  const map = new T.TextureLoader().load(atlas)
+  map.colorSpace = T.SRGBColorSpace
+  map.anisotropy = 4
+  const material = new T.MeshStandardMaterial({ map, color: 0xc8b9af, alphaTest: .48, side: T.DoubleSide })
+  const templates = new Map()
+  return id => {
+    if (!templates.has(id)) {
+      const index = scrollIds.indexOf(id)
+      const page = new T.PlaneGeometry(1.22, 1.28, 16, 40)
+      const { position, uv } = page.attributes
+      for (let i = 0; i < position.count; i++) {
+        const x = position.getX(i), y = position.getY(i)
+        const v = uv.getY(i)
+        // The two rolled edges in the atlas sit at 13% and 75% from the top.
+        const edge = Math.min(Math.abs(v - .87), Math.abs(v - .25))
+        const curl = .09 * Math.max(0, 1 - (edge / .095) ** 2)
+        position.setZ(i, curl + .15 * y * y - .08 * x * x)
+        uv.setXY(i, (uv.getX(i) + index % 2) / 2, (v + (index < 2 ? 1 : 0)) / 2)
+      }
+      page.computeVertexNormals()
+      templates.set(id, new T.Mesh(page, material))
+    }
+    return templates.get(id).clone()
+  }
+}
+
 // The handle shares the grip origin with the other held props.
 export function scrollProp() {
   const root = new T.Group()
-  const map = new T.TextureLoader().load(new URL('./scrolls.png', import.meta.url).href)
+  const map = new T.TextureLoader().load(atlas)
   map.colorSpace = T.SRGBColorSpace
   map.repeat.set(.5, .5)
   const page = new T.PlaneGeometry(.59, .69, 12, 12)

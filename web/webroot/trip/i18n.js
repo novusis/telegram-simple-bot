@@ -46,7 +46,7 @@ const english = {
   'Лавка': 'Shop',
   'Магия': 'Magic',
   'Армагеддон': 'Armageddon',
-  'Золото ×2': 'Gold ×2',
+  'Богатство': 'Wealth',
   'Побег': 'Escape',
   'Заморозка': 'Freeze',
   'Свитки': 'Scrolls',
@@ -273,7 +273,7 @@ const english = {
 const reasons = {
   armageddon: ['Armageddon', 'Армагеддон'],
   freeze: ['Freeze', 'Заморозка'],
-  gold: ['Gold ×2', 'Золото ×2'],
+  gold: ['Wealth', 'Богатство'],
   escape: ['Escape', 'Побег'],
   'boss strike': ['Boss strike', 'Удар по боссу'],
   run: ['Fled', 'Уход'],

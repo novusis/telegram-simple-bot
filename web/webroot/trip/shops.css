@@ -805,9 +805,11 @@ i.freeze { background-position: 100% 100% }
   content: '❄'; display: block; font-size: 14cqw; color: #cdfcff;
   text-shadow: 0 0 8px #1ba4ef, 0 0 26px #00cbff;
 }
-[data-scrolls]:not([data-scrolls=""]) { position: relative }
-[data-scrolls]:not([data-scrolls=""])::after {
-  content: '📜 ' attr(data-scrolls); position: absolute; right: -4px; top: -7px;
+footer [data-act=bag] { position: relative }
+footer [data-act=bag] .scroll-count svg { width: 16px; height: 16px; filter: none }
+.scroll-count {
+  display: flex; align-items: center; gap: 2px;
+  position: absolute; right: -4px; top: -7px;
   padding: 2px 5px; font: bold 13px system-ui; color: white;
   border-radius: 10px; background: #643b91; border: 1px solid #ffd38e;
 }
@@ -858,7 +860,6 @@ i.freeze { background-position: 100% 100% }
   filter: drop-shadow(0 2px 3px #260c44) drop-shadow(0 0 8px #ffedb6);
 }
 .flat #targets button:has(.on-field) { align-items: end }
-.reward .parchment { width: 100% }
 @media (prefers-reduced-motion: no-preference) {
   #targets .on-field { animation: scroll-float 2s ease-in-out infinite alternate }
   #gold-turns i { animation: gold-aura 1.65s ease-in-out infinite alternate }

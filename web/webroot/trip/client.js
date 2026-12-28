@@ -1,8 +1,8 @@
 import { castEffect, scrollIds } from './spells.js?v=7'
-import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=12'
+import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=13'
 // Import audio only here. Different URL versions create independent music players.
 import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=21'
-import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=24'
+import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=25'
 
 import { graphic } from './graphics.js'
 
@@ -46,7 +46,7 @@ const itemNames = () => ({
   enemy_crocodile: tr('Крокодил'),
   magic_shop: tr('Магия'),
   armageddon: tr('Армагеддон'),
-  gold: tr('Золото ×2'),
+  gold: tr('Богатство'),
   escape: tr('Побег'),
   freeze: tr('Заморозка'),
   shop: tr('Лавка'),
@@ -341,7 +341,7 @@ function rewardChip(id, start) {
   const gold = id === 'payout' || id === 'chest' || id === 'coin'
   const chip = el('div', '', 'reward' + (gold ? ' gold-drop' : ''))
   if (id === 'payout') chip.classList.add('payout-coin')
-  if (scrollIds.includes(id)) chip.append(el('i', '', 'parchment ' + id))
+  if (scrollIds.includes(id)) chip.innerHTML = icon('scroll')
   else chip.innerHTML = icon(gold ? 'coin' : id === 'energy' ? 'bolt' : document.getElementById(id) ? id : 'bag')
   chip.style.left = start.x + 'px'
   chip.style.top = start.y + 'px'
@@ -554,7 +554,7 @@ function redraw(prev) {
   $('#game').hidden = false
   $('#intro').hidden = true
   const s = state
-  if (!s.scrolls?.[heldScroll] || !canCast(heldScroll, s) || !prev || s.step !== prev.step) heldScroll = null
+  if (!s.scrolls?.[heldScroll] || !canCast(heldScroll, s) || !prev) heldScroll = null
   const enemy = s.slots.find((id) => s.enemies[id])
   music(s.boss ? 'boss' : enemy ? 'battle' : 'travel', s.zone)
   panorama($('#land'), s.zone)
@@ -613,7 +613,7 @@ function drawControls(s) {
     if (s.frozen?.[i]) b.classList.add('frozen')
     b.disabled = id === 'empty'
     b.replaceChildren()
-    if (scrollIds.includes(id)) b.append(el('i', '', 'parchment on-field ' + id))
+    if (!stage && scrollIds.includes(id)) b.append(el('i', '', 'parchment on-field ' + id))
     if (id !== 'empty') b.append(el('span', label + (danger ? '  −' + danger.damage : '')))
     else b.setAttribute('aria-label', s.frozen?.[i] ? names.freeze + ' · ' + names[s.frozen[i]] : tr('Пусто'))
     if (id !== 'empty') b.removeAttribute('aria-label')
@@ -625,7 +625,9 @@ function drawControls(s) {
   $('#alt').hidden = !enemy || !!s.boss
   const total = Object.values(s.scrolls || {}).reduce((a, b) => a + b, 0)
   const bag = $('[data-act=bag]')
-  bag.dataset.scrolls = total || ''
+  const counter = bag.querySelector('.scroll-count')
+  counter.hidden = !total
+  counter.lastElementChild.textContent = total
   bag.setAttribute('aria-label', tr('Рюкзак') + (total ? ' · ' + tr('Свитки') + ' ' + total : ''))
   drawWeapons(s.bag, enemy)
   $('#tip').hidden = Boolean(enemy || !$('#combat-gear').hidden)
@@ -1187,7 +1189,7 @@ async function prepareLocation(zone, enter = false) {
           loadPainting(data.zone)
           update(10)
         }),
-        stage ? null : import('./scene.js?v=62')
+        stage ? null : import('./scene.js?v=63')
           .then(m => { stage = m.createStage($('#world'), targets) })
           .catch(() => notify(tr('Режим без 3D'))),
       ])

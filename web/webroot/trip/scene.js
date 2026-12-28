@@ -1,4 +1,4 @@
-import { scrollProp, icePrison } from './spell-props.js?v=7'
+import { scrollProp, scrollDrops, icePrison } from './spell-props.js?v=8'
 import { scrollIds } from './spells.js?v=7'
 import * as T from './vendor/three.module.min.js'
 import { roadside, stride, journey, departure, glow } from './journey.js?v=23'
@@ -209,21 +209,25 @@ export function createStage(canvas, targets) {
     mesh.material = materials.get(base)
   }
   const iceTime = { value: -1 }
-  let iceTemplate, scroll, castStart = -Infinity
+  let iceTemplate, scroll, dropScroll, castStart = -Infinity
   function display(slot) {
     if (slot.ice) slot.ice.removeFromParent()
     const { id, group } = slot
     if (slot.prop) group.remove(slot.prop)
     slot.actor = slot.prop = null
     slot.shade.visible = false
-    if (id === 'empty' || scrollIds.includes(id) || slot.taken) return
-    if (!actors?.request(id)) {
+    if (id === 'empty' || slot.taken) return
+    const isScroll = scrollIds.includes(id)
+    if (!isScroll && !actors?.request(id)) {
       slot.magic.reset(true, slot.enemy ? 1 : .82)
       return
     }
     slot.magic.release()
     slot.shade.visible = true
-    if (id.startsWith('enemy')) {
+    if (isScroll) {
+      dropScroll ??= scrollDrops()
+      slot.prop = dropScroll(id)
+    } else if (id.startsWith('enemy')) {
       slot.cast ??= new Map()
       if (!slot.cast.has(id)) slot.cast.set(id, actors.character(id))
       slot.actor = slot.cast.get(id)
@@ -242,6 +246,7 @@ export function createStage(canvas, targets) {
     group.add(slot.prop)
   }
   function equip(id) {
+    if (id === equipped && scroll && weapon === scroll.root) return
     bow = null
     equipped = id
     axe = id === 'item_woodcutters_ax'
@@ -312,7 +317,7 @@ export function createStage(canvas, targets) {
       const enemy = id.startsWith('enemy')
       if (slot.enemy !== enemy) layoutChanged = true
       slot.enemy = enemy
-      slot.loot = id.startsWith('item_') || ['live', 'coin', 'armor', 'energy', 'chest'].includes(id)
+      slot.loot = scrollIds.includes(id) || id.startsWith('item_') || ['live', 'coin', 'armor', 'energy', 'chest'].includes(id)
       const building = ['magic_shop', 'shop', 'items_shop', 'slot_machine'].includes(id)
       if (slot.building !== building) layoutChanged = true
       slot.building = building
