@@ -1,4 +1,4 @@
-import { castEffect, scrollIds } from './spells.js?v=7'
+import { castEffect, scrollIds } from './spells.js?v=8'
 import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=15'
 // Import audio only here. Different URL versions create independent music players.
 import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=21'
@@ -364,16 +364,17 @@ function flyReward(id, start, end, bounds, index, count, delayMs) {
   const payout = id === 'payout'
   const chest = id === 'chest' || payout
   const gold = chest || id === 'coin'
+  const pair = id === 'coin' && count === 2
   const chip = rewardChip(id, start)
   const width = bounds.width
   const inward = start.x < bounds.left + width / 2 ? 1 : -1
   // Alternate sides so neighbouring coins never trace a single file.
   const lane = count === 1 ? 0 : ((index % 2 ? count - 1 - (index >> 1) : index / 2) / (count - 1)) * 2 - 1
-  const scatter = payout ? .27 * lane : chest ? .16 + .31 * lane : .32
+  const scatter = payout ? .27 * lane : chest ? .16 + .31 * lane : pair ? .19 + .17 * lane : .32
   const reach = inward * width * scatter
   const rise = Math.min((start.y - bounds.top) * .43, width * (chest ? .28 + .17 * (1 - Math.abs(lane)) + .06 * Math.sin(index * 4) : .33))
   const dx = end.x - start.x, dy = end.y - start.y
-  const bend = inward * width * (chest ? .15 + .10 * lane : .22)
+  const bend = inward * width * (chest ? .15 + .10 * lane : pair ? .14 + .12 * lane : .22)
   // Keep the outside lane within the game even on a very narrow phone.
   const control = Math.max(bounds.left + 18 - start.x, Math.min(bounds.right - 18 - start.x, (reach + dx) / 2 + 2 * bend))
   const frames = []
@@ -393,7 +394,7 @@ function flyReward(id, start, end, bounds, index, count, delayMs) {
     })
   }
   const motion = chip.animate(frames, {
-    delay: delayMs + index * (payout ? 27 : 15),
+    delay: delayMs + index * (payout ? 27 : pair ? 115 : 15),
     duration: payout ? 675 + index * 7 : chest ? 865 + index * 14 : 780, fill: 'both',
   })
   return motion.finished.finally(() => chip.remove())
@@ -472,7 +473,11 @@ async function collectRewards(indices, prev, next) {
       child.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 165, fill: 'forwards' })
     }
     if (reduced) {
-      flights.push(fadeReward(id, start))
+      if (id === 'coin' && count === 2) {
+        for (const side of [-1, 1]) {
+          flights.push(fadeReward(id, { x: start.x + side * 22, y: start.y }))
+        }
+      } else flights.push(fadeReward(id, start))
       continue
     }
     if (chest) {
@@ -551,7 +556,7 @@ function drawWeapons(bag, enemy, used) {
     drawWeapon(main, current, tr('Атаковать') + ' · ')
   }
 }
-function redraw(prev) {
+function redraw(prev, instant = false) {
   $('#game').hidden = false
   $('#intro').hidden = true
   const s = state
@@ -580,8 +585,8 @@ function redraw(prev) {
   $('#repeat-magic').hidden = !s.magicDemo
   $('#demo-boss').hidden = !s.magicDemo || !!s.boss
   // Keep the outgoing labels through their fade. Swap them before fading back in.
-  if (!prev || prev.step === s.step) drawControls(s)
-  stage?.sync(s, prev, heldScroll)
+  if (instant || !prev || prev.step === s.step) drawControls(s)
+  stage?.sync(s, prev, heldScroll, instant)
   $('#game').classList.toggle('flat', !stage)
 }
 function drawControls(s) {
@@ -1162,10 +1167,16 @@ function loadPainting(zone) {
   if (!paintings.has(url)) {
     const image = new Image()
     image.fetchPriority = 'high'
+    image.crossOrigin = 'anonymous'
     image.src = url
-    paintings.set(url, image.decode().then(() => image).catch(() => {
-      paintings.delete(url)
-      return null
+    paintings.set(url, image.decode().then(() => image).catch(async () => {
+      // A host without CORS can still supply the CSS landscape.
+      const fallback = new Image()
+      fallback.src = url
+      return fallback.decode().then(() => fallback).catch(() => {
+        paintings.delete(url)
+        return null
+      })
     }))
   }
   return paintings.get(url)
@@ -1194,7 +1205,7 @@ async function prepareLocation(zone, enter = false) {
           loadPainting(data.zone)
           update(10)
         }),
-        stage ? null : import('./scene.js?v=63')
+        stage ? null : import('./scene.js?v=66')
           .then(m => { stage = m.createStage($('#world'), targets) })
           .catch(() => notify(tr('Режим без 3D'))),
       ])
@@ -1606,7 +1617,7 @@ async function act(a, pending) {
   if (a.startsWith('cast:')) {
     clearTimeout(pending)
     document.body.classList.remove('waiting')
-    await showSpell(a)
+    if (a !== 'cast:escape') await showSpell(a)
   }
   if (next.invoice) {
     state = next
@@ -1699,6 +1710,30 @@ async function act(a, pending) {
   }
   if (next.step !== prev.step) $('#goal')?.remove()
   const chapter = next.zone !== prev.zone
+  if (a === 'cast:escape') {
+    close()
+    $('#toast').hidden = true
+    let transition
+    if (stage && !motionPreference.matches) {
+      try {
+        const painting = await Promise.race([loadPainting(prev.zone), delay(150)])
+        transition = stage.teleport(painting)
+      } catch (error) {
+        // The server already advanced the board. Never strand input on a failed capture.
+        console.warn('Scene capture unavailable', error)
+      }
+    }
+    document.body.classList.toggle('teleporting', !!transition)
+    try {
+      sound('walk')
+      stage?.skipTravel()
+      redraw(prev, true)
+      await transition
+    } finally {
+      document.body.classList.remove('teleporting')
+    }
+    return
+  }
   if (chapter) {
     await prepareLocation(next.zone)
     clearTimeout(pending)

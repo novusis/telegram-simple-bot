@@ -96,9 +96,92 @@ export function enchant(renderer) {
       #include <colorspace_fragment>
       gl_FragColor.rgb = gl_FragColor.rgb * c.a + halo * (.16 / 9.);
     }`)
+  // Counter-rotate the centre and outer ring while gently pushing in.
+  // The destination is already rendered underneath this transparent pass.
+  const portal = pass(`
+    uniform sampler2D snapshot;
+    uniform float progress, aspect;
+    void main() {
+      vec2 scale = vec2(aspect, 1.);
+      vec2 p = (v - .5) * scale;
+      float r = length(p);
+      float t = smoothstep(0., 1., progress);
+      float pulse = sin(progress * 3.14159265);
+      float zoom = 1. + .075 * t;
+      float distanceFromEdge = .5 - max(abs(v.x - .5), abs(v.y - .5));
+      float envelope = smoothstep(0., .22, distanceFromEdge);
+      float inner = 1. - smoothstep(.025, .25, r);
+      float outer = smoothstep(.12, .32, r);
+      float turn = (.58 * inner - .21 * outer) * pulse * envelope;
+      float cs = cos(turn), sn = sin(turn);
+      vec2 q = mat2(cs, -sn, sn, cs) * p / zoom;
+      vec2 uv = q / scale + .5;
+      vec3 sceneColor = texture2D(snapshot, uv).rgb;
+      float opacity = 1. - smoothstep(.06, .97, progress);
+
+      // Sparse sparks follow the same angular flow in staggered radial bands.
+      float angle = atan(q.y, q.x + .00001) / 6.2831853;
+      vec2 grid = vec2(angle * 19., r * 13. + progress * 4.);
+      vec2 cell = floor(grid);
+      float seed = fract(sin(dot(cell, vec2(29.3, 71.7))) * 4375.5);
+      vec2 delta = fract(grid) - .22 - .56 * vec2(seed, fract(seed * 5.1));
+      delta.x *= max(.25, r * 3.5);
+      float sparkle = (1. - smoothstep(.005, .066, length(delta))) * step(.62, seed);
+      float core = exp(-r * 19.) * .38;
+      float light = pulse * (.82 * sparkle + core);
+      vec3 tint = mix(vec3(.65,.72,1.), vec3(1.,.98,.84), sparkle);
+      gl_FragColor = vec4(mix(sceneColor, tint, clamp(light, 0., 1.)), opacity);
+    }`)
+  portal.transparent = true
+  Object.assign(portal.uniforms, {
+    snapshot: { value: null }, progress: { value: 0 }, aspect: { value: 1 },
+  })
   const quad = new T.Mesh(new T.PlaneGeometry(2, 2), extract)
   quad.frustumCulled = false
   return {
+    teleport(painting, land) {
+      const world = renderer.domElement
+      const shot = document.createElement('canvas')
+      shot.width = world.width
+      shot.height = world.height
+      const ctx = shot.getContext('2d')
+      if (!ctx || !shot.width || !shot.height) return
+      // Match the CSS crop of the 3×3 landscape atlas behind the WebGL canvas.
+      const style = getComputedStyle(land)
+      const [left, top] = style.backgroundPosition.split(' ').map(n => parseFloat(n) / 100)
+      const zoom = parseFloat(style.backgroundSize) / 100
+      const height = shot.height * land.offsetHeight / world.clientHeight
+      const sky = ctx.createLinearGradient(0, 0, 0, shot.height * .6)
+      sky.addColorStop(0, '#234762')
+      sky.addColorStop(1, '#78604a')
+      ctx.fillStyle = sky
+      ctx.fillRect(0, 0, shot.width, shot.height)
+      if (painting?.crossOrigin === 'anonymous') {
+        ctx.filter = style.filter
+        ctx.drawImage(painting, left * (1 - 1 / zoom) * painting.width,
+          top * (1 - 1 / zoom) * painting.height, painting.width / zoom,
+          painting.height / zoom, 0, 0, shot.width, height)
+        ctx.filter = 'none'
+      }
+      ctx.drawImage(world, 0, 0)
+      const texture = new T.CanvasTexture(shot)
+      portal.uniforms.progress.value = 0
+      portal.uniforms.snapshot.value = texture
+      portal.uniforms.aspect.value = shot.width / shot.height
+      let start
+      return new Promise(resolve => {
+        function advance(now) {
+          start ??= now
+          const t = Math.max(0, now - start) / 920
+          portal.uniforms.progress.value = t
+          if (t < 1) return requestAnimationFrame(advance)
+          portal.uniforms.snapshot.value = null
+          texture.dispose()
+          resolve()
+        }
+        requestAnimationFrame(advance)
+      })
+    },
     resize() {
       renderer.getDrawingBufferSize(step)
       frame.setSize(step.x, step.y)
@@ -114,6 +197,16 @@ export function enchant(renderer) {
       renderer.setRenderTarget(null)
       quad.material = compose
       renderer.render(quad, lens)
+      if (portal.uniforms.snapshot.value) {
+        quad.material = portal
+        const clear = renderer.autoClear
+        renderer.autoClear = false
+        try {
+          renderer.render(quad, lens)
+        } finally {
+          renderer.autoClear = clear
+        }
+      }
     },
   }
 }

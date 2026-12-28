@@ -1,7 +1,7 @@
 // Spell art is drawn in CSS pixels on top of the world. Resolve at impact
 // so that the confirmed board appears under the fading particles.
 export const scrollIds = ['armageddon', 'gold', 'escape', 'freeze']
-const colors = { armageddon: '#ff6524', gold: '#ffc02a', escape: '#38ffc1', freeze: '#5fdcff' }
+const colors = { armageddon: '#ff6524', gold: '#ffc02a', freeze: '#5fdcff' }
 const tau = Math.PI * 2
 const unit = n => Math.min(1, Math.max(0, n))
 const ease = n => 1 - (1 - unit(n)) ** 3
@@ -97,8 +97,8 @@ export function castEffect(game, spell, targets, sound) {
   const center = [w * .5, h * .55]
   const blast = spell === 'armageddon'
   const victims = blast ? points.splice(0) : []
-  if (!points.length || spell === 'escape') points.splice(0, points.length, center)
-  const impact = spell === 'escape' ? 1080 : 820
+  if (!points.length) points.splice(0, points.length, center)
+  const impact = 820
   const particles = Array.from({ length: 34 }, (_, i) => ({
     angle: tau * i / 34, speed: .35 + Math.random() * .65, width: .004 + .009 * Math.random(),
   }))
@@ -139,53 +139,6 @@ export function castEffect(game, spell, targets, sound) {
       arc(x, y, r * .91, a + .1, .32, 2, color)
       star(x + r * Math.cos(a), y + r * Math.sin(a), r * .065, a, '#fff')
     }
-  }
-  function vortex(x, y, elapsed, tail) {
-    const t = elapsed / impact
-    const fade = unit(t * 6) * (1 - tail)
-    const radius = size * (.045 + .38 * ease(t * 1.65)) * (1 - .92 * ease(tail))
-    const spin = t * 3.8 + t * t * 2.4
-    c.save()
-    c.translate(x, y)
-    c.globalCompositeOperation = 'source-over'
-    const depth = c.createRadialGradient(0, 0, 0, 0, 0, radius)
-    depth.addColorStop(0, '#031329')
-    depth.addColorStop(.36, '#053a50dc')
-    depth.addColorStop(.78, '#00876f80')
-    depth.addColorStop(1, '#00876f00')
-    c.fillStyle = depth
-    c.globalAlpha = fade
-    c.fillRect(-radius, -radius, 2 * radius, 2 * radius)
-    c.globalCompositeOperation = 'lighter'
-    // Taper each stream at both ends. The tighter inner turns make
-    // sparks accelerate as they spiral into the throat.
-    for (let j = 0; j < 8; j++) {
-      const phase = spin + j * tau / 8
-      for (const [spread, ink, opacity] of [[.22, '#00ac92', .32], [.068, color, .74], [.014, '#edffff', .95]]) {
-        c.beginPath()
-        for (const side of [-1, 1]) {
-          for (let i = 0; i <= 72; i++) {
-            const u = side < 0 ? i / 72 : 1 - i / 72
-            const a = phase + 6 * (1 - u) ** 1.45 + side * spread * Math.sin(Math.PI * u)
-            const d = radius * (.065 + .935 * u)
-            c.lineTo(Math.cos(a) * d, Math.sin(a) * d)
-          }
-        }
-        c.globalAlpha = fade * opacity
-        c.fillStyle = ink
-        c.fill()
-      }
-    }
-    for (const { angle, speed, width } of particles) {
-      const u = 1 - (angle / tau + t * speed) % 1
-      const a = spin + angle + 6 * (1 - u) ** 1.45
-      const d = radius * (.06 + .94 * u)
-      c.globalAlpha = fade * Math.sin(Math.PI * u)
-      arc(0, 0, d, a - .17, .16, radius * .005, color)
-      star(d * Math.cos(a), d * Math.sin(a), radius * width * 1.6, a, '#fff')
-    }
-    halo(0, 0, radius * .28, fade * (.55 + .4 * Math.sin(t * Math.PI / 2)))
-    c.restore()
   }
   function splinter(x, y, length, angle) {
     c.save()
@@ -338,7 +291,7 @@ export function castEffect(game, spell, targets, sound) {
   return new Promise(resolve => {
     let landed = false
     function frame(now) {
-      const t = Math.max(0, now - start) * (spell === 'escape' ? 2 : 1)
+      const t = Math.max(0, now - start)
       const tail = unit((t - impact) / 760)
       c.clearRect(0, 0, w, h)
       c.globalCompositeOperation = 'source-over'
@@ -347,14 +300,13 @@ export function castEffect(game, spell, targets, sound) {
       c.fillRect(0, 0, w, h)
       c.globalCompositeOperation = 'lighter'
       for (const [x, y] of points) {
-        if (spell === 'escape') vortex(x, y, t, tail)
-        else if (t < impact) charge(x, y, t / impact)
+        if (t < impact) charge(x, y, t / impact)
         else after(x, y, tail)
       }
       if (!landed && t >= impact) {
         landed = true
         resolve()
-        sound({ armageddon: 'fight', gold: 'coin-tick', escape: 'walk', freeze: 'unlock' }[spell])
+        sound({ armageddon: 'fight', gold: 'coin-tick', freeze: 'unlock' }[spell])
       }
       if (tail < 1 && canvas.isConnected) requestAnimationFrame(frame)
       else {

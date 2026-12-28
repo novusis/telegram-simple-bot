@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.min.js'
-import { scrollIds } from './spells.js?v=7'
+import { scrollIds } from './spells.js?v=8'
 
 const atlas = new URL('./scrolls.png', import.meta.url).href
 
@@ -59,6 +59,49 @@ export function scrollProp() {
     const index = scrollIds.indexOf(id)
     map.offset.set((index % 2) * .5, index < 2 ? .5 : 0)
   } }
+}
+
+// Actors share their original materials. Only swap the frozen instance, and
+// keep the skinning and texture detail of the original animated mesh.
+export function iceCoating(iceTime) {
+  const materials = new WeakMap()
+  function coat(base) {
+    if (materials.has(base)) return materials.get(base)
+    const ice = base.clone()
+    ice.onBeforeCompile = shader => {
+      shader.uniforms.iceTime = iceTime
+      shader.fragmentShader = 'uniform float iceTime;\n' + shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `vec3 eye = normalize(vViewPosition);
+        vec3 facet = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+        vec3 n = normalize(mix(normal, facet * sign(dot(facet,normal)), .32));
+        float edge = pow(1. - min(1., abs(dot(n, eye))), 2.);
+        float value = sqrt(clamp(dot(diffuseColor.rgb, vec3(.3,.58,.12)), 0., 1.));
+        vec3 reflected = reflect(-eye, n);
+        float light = smoothstep(-.55, .85, reflected.y);
+        vec3 body = mix(vec3(.008,.045,.16), vec3(.19,.68,.96), value);
+        body *= .52 + .67 * light;
+        float glint = pow(max(0., dot(reflected, normalize(vec3(-.45,.65,.6)))), 18.);
+        float band = dot(vViewPosition.xy, vec2(.82,.47)) + n.x * .17;
+        float sweep = iceTime < 0. ? 0. : 1. - smoothstep(.015,.115,abs(band + mod(iceTime,4.6)*2.1 - 4.));
+        outgoingLight = body + vec3(.51,.92,1.) * (.75 * edge + glint + .39 * sweep);
+        #include <opaque_fragment>`,
+      )
+    }
+    materials.set(base, ice)
+    return ice
+  }
+  return root => {
+    const original = []
+    root.traverse(mesh => {
+      if (!mesh.isMesh) return
+      original.push([mesh, mesh.material])
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(coat) : coat(mesh.material)
+    })
+    return () => {
+      for (const [mesh, material] of original) mesh.material = material
+    }
+  }
 }
 
 // Build a cut crystal around the enemy, with a frosted foot and a clear centre.
@@ -127,7 +170,7 @@ export function icePrison(iceTime) {
         gleam += .28 * (1. - smoothstep(0., .24, abs(band + .16)));
         gleam *= .48 + .42 * abs(n.x);
         tint += vec3(.87, 1., 1.) * gleam;
-        float alpha = .23 + .46 * frost + .57 * rim + .34 * gleam;
+        float alpha = .13 + .48 * frost + .54 * rim + .34 * gleam;
         gl_FragColor = vec4(tint, min(.90, alpha));
         #include <colorspace_fragment>
       }`,

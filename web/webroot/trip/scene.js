@@ -1,8 +1,8 @@
-import { scrollProp, scrollDrops, icePrison } from './spell-props.js?v=8'
-import { scrollIds } from './spells.js?v=7'
+import { scrollProp, scrollDrops, iceCoating, icePrison } from './spell-props.js?v=9'
+import { scrollIds } from './spells.js?v=8'
 import * as T from './vendor/three.module.min.js'
 import { roadside, stride, journey, departure, glow } from './journey.js?v=23'
-import { summon, enchant } from './magic.js?v=1'
+import { summon, enchant } from './magic.js?v=3'
 import { model, dressArm } from './models.js?v=20'
 
 export function createStage(canvas, targets) {
@@ -62,6 +62,7 @@ export function createStage(canvas, targets) {
   let actors, equipped, bow, portraitRenderer
   const swingTime = 330
   const drawTime = 320, flightTime = 255, counterTime = 525, dodgeTime = 285, deathTime = 600
+  const deathTilt = T.MathUtils.degToRad(25)
   const recoilTime = 2 * deathTime / 3
   let deathStart = -Infinity, recoilStart = -Infinity
   let released = -Infinity, counterStart = -Infinity, missed = false
@@ -209,8 +210,11 @@ export function createStage(canvas, targets) {
     mesh.material = materials.get(base)
   }
   const iceTime = { value: -1 }
+  const freezeActor = iceCoating(iceTime)
   let iceTemplate, scroll, dropScroll, castStart = -Infinity
   function display(slot) {
+    slot.thaw?.()
+    slot.thaw = null
     if (slot.ice) slot.ice.removeFromParent()
     const { id, group } = slot
     if (slot.prop) group.remove(slot.prop)
@@ -233,6 +237,7 @@ export function createStage(canvas, targets) {
       slot.actor = slot.cast.get(id)
       slot.prop = slot.actor.root
       if (slot.frozen) {
+        slot.thaw = freezeActor(slot.prop)
         iceTemplate ??= icePrison(iceTime)
         slot.ice ??= iceTemplate.clone()
         slot.prop.add(slot.ice)
@@ -295,7 +300,7 @@ export function createStage(canvas, targets) {
       actors.request(equipped)
     })
     .catch(error => console.warn('3D library unavailable', error))
-  function sync(state, prev, heldScroll) {
+  function sync(state, prev, heldScroll, instant) {
     attack = false
     deathStart = recoilStart = counterStart = -Infinity
     visible = true
@@ -326,7 +331,7 @@ export function createStage(canvas, targets) {
         slot.yaw = T.MathUtils.degToRad(inward * 25 + T.MathUtils.randFloatSpread(10))
       }
       slot.magic.reset(false, 0)
-      slot.birth = performance.now()
+      slot.birth = instant ? -Infinity : performance.now()
       display(slot)
     }
     resize(layoutChanged)
@@ -456,9 +461,14 @@ export function createStage(canvas, targets) {
       }
       if (slots[i].actor) {
         const actor = slots[i].actor
+        prop.rotation.x = slots[i].frozen ? -.1 : -.23
         if (slots[i].frozen) actor.pose(0)
-        else if (selected && Number.isFinite(deathStart)) actor.pose(t, 'Death', (now - deathStart) / deathTime)
-        else if (selected && now - recoilStart < recoilTime) {
+        else if (selected && Number.isFinite(deathStart)) {
+          const phase = (now - deathStart) / deathTime
+          actor.pose(t, 'Death', phase)
+          // The rig origin is at the feet. Positive X tips the body toward the camera.
+          prop.rotation.x += deathTilt * T.MathUtils.smoothstep(phase, 0, 1)
+        } else if (selected && now - recoilStart < recoilTime) {
           // Play only the first third of Death, easing back into the starting pose.
           const phase = T.MathUtils.clamp((now - recoilStart) / recoilTime, 0, 1)
           actor.pose(t, 'Death', Math.sin(Math.PI * phase) / 3)
@@ -471,7 +481,6 @@ export function createStage(canvas, targets) {
         if (slots[i].frozen) prop.rotation.y = -Math.sign(group.position.x) * .2
         prop.rotation.z = 0
         prop.scale.setScalar(Math.max(0.001, size * (i < 2 ? .81 : ['enemy_devil', 'enemy_dragon'].includes(id) ? .72 : .755)))
-        prop.rotation.x = slots[i].frozen ? -.1 : -.23
         if (slots[i].frozen) prop.scale.multiplyScalar(.84)
       }
       if (id === 'item_bow') {
@@ -718,6 +727,12 @@ export function createStage(canvas, targets) {
       ]) ?? []
     },
     sync,
+    teleport(painting) {
+      // Copy in the same task as rendering, before WebGL clears its back buffer.
+      effects.draw(scene, camera)
+      return effects.teleport(painting, land)
+    },
+    skipTravel() { roadOffset += stride },
     cast() { castStart = performance.now() },
     finishAttack(id) {
       attack = false

@@ -835,6 +835,10 @@ h2 {
   width: 1em;
   height: 1em;
 }
+body.teleporting #game > :not(#land, #world, #shade),
+body.teleporting :is(#controls, #toast, #fx, #client-version) {
+  visibility: hidden;
+}
 #game.travelling header {
   z-index: 5;
   pointer-events: none;
