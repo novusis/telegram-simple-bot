@@ -1237,7 +1237,7 @@ async function prepareLocation(zone, enter = false) {
           loadPainting(data.zone)
           update(10)
         }),
-        stage ? null : import('./scene.js?v=66')
+        stage ? null : import('./scene.js?v=79')
           .then(m => { stage = m.createStage($('#world'), targets) })
           .catch(() => notify(tr('Режим без 3D'))),
       ])

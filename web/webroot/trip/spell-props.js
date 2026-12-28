@@ -8,7 +8,10 @@ export function scrollDrops() {
   const map = new T.TextureLoader().load(atlas)
   map.colorSpace = T.SRGBColorSpace
   map.anisotropy = 4
-  const material = new T.MeshStandardMaterial({ map, color: 0xc8b9af, alphaTest: .48, side: T.DoubleSide })
+  const material = new T.MeshStandardMaterial({
+    map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: .35,
+    alphaTest: .48, side: T.DoubleSide
+  })
   const templates = new Map()
   return id => {
     if (!templates.has(id)) {

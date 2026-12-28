@@ -1,9 +1,9 @@
-import { scrollProp, scrollDrops, iceCoating, icePrison } from './spell-props.js?v=9'
+import { scrollProp, scrollDrops, iceCoating, icePrison } from './spell-props.js?v=10'
 import { scrollIds } from './spells.js?v=8'
 import * as T from './vendor/three.module.min.js'
-import { roadside, stride, journey, departure, glow } from './journey.js?v=23'
+import { roadside, stride, journey, departure, glow } from './journey.js?v=29'
 import { summon, enchant } from './magic.js?v=3'
-import { model, dressArm } from './models.js?v=20'
+import { model, dressArm } from './models.js?v=23'
 
 export function createStage(canvas, targets) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: false, alpha: true })
@@ -20,29 +20,18 @@ export function createStage(canvas, targets) {
   const ground = model('trail')
   ground.material = ground.material.clone()
   ground.material.roughness = 0.97
-  ground.material.transparent = true
-  ground.renderOrder = -3
-  const curvature = { value: 0 }
-  // Fade only the distant paving into the painting. Tall props can cross the skyline.
-  ground.material.onBeforeCompile = (shader) => {
-    shader.uniforms.curvature = curvature
-    shader.vertexShader = 'uniform float curvature;\n' + shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      '#include <begin_vertex>\ntransformed.y -= curvature * position.x * position.x;',
-    )
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      'diffuseColor.a *= 1.0 - smoothstep(9.5, 14.0, vViewPosition.z);\n#include <opaque_fragment>',
-    )
-  }
-  const path = roadside(scene, ground)
+  // The road has its own haze. Distant figures reach roughly half fog
+  // behind the crest and clear it naturally as they approach the board.
+  ground.material.fog = false
+  scene.fog = new T.Fog(0x839eb3, 10.4, 18.3)
+  const path = roadside(scene, ground, () => model('sand').geometry)
   const land = document.querySelector('#land')
   let trip = null, roadOffset = 0
   const floorY = -0.27
   const enemyScale = 1.16
   const center = 4 // Fifth slot, shared by the boss and its reward.
-  let nearEnemyZ = 1.23
-  const rowZ = (i) => i === center ? 0.72 : i < 2 ? -2.32 : slots[i].enemy ? nearEnemyZ : 0.99
+  let narrow = 0, pitch = -.55, nearEnemyZ = 1.23, nearZ = .99, centerZ = .72
+  const rowZ = i => i === center ? centerZ : i < 2 ? path.crest : slots[i].enemy ? nearEnemyZ : nearZ
   const shadowPlane = new T.PlaneGeometry(2, 1.5)
   const shadowMaterial = new T.MeshBasicMaterial({
     map: glow,
@@ -51,7 +40,7 @@ export function createStage(canvas, targets) {
     opacity: 0.84,
     depthWrite: false,
   })
-  const slots = targets.map((button, i) => {
+  const createSlots = () => targets.map((button, i) => {
     const group = new T.Group()
     const shade = new T.Mesh(shadowPlane, shadowMaterial)
     shade.rotation.x = -Math.PI / 2
@@ -59,6 +48,117 @@ export function createStage(canvas, targets) {
     scene.add(group)
     return { group, shade, button, i, magic: summon(group, glow) }
   })
+  // Alternate two sets of models so identical enemies can pass each other.
+  // Only the current set is connected to target layout and input.
+  let slots = createSlots(), previousSlots
+  let passing = false, upcomingBoss
+  let aheadSince = null
+  const mistRow = path.crest - 4.59
+  // Keep the extra light local to the boss, even when a regular enemy
+  // on the current board uses the same model.
+  function lightBoss(actor, progress) {
+    if (!actor) return
+    if (!actor.previewMaterials) {
+      const copies = new Map()
+      actor.root.traverse(mesh => {
+        if (!mesh.isMesh) return
+        const base = mesh.material
+        if (!copies.has(base)) copies.set(base, base.clone())
+        mesh.material = copies.get(base)
+      })
+      actor.previewMaterials = copies
+    }
+    const brightness = 1 + .1 * (1 - progress)
+    for (const [base, material] of actor.previewMaterials) {
+      material.color.copy(base.color).multiplyScalar(brightness)
+      material.emissiveIntensity = base.emissiveIntensity * brightness
+    }
+  }
+  // While stationary, the spare set holds the next encounter. It has no
+  // controls or labels and becomes the live set only after server approval.
+  function prepareAhead() {
+    if (passing) return
+    if (!previousSlots && !upcomingBoss) return
+    previousSlots ??= createSlots()
+    for (const slot of previousSlots) {
+      const id = slot.i === center ? upcomingBoss : null
+      slot.group.visible = false
+      if (!id) {
+        slot.previewBoss = false
+        continue
+      }
+      slot.previewBoss = true
+      if (slot.id === id && slot.actor && !slot.frozen && !slot.taken) continue
+      slot.id = id
+      slot.enemy = true
+      slot.loot = slot.building = false
+      slot.taken = slot.frozen = null
+      slot.magic.reset(false, 0)
+      display(slot)
+    }
+  }
+  function approach(slot, progress, origin = mistRow) {
+    const { group } = slot
+    lightBoss(slot.actor, progress)
+    const scale = Math.min(1, camera.aspect / .6)
+    group.position.x = 0
+    group.scale.setScalar(T.MathUtils.lerp(.97 * scale, slot.homeScale ?? 1, progress))
+    placeSlot(slot, T.MathUtils.lerp(origin, rowZ(slot.i), progress))
+  }
+  function showAhead(t, move) {
+    if (!previousSlots) return
+    if (!move) aheadSince ??= t
+    const rise = reduced.matches ? 1 : T.MathUtils.smoothstep(t - aheadSince, 0, .55)
+    for (const slot of previousSlots) {
+      const { group, actor, prop, i } = slot
+      group.visible = !move && slot.previewBoss && !!actor
+      if (!group.visible) continue
+      slot.mistStart = mistRow - 3 * (1 - rise)
+      approach(slot, 0, slot.mistStart)
+      slot.shade.visible = false
+      prop.position.set(0, .045, 0)
+      prop.rotation.set(-.23, -Math.sign(group.position.x) * .139, 0)
+      prop.scale.setScalar(enemyScale * enemySize(slot) * (i === center ? 1.5 : 1))
+      actor.pose(reduced.matches ? 0 : t * .84 + i * .53)
+    }
+  }
+  function enemySize({ i, id }) {
+    return i < 2 ? .81 : ['enemy_devil', 'enemy_dragon'].includes(id) ? .72 : .755
+  }
+  function placeSlot(slot, distance) {
+    slot.distance = distance
+    const angle = path.place(slot.group.position, distance, floorY)
+    slot.shade.rotation.x = angle - Math.PI / 2
+  }
+  function passBoard() {
+    previousSlots ??= createSlots()
+    const incoming = previousSlots
+    previousSlots = slots
+    slots = incoming
+    passing = true
+    for (const slot of previousSlots) {
+      slot.previewBoss = false
+      slot.originX = slot.group.position.x
+      slot.originZ = slot.distance
+      slot.group.visible = !!slot.prop && !slot.taken && !(slot.i === actionIndex && Number.isFinite(deathStart))
+      slot.magic.reset(false, 0)
+    }
+  }
+  function clearPassing() {
+    if (!passing) return
+    for (const slot of previousSlots) slot.group.visible = false
+    passing = false
+  }
+  function movePast(distance) {
+    const drift = T.MathUtils.smoothstep(distance, 0, stride * .65)
+    for (const slot of previousSlots) {
+      if (!slot.group.visible) continue
+      const side = slot.i % 2 ? 1 : -1
+      const shift = slot.building || slot.frozen || slot.id === 'chest' ? 0 : side * .59 * drift
+      slot.group.position.x = slot.originX + shift
+      placeSlot(slot, slot.originZ + distance)
+    }
+  }
   let actors, equipped, bow, portraitRenderer
   const swingTime = 330
   const drawTime = 320, flightTime = 255, counterTime = 525, dodgeTime = 285, deathTime = 600
@@ -138,26 +238,55 @@ export function createStage(canvas, targets) {
     camera.fov = 55
     camera.updateProjectionMatrix()
     camera.position.set(0, 4.8, 6.2)
-    camera.rotation.x = -0.55
+    camera.rotation.set(-.55, 0, 0)
     camera.updateMatrixWorld()
     // Move the feet 10 CSS pixels up the road, keeping the shadow on the ground.
-    const feet = new T.Vector3(0, floorY, 1.23).project(camera)
-    feet.y += 2 * 10 / h
-    const ray = feet.unproject(camera).sub(camera.position)
-    nearEnemyZ = camera.position.z + ray.z * (floorY - camera.position.y) / ray.y
-    const scale = Math.min(1, camera.aspect / 0.552)
+    const feet = new T.Vector3()
+    function screenY(distance) {
+      path.place(feet, distance, floorY)
+      return feet.project(camera).y
+    }
+    nearEnemyZ = 1.23 + (20 / h) * .1 / (screenY(1.23) - screenY(1.13))
+    // Begin moving and scaling the rows when quick-weapon icons switch
+    // from 6.6dvh to 11cqw. Keep horizontal lane spacing independent.
+    const shrinkStart = 6.6 / 11
+    narrow = T.MathUtils.clamp((shrinkStart - camera.aspect) / (shrinkStart - .365), 0, 1)
+    const inset = .3 * narrow * (screenY(path.crest) - screenY(.99))
+    const nearTarget = screenY(.99) + inset
+    const enemyTarget = screenY(nearEnemyZ) + inset
+    const centerTarget = screenY(.72) + inset
+    pitch = -.55 + inset * Math.tan(T.MathUtils.degToRad(camera.fov / 2))
+    camera.rotation.x = pitch
+    camera.updateMatrixWorld()
+    // Find the point on the cylinder that projects to the desired foot position.
+    function distanceAt(target) {
+      let lo = path.crest, hi = 1.23
+      for (let n = 0; n < 12; n++) {
+        const mid = (lo + hi) / 2
+        if (screenY(mid) > target) lo = mid
+        else hi = mid
+      }
+      return (lo + hi) / 2
+    }
+    nearZ = narrow ? distanceAt(nearTarget) : .99
+    centerZ = narrow ? distanceAt(centerTarget) : .72
+    if (narrow) nearEnemyZ = distanceAt(enemyTarget)
+    const laneScale = Math.min(1, camera.aspect / .552)
+    const scale = Math.min(1, camera.aspect / shrinkStart)
     for (const { group, i, button } of slots) {
       const far = i < 2
       // Leave room for the lanterns beside the far buildings.
       const offset = slots[i].building
         ? (far ? 1.15 : .99)
         : (far ? 1.33 : slots[i].enemy ? .965 : 1.01) * .8
-      group.position.set(i === center ? 0 : (i % 2 ? 1 : -1) * offset * scale, floorY, rowZ(i))
-      group.scale.setScalar((i === center ? 1.065 : far ? 1.19 : 0.935) * scale)
+      group.position.x = i === center ? 0 : (i % 2 ? 1 : -1) * offset * laneScale
+      placeSlot(slots[i], rowZ(i))
+      slots[i].homeScale = (i === center ? 1.065 : far ? 1.19 : .935 - .13 * narrow) * scale
+      group.scale.setScalar(slots[i].homeScale)
       const p = group.position.clone().project(camera)
       button.style.left = (p.x + 1) * 50 + '%'
       button.style.top = (1 - p.y) * 50 + '%'
-      button.style.height = scale * (slots[i].boss ? 32 : 18) + '%'
+      button.style.height = scale * (slots[i].boss ? 32 : 18 - 2 * narrow) + '%'
     }
   }
   new ResizeObserver(() => resize()).observe(canvas)
@@ -226,7 +355,8 @@ export function createStage(canvas, targets) {
       slot.magic.reset(true, slot.enemy ? 1 : .82)
       return
     }
-    slot.magic.release()
+    if (slot.previewBoss) slot.magic.reset(false, 0)
+    else slot.magic.release()
     slot.shade.visible = true
     if (isScroll) {
       dropScroll ??= scrollDrops()
@@ -235,6 +365,7 @@ export function createStage(canvas, targets) {
       slot.cast ??= new Map()
       if (!slot.cast.has(id)) slot.cast.set(id, actors.character(id))
       slot.actor = slot.cast.get(id)
+      if (!slot.previewBoss && slot.actor.previewMaterials) lightBoss(slot.actor, 1)
       slot.prop = slot.actor.root
       if (slot.frozen) {
         slot.thaw = freezeActor(slot.prop)
@@ -291,27 +422,38 @@ export function createStage(canvas, targets) {
         }
         // The player may already be in a different zone or have switched weapons.
         for (const slot of slots) if (slot.id === id) display(slot)
+        if (!passing && previousSlots) {
+          for (const slot of previousSlots) if (slot.previewBoss && slot.id === id) display(slot)
+        }
         if (equipped === id || id === 'glove') equip(equipped)
         path.refresh(id)
       })
       actors.request('glove')
       path.connect(actors)
       for (const slot of slots) actors.request(slot.id)
+      if (upcomingBoss) actors.request(upcomingBoss)
       actors.request(equipped)
     })
     .catch(error => console.warn('3D library unavailable', error))
   function sync(state, prev, heldScroll, instant) {
+    const next = !prev || prev.step !== state.step
+    if (next) {
+      clearPassing()
+      if (visible && prev?.zone === state.zone && !instant && !reduced.matches) passBoard()
+    }
     attack = false
     deathStart = recoilStart = counterStart = -Infinity
     visible = true
-    let layoutChanged = false
-    const next = !prev || prev.step !== state.step
+    if (next) aheadSince = null
+    upcomingBoss = state.ahead?.[center]
+    let layoutChanged = next
     setTheme(state.zone)
     for (const slot of slots) {
       const frozen = state.frozen?.[slot.i]
       const id = frozen || (state.slots[slot.i] ?? 'empty')
       const boss = Boolean(state.boss && id === state.boss.enemy)
       if (!next && slot.id === id && slot.boss === boss && slot.frozen === frozen) continue
+      if (!passing || !boss || slot.id !== id) slot.previewBoss = false
       slot.frozen = frozen
       if (slot.boss !== boss) layoutChanged = true
       slot.boss = boss
@@ -331,16 +473,16 @@ export function createStage(canvas, targets) {
         slot.yaw = T.MathUtils.degToRad(inward * 25 + T.MathUtils.randFloatSpread(10))
       }
       slot.magic.reset(false, 0)
-      slot.birth = instant ? -Infinity : performance.now()
+      slot.birth = instant || slot.previewBoss ? -Infinity : performance.now()
       display(slot)
     }
+    prepareAhead()
     resize(layoutChanged)
     enemyIndex = state.slots.findIndex((k) => state.enemies[k])
     equip(heldScroll || state.bag.find((i) => i.active)?.id)
     if (!tick) tick = requestAnimationFrame(frame)
   }
   function setTheme(zone) {
-    path.setZone(zone)
     fallSpeed = zone === 2 ? -1.1 : zone === 15 ? 0.98 : zone === 12 ? 0.53 : 0.127
     sparks.material.color.set(
       [
@@ -353,7 +495,9 @@ export function createStage(canvas, targets) {
       0xffffff, 0xb4dfad, 0xa5dcff, 0xffb165, 0xcffaff, 0x508c96, 0xa67067, 0xffdd89, 0xc68bdc, 0x9edb76,
       0xffc348, 0xaebbcc, 0x489dda, 0xc3c9f0, 0xa4d786, 0xfd5847, 0xfff9df,
     ][zone]
-    ground.material.color.set(tint)
+    ground.material.color.set(zone === 3 ? 0xffefd9 : zone === 2 ? 0xd8dcff : tint)
+    scene.fog.color.set(0x839eb3).lerp(ground.material.color, .12)
+    path.setZone(zone)
     rim.color.set(tint)
     light.color.set([5, 6, 8, 11, 12, 15].includes(zone) ? 0x9bcfff : 0xfffaff)
   }
@@ -376,9 +520,11 @@ export function createStage(canvas, targets) {
     const rise = move?.rise || 0
     const clearSky = rise ** 13
     const distance = move?.offset || 0
-    const arch = move?.arch || 0
-    curvature.value = .028 * arch
-    path.update(t, roadOffset + distance, camera.aspect, curvature.value)
+    path.update(t, roadOffset + distance, camera.aspect, move?.bend)
+    if (passing) movePast(distance)
+    else showAhead(t, move)
+    const cameraSway = trip?.chapter ? sway : 0
+    const cameraBob = trip?.chapter || trip?.departing ? bob : 0
     const elapsed = now - slash
     const shooting = bow && attack
     const flight = now - released
@@ -390,19 +536,19 @@ export function createStage(canvas, targets) {
     const hit = !shooting && elapsed > 0 && elapsed < swingTime ? Math.sin((Math.PI * elapsed) / swingTime) : 0
     const impact = attack ? hit : 0
     camera.position.set(
-      sway * 0.113,
-      4.8 + 2.5 * rise + 3.7 * clearSky - 2.86 * lift + 0.082 * bob + Math.sin(t * 2.2) * 0.023 - hit * 0.15,
+      cameraSway * 0.113,
+      4.8 + 2.5 * rise + 3.7 * clearSky - 2.86 * lift + 0.082 * cameraBob - hit * 0.15,
       6.2 - 0.22 * impact,
     )
     camera.rotation.set(
-      -0.55 + .44 * rise + .38 * clearSky + lift * 0.43 - .08 * arch + 0.014 * bob - 0.02 * impact,
-      (move?.direction || 0) * 0.035 * sway,
-      0.021 * sway + 0.032 * impact,
+      pitch + .44 * rise + .38 * clearSky + lift * 0.43 + 0.014 * cameraBob - 0.02 * impact,
+      (move?.direction || 0) * 0.035 * cameraSway,
+      0.021 * cameraSway + 0.032 * impact,
     )
-    if (move) {
-      // Keep both atlas layers covering the canvas through the chapter crossfade.
-      const scale = Math.max(1 + (trip.chapter ? .31 : .155) * lift, 1 + (coverScale - 1) * move.zoom)
-      land.style.transform = `translateX(${-sway * 1.3}%) scale(${scale})`
+    if (trip?.chapter || trip?.departing) {
+      // Only the full-screen chapter transition needs to cover the viewport.
+      const scale = Math.max(1 + .31 * lift, 1 + (coverScale - 1) * move.zoom)
+      land.style.transform = `translateX(${-cameraSway * 1.3}%) scale(${scale})`
       if (trip.onCovered && rise === 1) {
         trip.onCovered()
         trip.onCovered = null
@@ -423,9 +569,14 @@ export function createStage(canvas, targets) {
     iceTime.value = reduced.matches ? -1 : t
     sweep.value = reduced.matches ? -10 : (t % 3.2) * 2.9 - 1.3
     for (const { group, prop, id, i, birth, shade, loot, building, yaw } of slots) {
-      group.position.z = rowZ(i) + (move?.approach || 0)
-      group.position.y = floorY - curvature.value * group.position.x ** 2 - (move && !trip.chapter ? 1.86 * (1 - move.fade) : 0)
-      group.visible = !move || move.fade > 0
+      const emerging = passing && slots[i].previewBoss
+      if (emerging) {
+        approach(slots[i], distance / stride, slots[i].mistStart)
+      } else {
+        placeSlot(slots[i], rowZ(i) + (move?.approach || 0))
+        if (move && !trip.chapter) group.position.y -= 1.86 * (1 - move.fade)
+      }
+      group.visible = emerging || !move || move.fade > 0
       if (group.visible) slots[i].magic.update(now, reduced.matches, slots[i].taken)
       if (!prop) continue
       const weaponDrop = id.startsWith('item_') && id !== 'item_smarty_hat'
@@ -480,7 +631,7 @@ export function createStage(canvas, targets) {
         prop.position.z = -.15 * focus + strike * .9 - pull * .16
         if (slots[i].frozen) prop.rotation.y = -Math.sign(group.position.x) * .2
         prop.rotation.z = 0
-        prop.scale.setScalar(Math.max(0.001, size * (i < 2 ? .81 : ['enemy_devil', 'enemy_dragon'].includes(id) ? .72 : .755)))
+        prop.scale.setScalar(Math.max(0.001, size * enemySize(slots[i])))
         if (slots[i].frozen) prop.scale.multiplyScalar(.84)
       }
       if (id === 'item_bow') {
@@ -503,7 +654,6 @@ export function createStage(canvas, targets) {
       const swing = s === reaching ? (punch ? extension : hit) : 0
       const holding = s === 1 && weapon
       const drawing = s === -1 && hold
-      const breath = reduced.matches ? 0 : Math.sin(t * 1.65 + s * .52)
       let closure = holding ? 1 : drawing ? .96 : .65 + (attack ? .35 : -.65) * swing
       let motion, progress = phase, blend = holding || reduced.matches ? 1 : Math.max(drawing || 0, swing)
       const striking = punch && s === punchSide
@@ -532,8 +682,7 @@ export function createStage(canvas, targets) {
         s * (camera.aspect * 0.73 - swing * camera.aspect * 0.6) +
           swing * side * camera.aspect * 0.35 +
           0.039 * sway,
-        -0.696 +
-          breath * .018 +
+        -0.696 - .062 * narrow * (1 - swing) * (1 - hold) +
           (0.265 + (actionIndex === center ? 0.14 : actionIndex < 2 ? 0.28 : 0)) * swing +
           0.08 * lift +
           0.105 * s * sway,
@@ -543,7 +692,7 @@ export function createStage(canvas, targets) {
       part.position.y += 2 * 2 * part.position.z / (height * camera.projectionMatrix.elements[5])
       part.rotation.set(
         -0.18 - (chopping ? 0.67 : 0.36) * swing + 0.18 * s * bob,
-        s * (.64 + .038 * breath * (1 - swing) * (1 - hold)),
+        s * .64,
         s * (0.23 + swing * 0.29) + sway * 0.17,
       )
       if (holding && weapon === scroll?.root) {
@@ -740,6 +889,7 @@ export function createStage(canvas, targets) {
     },
     setTheme,
     hide() {
+      clearPassing()
       visible = false
     },
     depart() {
@@ -756,6 +906,15 @@ export function createStage(canvas, targets) {
       if (trip?.chapter) Object.assign(trip, { exit: performance.now(), duration })
     },
     settle() {
+      if (passing) {
+        for (const slot of slots) {
+          if (!slot.previewBoss) continue
+          approach(slot, 1)
+          slot.previewBoss = false
+        }
+        clearPassing()
+        prepareAhead()
+      }
       if (trip && !trip.departing) roadOffset += stride
       trip = null
       land.style.removeProperty('transform')

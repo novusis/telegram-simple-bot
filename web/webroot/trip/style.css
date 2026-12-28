@@ -186,16 +186,18 @@ button {
   text-shadow: 0 2px #0a1d35;
   padding: 0 10px;
   transition:
-    transform 110ms ease-out,
+    filter 110ms ease-out,
     padding-block 110ms ease-out,
     box-shadow 110ms ease-out;
   touch-action: manipulation;
 }
-main button:enabled:is(:active, .pressed) {
-  transform: translateY(3px);
+/* Keep the hit area stationary until pointerup, including at the top edge. */
+main button:enabled:is(:active, .pressed),
+.novusis:active {
+  filter: brightness(.85);
   transition-duration: 40ms;
 }
-:is(#intro, #game, #modal, #chapter, #controls, #options) button:enabled:is(:active, .pressed):not(:where(#targets button, #combat-gear button, .invite, [data-act=bag])) {
+:is(#intro, #game, #modal, #chapter, #controls, #options) button:enabled:is(:active, .pressed):not(:where(#targets button, #combat-gear button, .invite, .stat, [data-act=bag])) {
   padding-block: 4px 0;
   box-shadow:
     inset 0 3px 5px #100e284f,
@@ -271,7 +273,6 @@ footer button {
   height: 100%;
   object-fit: contain;
 }
-.novusis:active { transform: translateY(3px) }
 .start svg {
   width: 7cqw;
   height: 7cqw;
@@ -989,28 +990,6 @@ main:has(#chapter.summary) #world {
 #content .preview .thumbnail {
   width: 52px;
   flex-shrink: 0;
-}
-#game.travelling.flat:not(.finishing) #land {
-  animation: hike 3.65s ease-out both;
-  transform-origin: 50% 45%;
-}
-main:has(#chapter.passage:not(.opening)) #game.travelling.flat:not(.finishing) #land {
-  animation-duration: 940ms;
-  animation-timing-function: ease-in-out;
-  --step-scale: 1.04;
-}
-@keyframes hike {
-  from {
-    transform: scale(1);
-  }
-  55% {
-    transform: scale(var(--step-scale, 1.08));
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  #game.travelling.flat:not(.finishing) #land {
-    animation: none;
-  }
 }
 .previous-land {
   position: absolute;

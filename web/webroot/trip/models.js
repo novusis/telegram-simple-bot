@@ -3,7 +3,6 @@ import * as T from './vendor/three.module.min.js'
 // Build each rigid piece once, baking transforms and vertex colors into a single draw call.
 const bud = new T.SphereGeometry(0.5, 6, 4)
 const ball = new T.SphereGeometry(0.5, 16, 11)
-const block = new T.BoxGeometry()
 const gem = new T.IcosahedronGeometry(0.5, 0)
 const cone = new T.ConeGeometry(0.5, 1, 12)
 const sun = 0xffec72, bone = 0xffedc3
@@ -16,12 +15,16 @@ function add(shape, color, x, y, z, w, h = w, d = w, rx = 0, ry = 0, rz = 0) {
   geo.scale(w, h, d)
   geo.applyMatrix4(new T.Matrix4().makeRotationFromEuler(new T.Euler(rx, ry, rz)))
   geo.translate(x, y, z)
-  const c = new T.Color(color)
   for (const key of ['position', 'normal']) {
     const arr = geo.attributes[key].array
     for (let i = 0; i < arr.length; i++) parts[key].push(arr[i])
   }
-  for (let i = 0; i < geo.attributes.position.count; i++) parts.color.push(c.r, c.g, c.b)
+  if (geo.attributes.color) {
+    for (const value of geo.attributes.color.array) parts.color.push(value)
+  } else {
+    const c = new T.Color(color)
+    for (let i = 0; i < geo.attributes.position.count; i++) parts.color.push(c.r, c.g, c.b)
+  }
 }
 function sculpt(points, color, axis, squash = 1) {
   const centers = points.map(([x, y, z]) => new T.Vector3(x, y, z))
@@ -182,40 +185,91 @@ function bracer() {
 // Clipped corners with a shallow bevel keep the road readable at grazing angles.
 function paving(cut) {
   const profile = new T.Shape([
-    [-0.46 + cut, -0.45], [0.38, -0.45], [0.46, -0.37], [0.46, 0.45 - cut],
-    [0.46 - cut, 0.45], [-0.39, 0.45], [-0.46, 0.38], [-0.46, -0.45 + cut],
+    [-.46 + cut, -.43], [.06, -.45], [.36, -.432], [.46, -.32],
+    [.45, .04], [.46, .45 - cut],
+    [.46 - cut, .43], [-.19, .45], [-.38, .419], [-.46, .32],
+    [-.445, -.08], [-.46, -.45 + cut],
   ].map(([x, y]) => new T.Vector2(x, y)))
   const stone = new T.ExtrudeGeometry(profile, {
-    depth: 0.12, bevelSegments: 1, bevelSize: 0.035, bevelThickness: 0.028,
+    depth: 0.12, bevelSegments: 1, bevelSize: 0.042, bevelThickness: 0.036,
   })
   stone.rotateX(-Math.PI / 2)
   stone.center()
   return stone
 }
 
+// Both surfaces repeat after eight rows. Keep the outer banks simple and
+// continuous across the seam, even at the wider chapter camera angle.
+const trailRows = 24
+function terrain(sand) {
+  const cols = sand ? 64 : 32, rows = trailRows * (sand ? 6 : 2)
+  const bed = new T.PlaneGeometry(16, trailRows * .94, cols, rows)
+  bed.rotateX(-Math.PI / 2)
+  const pos = bed.attributes.position
+  const color = new T.Color()
+  const track = new T.Color(sand ? 0xf3cc8c : 0x574336)
+  const bank = new T.Color(sand ? 0xd78f54 : 0x71843d)
+  const colors = []
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i)
+    const phase = Math.PI * 2 * Math.floor(i / (cols + 1)) * trailRows / rows / 8
+    const wave = Math.sin(phase * 2 + x * 1.5) + .5 * Math.sin(phase * 3 - x * 2)
+    const edge = Math.abs(x + .17 * Math.sin(phase))
+    const verge = T.MathUtils.smoothstep(edge, sand ? 1.05 : 1.65, sand ? 2.65 : 2.35)
+    const swell = Math.sin(phase * 7 + x * 1.9 + wave * .9)
+    const ripple = sand ? ((swell + 1) * .5) ** 3 * (.6 + .25 * wave) : 0
+    const y = sand ? -.301 + .025 * ripple : -.432
+    pos.setY(i, y + verge * ((sand ? .09 : .21) + wave * .075))
+    color.copy(track).lerp(bank, verge).multiplyScalar(.94 + .055 * wave - .23 * ripple)
+    colors.push(color.r, color.g, color.b)
+  }
+  bed.computeVertexNormals()
+  bed.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  add(bed, null, 0, 0, 4.7 - trailRows * .94 / 2, 1)
+}
+
+function sandTrail() {
+  terrain(true)
+  for (let i = 0; i < trailRows; i++) {
+    const row = i % 8
+    for (const side of sides) {
+      const x = side * (1.65 + .63 * Math.sin(row * 4 + side))
+      const z = 4 - i * .94
+      const size = .12 + .06 * Math.cos(row * 2 + side)
+      add(gem, 0xbc7244, x, -.273, z, size, size * .65, size * .86)
+      add(gem, 0xffda96, x - .16, -.28, z + .07, .081, .057, .062)
+      if ((row + side) % 3 === 0) {
+        for (let j = 0; j < 5; j++) {
+          const dx = .32 * Math.sin(j * 7 + row)
+          add(gem, 0xd89e67, x + dx, -.28, z + .18 + .068 * j, .055 + .012 * j, .038, .055)
+        }
+        add(gem, 0xde935b, side * 2.66, -.19, z, .76, .49, .69)
+        add(gem, 0xf7bd7a, side * 2.32, -.19, z + .26, .43, .31, .38)
+      }
+    }
+  }
+}
+
 function trail() {
+  terrain(false)
   const stones = [paving(0.054), paving(0.095), paving(0.147)]
-  add(block, 0x574336, 0, -0.562, -5.0, 8, 0.26, 20)
-  for (let i = 0; i < 22; i++) {
-    for (let j = -3; j <= 3; j++) {
-      const n = Math.abs(Math.sin((i % 8) * 127 + j * 27))
+  for (let i = 0; i < trailRows; i++) {
+    const row = i % 8
+    const seam = j => (j - .5) * 1.03 + .32 * (row % 2) + .16 * Math.sin(row * 7 + j * 3)
+    for (let j = -2; j <= 2; j++) {
+      const n = Math.abs(Math.sin(row * 127 + j * 27))
+      const x = (seam(j) + seam(j + 1)) / 2
+      const z = 4 - i * .94
+      const y = -.385 - n * .024
       add(
         stones[Math.floor(n * 2.99)],
-        [0xcaa981, 0xe4c29c, 0xd3af8c][((i % 8) + j + 3) % 3],
-        j * 1.08 + 0.317 * (i % 2),
-        -0.38 - n * 0.031,
-        4 - i * 0.94,
-        1.074,
-        1,
-        0.955,
-        0,
-        n * 0.029,
+        [0xd3b79b, 0xe8cba2, 0xcfb3a8, 0xc2a99d, 0xe5c2a0][(row * 3 + j + 2) % 5],
+        x, y, z, seam(j + 1) - seam(j) - .01, 1, .949,
+        .015 * Math.cos(j + row), .055 * (n - .5), .015 * Math.sin(j * 5 + row),
       )
-      if (n > 0.79) {
-        const x = j * 1.08 + 0.317 * (i % 2) - 0.341
-        const z = 4.278 - i * 0.94
-        add(gem, 0xb99673, x, -0.293 - n * 0.031, z, 0.139, 0.012, 0.076)
-        add(gem, 0xebcaa8, x + 0.127, -0.293 - n * 0.031, z - 0.063, 0.074, 0.013, 0.055)
+      if (n > .79) {
+        add(gem, 0xb99673, x - .28, y + .096, z + .278, .139, .012, .076)
+        add(gem, 0xebcaa8, x - .153, y + .096, z + .215, .074, .013, .055)
       }
     }
     for (const s of sides) {
@@ -253,6 +307,7 @@ export function model(id) {
   if (!cache.has(id)) {
     parts = { position: [], normal: [], color: [] }
     if (id === 'trail') trail()
+    else if (id === 'sand') sandTrail()
     else if (id === 'bracer') bracer()
     else throw new Error('Unknown geometry ' + id)
     const geo = new T.BufferGeometry()
