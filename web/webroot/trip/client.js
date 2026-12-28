@@ -449,6 +449,33 @@ async function collectRewards(indices, prev, next) {
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
   })
   const amounts = [prev.lives, prev.armor, prev.coins]
+  // Show only landed pickups while the board still represents the previous step.
+  const items = prev.bag.map(item => ({ ...item }))
+  const scrolls = { ...prev.scrolls }
+  const charges = new Map()
+  function landItem(id) {
+    if (scrollIds.includes(id)) {
+      scrolls[id] = (scrolls[id] || 0) + 1
+    } else {
+      const reward = next.bag.find(item => item.id === id)
+      if (!reward) return
+      let item = items.find(item => item.id === id)
+      if (!item) {
+        item = { ...reward, count: 0 }
+        items.push(item)
+      }
+      // Each copy of the same weapon grants the same number of charges.
+      if (!charges.has(id)) {
+        const copies = indices.filter(i => prev.slots[i] === id).length
+        charges.set(id, (reward.count - item.count) / copies)
+      }
+      item.count += charges.get(id)
+      if (reward.active) {
+        for (const weapon of items) weapon.active = weapon === item
+      }
+    }
+    drawInventory(items, scrolls, false)
+  }
   const boxes = indices.filter(i => prev.slots[i] === 'chest')
   let chests = boxes.length
   if (chests && !reduced) {
@@ -477,7 +504,8 @@ async function collectRewards(indices, prev, next) {
         for (const side of [-1, 1]) {
           flights.push(fadeReward(id, { x: start.x + side * 22, y: start.y }))
         }
-      } else flights.push(fadeReward(id, start))
+      } else if (target === 3) flights.push(fadeReward(id, start).then(() => landItem(id)))
+      else flights.push(fadeReward(id, start))
       continue
     }
     if (chest) {
@@ -497,6 +525,7 @@ async function collectRewards(indices, prev, next) {
       flights.push(flyReward(id, start, anchors[target], bounds, j, count, order * 48).then(() => {
         const dest = destinations[target]
         if (target < 3) dest.lastChild.textContent = ++amounts[target]
+        else landItem(id)
         if (!pulses.has(dest) || pulses.get(dest).playState === 'finished') {
           pulses.set(dest, dest.animate([
             { scale: 1 }, { scale: 1.16, filter: 'brightness(1.55)' }, { scale: 1 },
@@ -528,11 +557,21 @@ function canCast(id, board = state) {
   if (board.boss) return id === 'armageddon'
   return board.slots.some(k => board.enemies[k])
 }
-function drawWeapons(bag, enemy, used) {
+function drawInventory(items, scrolls, enemy) {
+  const total = Object.values(scrolls || {}).reduce((a, b) => a + b, 0)
+  const bag = $('[data-act=bag]')
+  const counter = bag.querySelector('.scroll-count')
+  counter.hidden = !total
+  counter.lastElementChild.textContent = total
+  bag.setAttribute('aria-label', tr('Рюкзак') + (total ? ' · ' + tr('Свитки') + ' ' + total : ''))
+  drawWeapons(items, enemy, undefined, scrolls)
+  $('#tip').hidden = Boolean(enemy || !$('#combat-gear').hidden)
+}
+function drawWeapons(bag, enemy, used, scrolls = state.scrolls) {
   // Keep the last charge visible as zero until the strike lands.
   const weapons = bag.filter(item => item.count > 0 && item.chance > 0)
     .map(item => item === used ? { ...item, count: item.count - 1 } : item)
-  const spells = scrollIds.filter(id => state.scrolls?.[id] > 0).map(id => ({ id, count: state.scrolls[id] }))
+  const spells = scrollIds.filter(id => scrolls?.[id] > 0).map(id => ({ id, count: scrolls[id] }))
   const current = spells.find(item => item.id === heldScroll) || weapons.find(item => item.active) || { id: 'fists' }
   const strip = $('#combat-gear')
   strip.replaceChildren()
@@ -629,14 +668,7 @@ function drawControls(s) {
   $('#main').textContent = enemy ? '' : loot ? tr('Взять всё') : tr('Идти дальше')
   if (!enemy) $('#main').insertAdjacentHTML('afterbegin', icon(loot ? 'chest' : 'forward'))
   $('#alt').hidden = !enemy || !!s.boss
-  const total = Object.values(s.scrolls || {}).reduce((a, b) => a + b, 0)
-  const bag = $('[data-act=bag]')
-  const counter = bag.querySelector('.scroll-count')
-  counter.hidden = !total
-  counter.lastElementChild.textContent = total
-  bag.setAttribute('aria-label', tr('Рюкзак') + (total ? ' · ' + tr('Свитки') + ' ' + total : ''))
-  drawWeapons(s.bag, enemy)
-  $('#tip').hidden = Boolean(enemy || !$('#combat-gear').hidden)
+  drawInventory(s.bag, s.scrolls, enemy)
   if (!enemy) {
     $('#tip').textContent = s.step < 4
       ? tr('Нажми на добычу или забери всё')
