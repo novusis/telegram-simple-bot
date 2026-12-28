@@ -1,8 +1,8 @@
 import { castEffect, scrollIds } from './spells.js?v=7'
-import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=14'
+import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=15'
 // Import audio only here. Different URL versions create independent music players.
 import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=21'
-import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=26'
+import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=27'
 
 import { graphic } from './graphics.js'
 
@@ -670,11 +670,12 @@ function gearCard(item, canEquip) {
 }
 function scrollCards(store = false) {
   const cards = []
-  for (const [id, description] of [
-    ['armageddon', tr('По 1 урону каждому врагу без ответного удара.')],
-    ['gold', tr('Золото ×2 на 5 ходов. Если есть монета или сундук, сработает сразу. Иначе нажми на любую клетку.')],
-    ['escape', tr('Уйти без потери жизни. Добыча останется на поле. Кроме боссов.')],
-    ['freeze', tr('Один враг не мешает сбору, но не даёт добычи. Кроме боссов.')],
+  const exceptBosses = tr('кроме боссов.')
+  for (const [id, description, emphasis] of [
+    ['armageddon', tr('По 1 урону каждому врагу.')],
+    ['gold', tr('Добыча умножается на 2,'), tr('действует 5 ходов.')],
+    ['escape', tr('Позволяет уйти без потери жизни от всех,'), exceptBosses],
+    ['freeze', tr('Позволяет заморозить любого врага,'), exceptBosses],
   ]) {
     const usable = canCast(id)
     const offer = store && state.shops.magic_shop.find(o => o.id === id)
@@ -685,7 +686,9 @@ function scrollCards(store = false) {
     card.disabled = store ? state.coins < offer.price : !usable
     const copy = el('div')
     const title = store && quantity > 1 ? names[id] + ' ×' + quantity : names[id]
-    copy.append(el('strong', title), el('small', description))
+    const details = el('small', description)
+    if (emphasis) details.append(' ', el('span', emphasis, id === 'gold' ? 'duration' : 'exception'))
+    copy.append(el('strong', title), details)
     const instant = id === 'gold' && state.slots.some(isTreasure)
     const cost = el('b', store ? String(offer.price) : !usable ? '—' : instant ? tr('Читать') : tr('В руку'))
     if (store) cost.insertAdjacentHTML('beforeend', icon('coin'))
