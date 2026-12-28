@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-200 -200 400 400">
+  <defs>
+    <radialGradient id="pin" r=".53">
+      <stop stop-color="#ffffce"/><stop offset=".4" stop-color="#ffd863"/>
+      <stop offset=".77" stop-color="#e1751a"/><stop offset="1" stop-color="#8e390d"/>
+    </radialGradient>
+    <pattern id="grain" width="65" height="108" patternUnits="userSpaceOnUse">
+      <path fill="#2e0b14" opacity=".24" d="M2 0h2q8 34 0 66l-2 42H0q11-75 2-108M17 8q-6 46 13 66-14-25-13-66M43 0q4 42-2 73 12-38 2-73M60 15q-13 32-8 85 0-54 8-85M29 108q-8-33-16-41l13 41"/>
+      <path fill="#fff1a2" opacity=".16" d="M6 0q5 39-2 108h3q10-79-1-108M22 0h3q10 20 12 69-6-49-15-69M56 43q1 53 6 65h2q-4-23-8-65"/>
+      <path fill="none" stroke="#321122" opacity=".19" stroke-width="2" d="M42 92q-6-27-12-14t12 14zM24 48q-6-25 2-21t-2 21z"/>
+    </pattern>
+    <path id="slice" d="M0 0 -98.75-135.91A168 168 0 0 1 98.75-135.91Z"/>
+    <radialGradient id="glow">
+      <stop stop-color="#ffffdb"/><stop offset=".34" stop-color="#ffdf57" stop-opacity=".62"/>
+      <stop offset="1" stop-color="#ff8c20" stop-opacity="0"/>
+    </radialGradient>
+    <g id="stud">
+      <circle cy="-181" r="7.5" fill="url(#pin)" stroke="#542018" stroke-width="2"/>
+      <circle cy="-181" r="3.8" fill="#fffbd0"/>
+      <circle cy="-181" r="16" fill="url(#glow)"/>
+    </g>
+    <g id="segment">
+      <use href="#slice" fill="url(#grain)"/>
+      <path d="M0-160V-194" stroke="#491e1d" stroke-width="3" transform="rotate(36)"/>
+      <path d="M-89-126A154 154 0 0 1 89-126" fill="none" stroke="#ffdf96" opacity=".5" stroke-width="2"/>
+      <path d="M0 0L98-135" stroke="#391620" stroke-width="8"/>
+      <path d="M0 0L98-135" stroke="#fbb950" stroke-width="4"/>
+      <path d="M0 0L98-135" stroke="#fff4b5" stroke-width="1.4"/>
+      <use href="#stud" transform="rotate(-18)"/>
+      <use href="#stud" transform="rotate(18)"/>
+      <use href="#stud" transform="rotate(36)"/>
+      <path d="M-13-181l13-7 13 7-13 7Z" stroke="#5f2316" stroke-width="2" fill="#ffbc50"/>
+      <path d="M-7-181l7-4 7 4-7 4Z" fill="#2baaad"/>
+    </g>
+  </defs>
+  <circle r="195" stroke="#311625" stroke-width="9" fill="#a94b23"/>
+  <use href="#slice" fill="#b94938"/>
+  <use href="#slice" fill="#197a86" transform="rotate(72)"/>
+  <use href="#slice" fill="#be652e" transform="rotate(144)"/>
+  <use href="#slice" fill="#80407e" transform="rotate(216)"/>
+  <use href="#slice" fill="#1a8072" transform="rotate(288)"/>
+  <use href="#segment"/>
+  <use href="#segment" transform="rotate(72)"/>
+  <use href="#segment" transform="rotate(144)"/>
+  <use href="#segment" transform="rotate(216)"/>
+  <use href="#segment" transform="rotate(288)"/>
+</svg>

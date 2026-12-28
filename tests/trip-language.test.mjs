@@ -51,5 +51,7 @@ test('manual setting overrides Telegram and Auto restores it without a reload', 
     assert.equal(document.documentElement.lang, lang)
     assert.equal(play.textContent, label)
     assert.equal(ui.tr('Язык'), lang === 'ru' ? 'Язык' : 'Language')
+    assert.equal(ui.tr('Колесо удачи'), lang === 'ru' ? 'Колесо удачи' : 'Lucky wheel')
+    assert.equal(ui.journalReason('Колесо торговца'), lang === 'ru' ? 'Колесо торговца' : 'Merchant’s wheel')
   }
 })

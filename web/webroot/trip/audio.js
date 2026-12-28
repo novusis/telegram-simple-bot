@@ -293,6 +293,11 @@ export function sound(id) {
     note(1175, .55, .38, 'sine', .05)
     return
   }
+  if (id === 'wheel-click') {
+    burst(2700, 0, .028, .12)
+    note(620, 0, .05, 'triangle', .08, 190)
+    return
+  }
   if (id === 'coin-tick') {
     note(1400, 0, .19, 'sine', .085)
     note(2110, .028, .22, 'sine', .052)

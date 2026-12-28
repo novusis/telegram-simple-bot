@@ -130,27 +130,26 @@ body:not(.cover-ready) .menu-art,
 body:not(.cover-ready) .sparkles {
   opacity: 0;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .cover-ready::before,
-  .cover-ready .menu-art,
-  .cover-ready .sparkles {
-    animation: cover-in .85s ease-out both;
-  }
-  /* Two vertical cycles per horizontal cycle trace a figure eight. */
-  .valley, .heroes {
-    animation: drift-x 10s ease-in-out infinite alternate, drift-y 5s ease-in-out -2.5s infinite alternate;
-  }
-  .valley {
-    --drift-x: 1.4%;
-    --drift-y: .65%;
-  }
-  .heroes {
-    --drift-x: -.85vmin;
-    --drift-y: -.5vmin;
-  }
-  .branch { animation: foliage 7s ease-in-out infinite alternate }
-  .branch.right { animation-delay: -4s }
+:where(html[data-motion=full]) .cover-ready::before,
+:where(html[data-motion=full]) .cover-ready .menu-art,
+:where(html[data-motion=full]) .cover-ready .sparkles {
+  animation: cover-in .85s ease-out both;
 }
+/* Two vertical cycles per horizontal cycle trace a figure eight. */
+:where(html[data-motion=full]) .valley,
+:where(html[data-motion=full]) .heroes {
+  animation: drift-x 10s ease-in-out infinite alternate, drift-y 5s ease-in-out -2.5s infinite alternate;
+}
+:where(html[data-motion=full]) .valley {
+  --drift-x: 1.4%;
+  --drift-y: .65%;
+}
+:where(html[data-motion=full]) .heroes {
+  --drift-x: -.85vmin;
+  --drift-y: -.5vmin;
+}
+:where(html[data-motion=full]) .branch { animation: foliage 7s ease-in-out infinite alternate }
+:where(html[data-motion=full]) .branch.right { animation-delay: -4s }
 @keyframes drift-x {
   from { translate: calc(-1 * var(--drift-x)) 0 }
   to { translate: var(--drift-x) 0 }
@@ -542,22 +541,22 @@ h2 {
   width: 100%;
   margin-top: 10px;
 }
-#languages {
+:is(#languages, #quality) {
   margin: 20px 0 0;
   padding: 0;
   border: 0;
   min-width: 0;
 }
-#languages legend { color: #fff4cb; margin: auto }
-#languages div { display: grid; grid-template-columns: 1fr 1.2fr 1.2fr; gap: 4px }
-#languages button { padding-inline: 2px; font-size: 14px; border-radius: 12px }
-#languages button[aria-pressed=true] {
+:is(#languages, #quality) legend { color: #fff4cb; margin: auto }
+:is(#languages, #quality) div { display: grid; grid-template-columns: 1fr 1.2fr 1.2fr; gap: 4px }
+:is(#languages, #quality) button { padding-inline: 2px; font-size: 14px; border-radius: 12px }
+:is(#languages, #quality) button[aria-pressed=true] {
   color: #41250a;
   text-shadow: 0 1px #fff6ac;
   background: linear-gradient(#fff29b, #f2aa37);
   box-shadow: inset 0 2px #fffbc6, inset 0 -4px #b86518, 0 3px #11172a;
 }
-#languages small { display: block; margin-top: 12px; font: 600 13px system-ui; color: #cde8ff }
+:is(#languages, #quality) small { display: block; margin-top: 12px; font: 600 13px system-ui; color: #cde8ff }
 article,
 #checkout,
 #options {
@@ -848,10 +847,8 @@ body.teleporting :is(#controls, #toast, #fx, #client-version) {
   opacity: 0;
   pointer-events: none;
 }
-@media (prefers-reduced-motion: no-preference) {
-  #game :is(header, footer > button, #combat-gear, #place, #targets, #tip) { transition: opacity .36s }
-  #game.travelling :is(footer > button, #combat-gear, #place, #targets, #tip) { transition-duration: .18s }
-}
+:where(html[data-motion=full]) #game :is(header, footer > button, #combat-gear, #place, #targets, #tip) { transition: opacity .36s }
+:where(html[data-motion=full]) #game.travelling :is(footer > button, #combat-gear, #place, #targets, #tip) { transition-duration: .18s }
 /* Hide the HUD on the first chapter frame. Only fade it back in after Continue. */
 main:has(#chapter.opening) #game :is(header, footer > button, #combat-gear, #place, #targets, #tip) {
   opacity: 0;
@@ -918,9 +915,7 @@ main:has(#chapter.summary) #world {
   box-shadow: 0 3px 8px #06112766;
   text-shadow: 0 1px 2px #061127;
 }
-@media (prefers-reduced-motion: reduce) {
-  #game.finishing #land { height: 100%; background-size: auto var(--atlas-size) }
-}
+:where(html[data-motion=reduced]) #game.finishing #land { height: 100%; background-size: auto var(--atlas-size) }
 #chapter.opening .caption {
   top: auto;
   bottom: 17%;
@@ -968,10 +963,8 @@ main:has(#chapter.summary) #world {
     transform: translateY(16px);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  #chapter.opening .caption {
-    animation: none;
-  }
+:where(html[data-motion=reduced]) #chapter.opening .caption {
+  animation: none;
 }
 #content .preview {
   min-height: 72px;
@@ -1105,17 +1098,16 @@ main:has(#chapter.summary) #world {
   pointer-events: none;
 }
 body:not(.cover-ready) .start { animation: none }
-@media (prefers-reduced-motion: no-preference) {
-  #splash { transition: opacity .4s ease-in }
-  .gem-light { animation: radiance 2.1s ease-in-out var(--phase) infinite }
-  .gem-light::before { animation: glint 2.1s ease-in-out var(--phase) infinite }
-  .gem-light::after { animation: mote 2.1s ease-out var(--phase) infinite }
-  .gem-left::after, .splash-title .gem-light::after { scale: -1 1 }
-  .loading-chest {
-    animation: chest-float 1.8s ease-in-out infinite alternate;
-  }
-  .splash-track::after { animation: seek 1s ease-in-out infinite alternate }
+:where(html[data-motion=full]) #splash { transition: opacity .4s ease-in }
+:where(html[data-motion=full]) .gem-light { animation: radiance 2.1s ease-in-out var(--phase) infinite }
+:where(html[data-motion=full]) .gem-light::before { animation: glint 2.1s ease-in-out var(--phase) infinite }
+:where(html[data-motion=full]) .gem-light::after { animation: mote 2.1s ease-out var(--phase) infinite }
+:where(html[data-motion=full]) .gem-left::after,
+:where(html[data-motion=full]) .splash-title .gem-light::after { scale: -1 1 }
+:where(html[data-motion=full]) .loading-chest {
+  animation: chest-float 1.8s ease-in-out infinite alternate;
 }
+:where(html[data-motion=full]) .splash-track::after { animation: seek 1s ease-in-out infinite alternate }
 @keyframes radiance {
   0%, 55%, 100% { opacity: .38 }
   17%, 32% { opacity: 1 }
@@ -1258,14 +1250,12 @@ article:is([data-view=story],[data-view=reunion]) .buttons button {
   filter: drop-shadow(0 3px 2px #06132999);
 }
 #chapter .tableau { height: min(54cqw, 31dvh); margin-bottom: 1.5dvh }
-@media (prefers-reduced-motion: no-preference) {
-  .comic-panel { animation: reveal-panel .65s both }
-  .comic-panel + .comic-panel { animation-delay: .56s }
-  .comic-panel .speech { animation: balloon .55s .38s both }
-  .comic-panel + .comic-panel .speech { animation-delay: .98s }
-  .comic-panel img { animation: closer 13s ease-out both }
-  .tableau canvas { animation: balloon .72s both }
-}
+:where(html[data-motion=full]) .comic-panel { animation: reveal-panel .65s both }
+:where(html[data-motion=full]) .comic-panel + .comic-panel { animation-delay: .56s }
+:where(html[data-motion=full]) .comic-panel .speech { animation: balloon .55s .38s both }
+:where(html[data-motion=full]) .comic-panel + .comic-panel .speech { animation-delay: .98s }
+:where(html[data-motion=full]) .comic-panel img { animation: closer 13s ease-out both }
+:where(html[data-motion=full]) .tableau canvas { animation: balloon .72s both }
 @keyframes reveal-panel { from { opacity: 0; transform: translateY(12px) scale(.97) } }
 @keyframes balloon { from { opacity: 0; scale: .75 } 70% { scale: 1.045 } }
 @keyframes closer { to { transform: scale(1.055) } }
@@ -1317,27 +1307,25 @@ main:has(#toast:not([hidden])) #tip { visibility: hidden }
   clip-path: polygon(0 42%, 88% 36%, 94% 0, 100% 50%, 94% 100%, 88% 64%, 0 58%);
 }
 #chapter.opening small::after { transform: scaleX(-1) }
-@media (prefers-reduced-motion: no-preference) {
-  #chapter.opening { animation: chapter-light .95s ease-out both }
-  #chapter.opening .tableau { animation: arrive 1.1s ease-out both }
-  #chapter.opening .tableau canvas { animation: chapter-light .85s ease-out both }
-  #chapter.opening small { animation: arrive .74s .16s ease-out both }
-  #chapter.opening h2 { animation: chapter-title 1.05s .28s cubic-bezier(.22,.68,.24,1) both }
-  #chapter.opening h2::after {
-    content: attr(data-title);
-    position: absolute;
-    inset: 0;
-    color: transparent;
-    text-shadow: none;
-    background: linear-gradient(108deg, transparent 40%, #fff 50%, transparent 60%) 100% 0 / 300% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    animation: gild 1.65s .85s both;
-  }
-  #chapter.opening p { animation: arrive .8s .53s ease-out both }
-  #chapter.opening button { animation: chapter-light .68s .82s both }
-  #chapter.opening.departing .caption { transition: transform .85s ease-in-out; transform: translateY(18px) }
+:where(html[data-motion=full]) #chapter.opening { animation: chapter-light .95s ease-out both }
+:where(html[data-motion=full]) #chapter.opening .tableau { animation: arrive 1.1s ease-out both }
+:where(html[data-motion=full]) #chapter.opening .tableau canvas { animation: chapter-light .85s ease-out both }
+:where(html[data-motion=full]) #chapter.opening small { animation: arrive .74s .16s ease-out both }
+:where(html[data-motion=full]) #chapter.opening h2 { animation: chapter-title 1.05s .28s cubic-bezier(.22,.68,.24,1) both }
+:where(html[data-motion=full]) #chapter.opening h2::after {
+  content: attr(data-title);
+  position: absolute;
+  inset: 0;
+  color: transparent;
+  text-shadow: none;
+  background: linear-gradient(108deg, transparent 40%, #fff 50%, transparent 60%) 100% 0 / 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: gild 1.65s .85s both;
 }
+:where(html[data-motion=full]) #chapter.opening p { animation: arrive .8s .53s ease-out both }
+:where(html[data-motion=full]) #chapter.opening button { animation: chapter-light .68s .82s both }
+:where(html[data-motion=full]) #chapter.opening.departing .caption { transition: transform .85s ease-in-out; transform: translateY(18px) }
 @keyframes chapter-title {
   from { opacity: 0; transform: translateY(9px) scale(.88) }
   75% { opacity: 1; transform: scale(1.025) }
@@ -1345,10 +1333,9 @@ main:has(#toast:not([hidden])) #tip { visibility: hidden }
 }
 @keyframes chapter-light { from { opacity: 0 } to { opacity: 1 } }
 @keyframes gild { from { background-position: 100% 0 } to { background-position: 0 0 } }
-@media (prefers-reduced-motion: reduce) {
-  .start, .sparkles i { animation: none }
-  .sparkles i { opacity: .35 }
-}
+:where(html[data-motion=reduced]) .start,
+:where(html[data-motion=reduced]) .sparkles i { animation: none }
+:where(html[data-motion=reduced]) .sparkles i { opacity: .35 }
 .reward {
   z-index: 6;
   width: clamp(28px, 8vw, 36px);
@@ -1586,10 +1573,9 @@ article:is([data-view=end],[data-view=reunion]) #content { min-height: 100% }
 }
 #content .reunion p { padding: 0; font-size: min(4cqw, 2.3dvh); text-wrap: balance }
 .reunion .buttons { width: 100% }
-@media (prefers-reduced-motion: no-preference) {
-  .road, .reunion { animation: reveal-panel .6s both }
-  .reunion blockquote { animation: balloon .6s 1s both }
-}
+:where(html[data-motion=full]) .road,
+:where(html[data-motion=full]) .reunion { animation: reveal-panel .6s both }
+:where(html[data-motion=full]) .reunion blockquote { animation: balloon .6s 1s both }
 
 /* A duel replaces the location title and progress track until the reward drops. */
 #place:has(#boss-health:not([hidden])) :is(#zone, .track) { display: none }

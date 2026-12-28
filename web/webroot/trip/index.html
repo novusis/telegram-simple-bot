@@ -11,13 +11,13 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
     />
     <meta name="theme-color" content="#11263a" />
-    <meta name="application-version" content="0.5.14" />
+    <meta name="application-version" content="0.5.15" />
     <meta name="graphics-version" content="60614f6386d19be3" />
     <link rel="preconnect" href="https://storage.googleapis.com" />
     <title>Treasure Trip</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="style.css?v=64" />
-    <link rel="stylesheet" href="shops.css?v=18" />
+    <link rel="stylesheet" href="style.css?v=65" />
+    <link rel="stylesheet" href="shops.css?v=29" />
     <script>
       if (location.hash.includes('tgWebAppData')) {
         const api = document.createElement('script')
@@ -147,6 +147,37 @@
       </symbol>
       <symbol id="item_bow" viewBox="288 144 144 144" overflow="hidden">
         <image href="gear.webp" width="432" height="288" />
+      </symbol>
+      <symbol id="wheel-pointer" viewBox="0 0 64 80" stroke="#461221">
+        <path d="M32 77 4 26 10 10 32 3 54 10 60 26Z" fill="url(#gilt)" stroke-width="5"/>
+        <path d="M32 64 12 26 17 16 32 11 47 16 52 26Z" fill="url(#ruby)" stroke-width="3"/>
+        <path d="M17 26 32 54V16L22 19Z" fill="#ff7862" stroke="none"/>
+        <circle cx="32" cy="26" r="10" fill="url(#gilt)" stroke-width="3"/>
+        <circle cx="30" cy="23" r="3" fill="#fffbc8" stroke="none"/>
+      </symbol>
+      <symbol id="wheel-live" viewBox="0 0 40 40">
+        <path d="M20 37C-14 16 7-5 20 9 33-5 54 16 20 37Z" fill="url(#ruby)" stroke="#4d151c" stroke-width="3"/>
+        <path d="M8 15q1-6 7-5" stroke="#fffad3" stroke-width="3"/>
+        <path d="M20 33q15-12 13-19-3 9-13 12Z" fill="#a3003f" stroke="none"/>
+      </symbol>
+      <symbol id="wheel-armor" viewBox="0 0 40 40">
+        <path d="M20 2 4 7q0 22 16 31Q36 29 36 7z" fill="url(#gilt)" stroke="#402138" stroke-width="3"/>
+        <path d="M20 7 9 11q0 14 11 21 11-7 11-21z" fill="#448be5" stroke="#472264"/>
+        <path d="M20 8 10 12q0 12 10 19Z" fill="#6bf3ff" stroke="none"/>
+        <path d="M20 10l2 6 5 1-5 2-2 7-2-7-5-2 5-1Z" fill="#fffbd8" stroke="none"/>
+      </symbol>
+      <symbol id="wheel-coin" viewBox="0 0 40 40">
+        <circle cx="20" cy="20" r="18" fill="url(#gilt)" stroke="#773112" stroke-width="3"/>
+        <circle cx="20" cy="20" r="13" stroke="#dc6507" fill="url(#pulp)"/>
+        <path d="M20 9l7 11-7 11-7-11z" fill="url(#goldEdge)" stroke="#d66906"/>
+        <path d="M20 10v10h-6Z" fill="#fffdda" stroke="none"/>
+      </symbol>
+      <symbol id="wheel-free_spin" viewBox="0 0 40 40">
+        <g transform="rotate(-22 20 20)">
+          <path d="M3 8h34v9a3 3 0 0 0 0 6v9H3v-9a3 3 0 0 0 0-6Z" fill="url(#gilt)" stroke="#462320" stroke-width="3"/>
+          <path d="M28 11v18" stroke-dasharray="2 4" stroke="#963b10"/>
+          <use href="#rotate" x="6" y="10" width="20" height="20" stroke-width="3.3" stroke="#662522"/>
+        </g>
       </symbol>
       <symbol id="chest" viewBox="0 0 32 32">
         <g stroke="#482239" stroke-width="1.8">
@@ -376,7 +407,7 @@
         <footer>
           <div class="action-info">
             <div id="combat-gear" role="group" aria-label="Choose a weapon or scroll" data-ru-aria-label="Выбери оружие или свиток" hidden></div>
-            <div id="tip"></div>
+            <div id="tip" role="status"></div>
           </div>
           <button data-act="bag" aria-label="Backpack" data-ru-aria-label="Рюкзак">
             <svg><use href="#bag" /></svg>
@@ -424,6 +455,20 @@
         <div class="options-body">
           <button data-act="sound"><svg><use href="#speaker" /></svg><span data-ru="Звуковые эффекты">Sound effects</span></button>
           <button data-act="music"><span data-ru="Музыка">Music</span></button>
+          <fieldset id="quality">
+            <legend data-ru="Качество графики">Graphics quality</legend>
+            <div>
+              <button data-act="quality:auto" data-ru="Авто">Auto</button>
+              <button data-act="quality:full" data-ru="Высокое">High</button>
+              <button data-act="quality:low" data-ru="Низкое">Low</button>
+            </div>
+            <small role="status">
+              <span data-mode="auto-full" hidden data-ru="По настройкам устройства включены все анимации.">Device settings allow all animations.</span>
+              <span data-mode="auto-low" hidden data-ru="Устройство ограничивает анимации.">Your device limits animations.</span>
+              <span data-mode="full" hidden data-ru="Движение фона, частицы и все анимации.">Moving backgrounds, particles and all animations.</span>
+              <span data-mode="low" hidden data-ru="Меньше анимаций, без летающих частиц.">Fewer animations and no floating particles.</span>
+            </small>
+          </fieldset>
           <fieldset id="languages" disabled>
             <legend data-ru="Язык игры">Game language</legend>
             <div>
@@ -459,6 +504,6 @@
       <div id="toast" hidden></div>
     </main>
     <span id="client-version"></span>
-    <script type="module" src="client.js?v=137"></script>
+    <script type="module" src="client.js?v=153"></script>
   </body>
 </html>

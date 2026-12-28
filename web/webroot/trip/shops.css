@@ -16,7 +16,7 @@ button svg {
 button[aria-pressed='false'][data-act='sound'] {
   background: linear-gradient(#404961, #222a41);
 }
-main:has(#modal:not([hidden]) > article:is([data-view='shop'], [data-view='items_shop'], [data-view='magic_shop'], [data-view='slot_machine'])) #game header {
+main:has(#modal:not([hidden]) > article:is([data-view='shop'], [data-view='items_shop'], [data-view='magic_shop'], [data-view='slot_machine'], [data-view='merchant'])) #game header {
   z-index: 7;
   pointer-events: none;
 }
@@ -414,14 +414,12 @@ article[data-view='slot_machine'] h2 {
   width: 6.4cqw;
   height: 6.4cqw;
 }
-@media (prefers-reduced-motion: reduce) {
-  .cabinet:before,
-  .cabinet:after,
-  .strip,
-  .landed,
-  .winner .face {
-    animation: none;
-  }
+:where(html[data-motion=reduced]) .cabinet:before,
+:where(html[data-motion=reduced]) .cabinet:after,
+:where(html[data-motion=reduced]) .strip,
+:where(html[data-motion=reduced]) .landed,
+:where(html[data-motion=reduced]) .winner .face {
+  animation: none;
 }
 @media (max-height: 675px) {
   article[data-view='menu'] {
@@ -862,10 +860,8 @@ footer [data-act=bag] .scroll-count svg { width: 16px; height: 16px; filter: non
   filter: drop-shadow(0 2px 3px #260c44) drop-shadow(0 0 8px #ffedb6);
 }
 .flat #targets button:has(.on-field) { align-items: end }
-@media (prefers-reduced-motion: no-preference) {
-  #targets .on-field { animation: scroll-float 2s ease-in-out infinite alternate }
-  #gold-turns i { animation: gold-aura 1.65s ease-in-out infinite alternate }
-}
+:where(html[data-motion=full]) #targets .on-field { animation: scroll-float 2s ease-in-out infinite alternate }
+:where(html[data-motion=full]) #gold-turns i { animation: gold-aura 1.65s ease-in-out infinite alternate }
 @keyframes scroll-float {
   from { transform: translateY(4%) rotate(-7deg) }
   to { transform: translateY(-7%) rotate(5deg) }
@@ -897,3 +893,194 @@ footer [data-act=bag] .scroll-count svg { width: 16px; height: 16px; filter: non
 }
 #main.casting .weapon-face { display: flex; align-items: center; gap: 9px }
 #main .parchment { width: clamp(37px, min(13cqw, 7dvh), 62px) }
+
+/* Merchant. The illustration and pointer stay fixed while the painted rim turns. */
+#targets .merchant span {
+  background: linear-gradient(#b94d25, #7f2933);
+  border: 1px solid #ffd97c;
+  color: #fff9c9;
+}
+.flat #targets .merchant:not(.empty) {
+  align-items: end;
+  background: url(merchant.webp) center top / contain no-repeat, radial-gradient(#ffab55, #482337);
+}
+#modal:has(article[data-view='merchant']) {
+  padding-top: calc(var(--top) + 54px);
+  padding-bottom: var(--bottom);
+}
+article[data-view='merchant'] {
+  --wheel-size: clamp(164px, min(85cqw, (100dvh - var(--top) - var(--bottom) - 196px) * .65), 430px);
+  width: 94%;
+  padding: 0 4cqw 2.5cqw;
+  border: 3px solid #27132b;
+  background:
+    radial-gradient(ellipse at 50% 43%, #ffb14673 0 19%, transparent 65%),
+    repeating-conic-gradient(at 50% 43%, #fce2910a 0 10deg, transparent 10deg 20deg),
+    linear-gradient(#183451, #51284c 65%, #2a1c3d);
+  box-shadow: inset 0 0 0 2px #ffbc54, inset 0 5px #fff4ac, 0 6px #201427, 0 12px 30px #04081d88;
+}
+[data-view='merchant'] .window-title {
+  align-content: center;
+  grid-template-columns: min(28cqw, 14dvh) 1fr auto;
+  position: relative;
+  min-height: min(26cqw, 13dvh);
+  margin: 0;
+  text-align: left;
+}
+[data-view='merchant'] .window-title::before {
+  content: '';
+  position: absolute;
+  left: -1.4cqw;
+  top: 7%;
+  height: 106%;
+  aspect-ratio: 1;
+  transform: scaleX(-1);
+  background: url(merchant.webp) center/contain no-repeat, radial-gradient(#ffdd87aa, transparent 67%);
+  filter: drop-shadow(0 3px 2px #161231aa);
+}
+[data-view='merchant'] .close {
+  background: linear-gradient(#ff8b5f, #c93245);
+  box-shadow: inset 0 2px #ffd288, inset 0 -3px #98203a, 0 2px #110d24;
+}
+[data-view='merchant'] h2 {
+  margin: .5cqw 0 0;
+  font-size: min(5.6cqw, 30px);
+  text-shadow: 0 3px #321432;
+}
+[data-view='merchant'] #label { font-size: clamp(10px, 3cqw, 15px) }
+[data-view='merchant'] #content {
+  gap: clamp(5px, 1.2dvh, 12px);
+  overflow-anchor: none;
+}
+.prize-wheel {
+  /* Rotated sector boxes extend past the rim and over the spin button. */
+  pointer-events: none;
+  position: relative;
+  margin: calc(var(--wheel-size) * .051) auto 1.6cqw;
+  width: var(--wheel-size);
+  aspect-ratio: 1;
+  filter: drop-shadow(0 1.1cqw 0 #2a1020) drop-shadow(0 1.6cqw 1.5cqw #1e0e2888);
+}
+/* The brass bezel and the light source stay fixed over the moving wood. */
+.prize-wheel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: url(wheel-light.svg) center/contain no-repeat;
+}
+.prize-wheel::after, .wheel-glint {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  width: 14%;
+  aspect-ratio: 1;
+  left: 11.4%;
+  top: 6.6%;
+  background: url(wheel-glint.svg) center/contain no-repeat;
+}
+.wheel-glint {
+  width: 10%;
+  left: 83%;
+  top: 74.7%;
+}
+@keyframes wheel-glint {
+  0%, 35%, 100% { opacity: .08; transform: scale(.45) rotate(-16deg) }
+  11% { opacity: 1; transform: scale(1.08) rotate(5deg) }
+  19% { opacity: .55; transform: scale(.8) rotate(12deg) }
+}
+html[data-motion=full] .prize-wheel::after { animation: wheel-glint 4.6s ease-in-out infinite }
+html[data-motion=full] .wheel-glint { animation: wheel-glint 4.6s ease-in-out -2.3s infinite }
+.prize-wheel > svg {
+  z-index: 3;
+  position: absolute;
+  left: 42%;
+  width: 16%;
+  height: 20%;
+  top: -7%;
+  transform-origin: 50% 32.5%;
+  filter: drop-shadow(0 3px 1px #2c1123a1);
+}
+.wheel-rotor, .wheel-sector {
+  position: absolute;
+  inset: 0;
+}
+.wheel-rotor {
+  overflow: hidden;
+  border-radius: 50%;
+  background: url(wheel.svg?v=2) center/contain no-repeat;
+}
+.wheel-sector { transform: rotate(var(--angle)) }
+.wheel-prize {
+  position: absolute;
+  left: 38%;
+  top: 12%;
+  width: 24%;
+  height: 24%;
+  display: grid;
+  place-items: center;
+  grid-template-rows: 64% 36%;
+  color: #fff9df;
+  font-size: calc(var(--wheel-size) * .07);
+  line-height: 1;
+  text-shadow: 0 2px #280e14, 0 0 5px #381425;
+  -webkit-text-stroke: .14em #361525;
+  paint-order: stroke fill;
+}
+.wheel-prize b { font-weight: 400 }
+.wheel-prize svg, .wheel-prize i {
+  height: 100%;
+  width: auto;
+  aspect-ratio: 1;
+  filter: drop-shadow(0 2px 1px #2d1126ad);
+}
+.wheel-rotor:has(.won) .wheel-sector:not(.won) { opacity: .65 }
+.wheel-sector.won::before {
+  content: '';
+  position: absolute;
+  inset: 9.5%;
+  border-radius: 50%;
+  background: conic-gradient(from -36deg, #fff582b0, #ffca3540 36deg, #fff582b0 72deg, transparent 72deg);
+  mask-image: radial-gradient(circle closest-side, transparent 23%, #000 30%);
+}
+.won .wheel-prize { filter: drop-shadow(0 0 3px #ffed66) }
+.wheel-status,
+#tip.wheel-result {
+  background: linear-gradient(110deg, #110e20a8, #100d1dca 52%, #110e20a8);
+  border: none;
+  border-radius: clamp(9px, 2.8cqw, 14px);
+  text-align: center;
+  text-shadow: 0 1px 2px #09071599;
+}
+.wheel-status {
+  display: flex;
+  gap: 2cqw;
+  align-items: center;
+  justify-content: center;
+  /* Keep the wheel anchored when the two-line price hint changes to a short status. */
+  font: 600 clamp(12px, 3.3cqw, 15px)/1.2 system-ui;
+  min-height: 2.4em;
+  padding-inline: 2.5cqw;
+  text-wrap: balance;
+  color: #ffead6;
+}
+.wheel-status strong { font-size: 1.2em; color: #ffdc69; font-weight: 400 }
+#content .wheel-action {
+  height: clamp(46px, 14cqw, 64px);
+  font-size: min(4.6cqw, 23px);
+}
+#content .wheel-action svg { width: 1.35em; height: 1.35em }
+.wheel-action .stars { gap: 3px }
+.wheel-action .stars svg { filter: drop-shadow(0 2px 1px #763913) drop-shadow(0 0 2px #763913) }
+.wheel-hint {
+  font: 600 clamp(12px, 3.3cqw, 15px)/1.2 system-ui;
+  color: #f7dfcb;
+  text-wrap: balance;
+  padding-top: 3px;
+}
+
+#tip.wheel-result {
+  align-self: flex-end;
+  padding: 7px 12px;
+  color: #ffdf8a;
+}

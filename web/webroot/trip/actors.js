@@ -1,9 +1,10 @@
 import * as T from './vendor/three.module.min.js'
 import { GLTFLoader, clone } from './vendor/rigs.js'
 
-import { graphic } from './graphics.js?v=4'
+import { graphic } from './graphics.js?v=5'
 
 const files = {
+  merchant: 'cast/merchant',
   enemy: 'cast/skeleton',
   enemy_rat: 'cast/ratbandit',
   enemy_dragon: 'cast/dragon',

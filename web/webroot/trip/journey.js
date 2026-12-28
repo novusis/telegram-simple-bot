@@ -240,15 +240,18 @@ export function roadside(scene, ground, sandGeometry) {
 
 // Let the painting expand ahead of the camera so it always covers the horizon.
 export function departure(seconds) {
-  const stepTime = .4
-  const forward = smooth(seconds / stepTime)
-  const zoom = smooth((seconds - stepTime) / 1.25)
+  const stepTime = .4, stepDistance = 2.4, riseTime = 1.63
+  const step = smooth(seconds / stepTime)
+  const elapsed = Math.min(seconds - stepTime, riseTime)
+  // Ease into a steady pace so the road keeps moving as the camera rises.
+  const speed = (stride - stepDistance) / riseTime
+  const distance = step * (stepDistance + speed * elapsed)
   return {
-    offset: 2.4 * forward,
-    approach: 2.4 * forward,
-    bob: Math.sin(forward * Math.PI * 2),
-    rise: smooth((seconds - stepTime) / 1.63),
-    zoom,
+    offset: distance,
+    approach: distance,
+    bob: Math.sin(step * Math.PI * 2),
+    rise: smooth(elapsed / riseTime),
+    zoom: smooth(elapsed / 1.25),
     fade: 1,
   }
 }

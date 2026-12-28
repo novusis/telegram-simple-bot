@@ -1,4 +1,5 @@
-import { language, tr } from './i18n.js?v=15'
+import { reducedMotion } from './quality.js?v=1'
+import { language, tr } from './i18n.js?v=19'
 const symbols = ['grape', 'seven', 'lemon', 'bar']
 const captions = () => ({ grape: tr('Виноград'), seven: tr('Семёрка'), lemon: tr('Лимон'), bar: 'BAR' })
 const art = (id) => '<svg aria-hidden="true"><use href="#' + id + '"/></svg>'
@@ -135,7 +136,7 @@ export function roll(sound, spinSound) {
   cabinet.classList.remove('winner')
   cabinet.classList.add('rolling')
   cabinet.querySelector('.readout').textContent = tr('Вращение…')
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+  const reduced = reducedMotion
   const drums = [...cabinet.querySelectorAll('.drum')]
   const controls = [...document.querySelectorAll('#modal button:enabled')]
   controls.forEach((b) => (b.disabled = true))
@@ -221,4 +222,114 @@ export function payouts(state) {
     node('small', '', tr('Ставка списывается отдельно')),
   )
   return panel
+}
+
+// Sectors start at 12 o'clock, clockwise.
+const sectorAngle = 72
+function prizeLabel([id, count], names) {
+  return names[id] + ' ×' + count
+}
+
+export function merchantWheel({ merchant, demo }, names) {
+  const { sectors, winner, price: cost, id, pending } = merchant
+  const wheel = node('div', 'prize-wheel')
+  const rotor = node('div', 'wheel-rotor')
+  const angle = -sectorAngle * (winner ?? merchant.start ?? 0)
+  rotor.style.transform = 'rotate(' + angle + 'deg)'
+  rotor.setAttribute('role', 'list')
+  sectors.forEach(([item, count], index) => {
+    const sector = node('div', 'wheel-sector')
+    sector.style.setProperty('--angle', index * sectorAngle + 'deg')
+    sector.setAttribute('role', 'listitem')
+    sector.ariaLabel = prizeLabel(sectors[index], names)
+    const prize = node('div', 'wheel-prize')
+    if (item === 'armageddon') prize.append(node('i', 'parchment armageddon'))
+    else prize.innerHTML = art(item.startsWith('item_') ? item : 'wheel-' + item)
+    prize.append(node('b', '', '×' + count))
+    sector.append(prize)
+    if ((winner ?? merchant.start) === index) sector.classList.add('won')
+    rotor.append(sector)
+  })
+  wheel.append(rotor)
+  wheel.insertAdjacentHTML('beforeend', art('wheel-pointer'))
+  wheel.append(node('span', 'wheel-glint'))
+
+  const status = node('div', 'wheel-status')
+  status.setAttribute('role', 'status')
+  status.id = 'wheel-status'
+  const spin = node('button', 'primary wheel-action')
+  spin.setAttribute('aria-describedby', 'wheel-status')
+  if (winner != null) {
+    status.append(tr('Выигрыш'), node('strong', '', prizeLabel(sectors[winner], names)))
+    spin.dataset.act = 'close'
+    spin.textContent = tr('Дальше')
+  } else if (pending) {
+    status.textContent = tr('Ждём подтверждения оплаты')
+    spin.dataset.act = 'merchant-check'
+    spin.textContent = tr('Проверить оплату')
+  } else {
+    spin.dataset.act = 'stars:merchant:' + id
+    spin.innerHTML = art('rotate')
+    if (cost === 0) {
+      spin.append(tr('Крутить бесплатно'))
+      status.textContent = tr('Выигрыш') + ' · ' + tr('Билет') + ' +1'
+    } else {
+      spin.append(tr('Крутить за '), price(cost, true))
+      spin.ariaLabel = tr('Крутить за ') + cost + ' Telegram Stars'
+      status.textContent = demo ? tr('В демо звёзды не спишутся.') : tr('Каждая покупка удваивает цену в этом походе.')
+    }
+  }
+  return [wheel, spin, status]
+}
+
+export async function turnWheel(winner, sound, startIndex = 0) {
+  if (reducedMotion) return
+  const rotor = document.querySelector('.wheel-rotor')
+  rotor.querySelector('.won')?.classList.remove('won')
+  const pointer = rotor.nextElementSibling
+  const target = 5 * 360 - sectorAngle * ((winner - startIndex + 5) % 5)
+  // A divider pin pushes the pointer past the boundary before slipping free.
+  const release = sectorAngle / 2 + 6
+  const travel = target - (sectorAngle - release)
+  const duration = 3.6 + Math.random() * .55
+  const start = performance.now()
+  let clicks = 0
+  document.querySelector('.wheel-status').textContent = tr('Вращение…')
+  sound('spin')
+  await new Promise(resolve => {
+    function frame(now) {
+      const t = Math.max(0, (now - start) / 1000)
+      const settle = Math.max(0, t - duration)
+      const progress = Math.min(1, t / duration)
+      const distance = travel * (progress * (2 - progress))
+      // Slow at each pin, then recover speed as the spring unloads.
+      const phase = (distance - release) * 2 * Math.PI / sectorAngle
+      let angle = distance - 3.4 * progress * Math.sin(phase)
+      if (t >= duration) {
+        // Damped return to the winning sector, starting at rest at the last pin.
+        const spring = Math.exp(-6 * settle) * (Math.cos(12 * settle) + .5 * Math.sin(12 * settle))
+        angle = target - (target - travel) * spring
+      }
+      const passed = Math.floor((angle + sectorAngle - release) / sectorAngle)
+      const nextPin = passed * sectorAngle + release
+      const push = Math.max(0, 1 - (nextPin - angle) / 12)
+      let tilt = -28 * push
+      if (passed > clicks) {
+        clicks = passed
+        if (!document.hidden) sound('wheel-click')
+      }
+      if (passed > 0) {
+        const lastPin = nextPin - sectorAngle
+        const age = Math.max(0, t - duration * (1 - Math.sqrt(1 - lastPin / travel)))
+        const rebound = -28 * Math.exp(-19 * age) * Math.cos(49 * age)
+        tilt = push > 0 ? Math.min(tilt, rebound) : rebound
+      }
+      const done = settle >= 1
+      rotor.style.transform = 'rotate(' + ((done ? target : angle) - sectorAngle * startIndex) + 'deg)'
+      pointer.style.transform = 'rotate(' + (done ? 0 : tilt) + 'deg)'
+      if (done || !rotor.isConnected) resolve()
+      else requestAnimationFrame(frame)
+    }
+    requestAnimationFrame(frame)
+  })
 }
