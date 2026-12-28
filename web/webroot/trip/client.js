@@ -1,8 +1,8 @@
 import { castEffect, scrollIds } from './spells.js?v=7'
-import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=13'
+import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=14'
 // Import audio only here. Different URL versions create independent music players.
 import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=21'
-import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=25'
+import { casino, merchandise, payouts, roll, wallet } from './shops.js?v=26'
 
 import { graphic } from './graphics.js'
 
@@ -517,9 +517,10 @@ function drawWeapon(button, item, prefix = '') {
 }
 // Scroll selection overlays the equipped weapon without spending its charges.
 let heldScroll = null
+const isTreasure = id => id === 'coin' || id === 'chest'
 function canCast(id, board = state) {
-  if (board.boss) return id === 'armageddon'
   if (id === 'gold') return !board.doubleGold
+  if (board.boss) return id === 'armageddon'
   return board.slots.some(k => board.enemies[k])
 }
 function drawWeapons(bag, enemy, used) {
@@ -608,10 +609,10 @@ function drawControls(s) {
     b.className = danger ? 'danger' : id === 'empty' ? 'empty' : ''
     const isBoss = s.boss?.enemy === id
     b.classList.toggle('boss', isBoss)
-    const doubled = s.doubleGold && ['chest', 'coin'].includes(id)
+    const doubled = s.doubleGold && isTreasure(id)
     const label = doubled ? names[id] + ' ×2' : isBoss ? s.boss[language] : slotLabel(id, s.slots)
     if (s.frozen?.[i]) b.classList.add('frozen')
-    b.disabled = id === 'empty'
+    b.disabled = id === 'empty' && heldScroll !== 'gold'
     b.replaceChildren()
     if (!stage && scrollIds.includes(id)) b.append(el('i', '', 'parchment on-field ' + id))
     if (id !== 'empty') b.append(el('span', label + (danger ? '  −' + danger.damage : '')))
@@ -671,7 +672,7 @@ function scrollCards(store = false) {
   const cards = []
   for (const [id, description] of [
     ['armageddon', tr('По 1 урону каждому врагу без ответного удара.')],
-    ['gold', tr('Золото с поля и из сундуков ×2 на 5 ходов, включая текущий.')],
+    ['gold', tr('Золото ×2 на 5 ходов. Если есть монета или сундук, сработает сразу. Иначе нажми на любую клетку.')],
     ['escape', tr('Уйти без потери жизни. Добыча останется на поле. Кроме боссов.')],
     ['freeze', tr('Один враг не мешает сбору, но не даёт добычи. Кроме боссов.')],
   ]) {
@@ -685,7 +686,8 @@ function scrollCards(store = false) {
     const copy = el('div')
     const title = store && quantity > 1 ? names[id] + ' ×' + quantity : names[id]
     copy.append(el('strong', title), el('small', description))
-    const cost = el('b', store ? String(offer.price) : usable ? tr('В руку') : '—')
+    const instant = id === 'gold' && state.slots.some(isTreasure)
+    const cost = el('b', store ? String(offer.price) : !usable ? '—' : instant ? tr('Читать') : tr('В руку'))
     if (store) cost.insertAdjacentHTML('beforeend', icon('coin'))
     const parchment = el('i', '', 'parchment ' + id)
     if (!store) parchment.append(el('span', '×' + quantity))
@@ -700,7 +702,7 @@ async function showSpell(action) {
   const affected = targets.filter((_, i) => {
     const id = state.slots[i]
     if (target) return target === 'slot' + (i + 1)
-    return spell === 'gold' ? id === 'coin' || id === 'chest' : state.enemies[id]
+    return spell === 'gold' ? isTreasure(id) : state.enemies[id]
   })
   if (motionPreference.matches) {
     notify(names[spell], 900)
@@ -1839,6 +1841,7 @@ async function dispatch(a) {
     if (busy || windowId || !$('#intro').hidden) return $('#options').showModal()
     a = 'menu'
   }
+  if (heldScroll === 'gold' && /^slot[1-5]$/.test(a)) a = 'read'
   const slot = /^slot[1-5]$/.test(a) ? a.at(-1) : null
   const kind = slot && state.slots[Number(slot) - 1]
   const pickup = kind && kind !== 'empty' && !state.shops[kind] && !state.slots.some(id => state.enemies[id])
@@ -1857,6 +1860,10 @@ async function dispatch(a) {
   try {
     await initialLanguage
     await act(a, pending)
+    // Keep automatic casting inside the same input lock and use the latest revision.
+    if (heldScroll === 'gold' && !finished && canCast('gold') && state.slots.some(isTreasure)) {
+      await act('read', pending)
+    }
     if (pickups && pickups.board.step === state.step) {
       const remaining = [...pickups.slots].filter(n => state.slots[n - 1] !== 'empty')
       if (remaining.length) {

@@ -485,7 +485,7 @@ h2 {
   background: #971d30;
   border: 1px solid #ff9368;
 }
-#targets .empty {
+#targets .empty:disabled {
   pointer-events: none;
 }
 #tip,

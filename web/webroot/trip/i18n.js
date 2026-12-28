@@ -51,7 +51,7 @@ const english = {
   'Заморозка': 'Freeze',
   'Свитки': 'Scrolls',
   'По 1 урону каждому врагу без ответного удара.': 'Deal 1 damage to every enemy without a counterattack.',
-  'Золото с поля и из сундуков ×2 на 5 ходов, включая текущий.': 'Double loose coins and chest gold for 5 turns, including this one.',
+  'Золото ×2 на 5 ходов. Если есть монета или сундук, сработает сразу. Иначе нажми на любую клетку.': 'Double gold for 5 turns. Casts immediately if a coin or chest is present. Otherwise tap any tile.',
   'Осталось ходов': 'Turns left',
   'Уйти без потери жизни. Добыча останется на поле. Кроме боссов.': 'Leave without losing a life. Forfeit loot. Excludes bosses.',
   'Один враг не мешает сбору, но не даёт добычи. Кроме боссов.': 'Bypass one enemy. No loot from that enemy. Excludes bosses.',
