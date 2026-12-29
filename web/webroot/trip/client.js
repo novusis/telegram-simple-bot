@@ -2,7 +2,7 @@ import { reducedMotion, setQuality } from './quality.js?v=1'
 import { castEffect, scrollIds } from './spells.js?v=8'
 import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=19'
 // Import audio only here. Different URL versions create independent music players.
-import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=22'
+import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=23'
 import { casino, merchandise, merchantWheel, payouts, roll, turnWheel, wallet } from './shops.js?v=34'
 
 import { graphic } from './graphics.js'

@@ -27,3 +27,6 @@ env/
 /web/webroot/trip/rigs/**/*.glb
 /web/webroot/trip/comic/*.jpg
 /web/webroot/trip/*.jpg
+
+# Local copies of the Treasure Trip soundtrack.
+/web/webroot/trip/music/

@@ -46,15 +46,22 @@ const mediaRoot = 'https://storage.googleapis.com/download/storage/v1/b/treasure
 const trail = new URL('./music/adventure-trail.mp3', import.meta.url).href
 const mist = new URL('./music/secrets-of-the-ancient-forest.mp3', import.meta.url).href
 const pass = new URL('./music/march-to-battle.mp3', import.meta.url).href
+const slowFile = 'slow-move-treasure-trip.mp3'
+const slow = ['localhost', '127.0.0.1', '[::1]'].includes(globalThis.location?.hostname)
+  ? new URL('./music/' + slowFile, import.meta.url).href
+  : soundtrack + slowFile
 
 // In map order. Keep each chapter stable, including visits from the map.
 function shuffleChapters() {
   const route = []
   for (const choices of [
-    [gameplay], [mist, pass], [trail], [pass, mist], [mist, gameplay],
-    [pass, mist], [mist, pass], [trail], [trail, mist], [mist, trail],
-    [trail, gameplay, pass], [pass, mist], [mist, trail], [trail, mist, gameplay],
-    [mist, trail], [pass], [trail, gameplay],
+    [gameplay], [mist, pass], [trail],
+    [slow], // Desert Lands
+    [mist, gameplay], [pass, mist], [mist, pass], [trail],
+    [slow], // Purple Hills
+    [mist, trail], [trail, gameplay, pass], [pass, mist],
+    [slow], // Underwater Palaces
+    [trail, mist, gameplay], [mist, trail], [pass], [trail, gameplay],
   ]) {
     const pool = choices.filter(url => url !== route.at(-1))
     route.push(pool[Math.floor(Math.random() * pool.length)])
