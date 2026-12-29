@@ -1,6 +1,6 @@
 import { reducedMotion } from './quality.js?v=1'
-import { scrollProp, scrollDrops, iceCoating, icePrison } from './spell-props.js?v=10'
-import { scrollIds } from './spells.js?v=8'
+import { scrollProp, scrollDrops, iceCoating, icePrison } from './spell-props.js?v=11'
+import { scrollIds } from './spells.js?v=9'
 import * as T from './vendor/three.module.min.js'
 import { roadside, stride, journey, departure, glow } from './journey.js?v=30'
 import { summon, enchant } from './magic.js?v=3'
@@ -498,7 +498,7 @@ export function createStage(canvas, targets) {
         slot.yaw = T.MathUtils.degToRad(inward * (id === 'merchant' ? 7 : 25) + T.MathUtils.randFloatSpread(10))
       }
       slot.magic.reset(false, 0)
-      slot.birth = instant || slot.previewBoss ? -Infinity : performance.now()
+      slot.birth = instant || slot.previewBoss || frozen ? -Infinity : performance.now()
       display(slot)
     }
     prepareAhead()

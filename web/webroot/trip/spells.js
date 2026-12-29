@@ -1,10 +1,17 @@
-// Spell art is drawn in CSS pixels on top of the world. Resolve at impact
-// so that the confirmed board appears under the fading particles.
 export const scrollIds = ['armageddon', 'gold', 'escape', 'freeze']
 const colors = { armageddon: '#ff6524', gold: '#ffc02a', freeze: '#5fdcff' }
 const tau = Math.PI * 2
 const unit = n => Math.min(1, Math.max(0, n))
 const ease = n => 1 - (1 - unit(n)) ** 3
+
+// Freezing the last occupant advances the server immediately. Reconstruct
+// only the outgoing board for the time it remains visible on the road.
+export function frozenBoard(board, index) {
+  const slots = [...board.slots]
+  const frozen = { ...board.frozen, [index]: slots[index] }
+  slots[index] = 'empty'
+  return { ...board, slots, frozen }
+}
 
 // Paint nested silhouettes from the cool rim to the white-hot centre.
 // The tips bend independently while the base stays welded to the rock.
@@ -76,6 +83,8 @@ function meteor(c, x, y, r, length, heading, t) {
   c.restore()
 }
 
+// Show the confirmed board at impact. If Freeze clears the field, keep the
+// outgoing board in view until the last shards have fallen.
 export function castEffect(game, spell, targets, sound) {
   const bounds = game.getBoundingClientRect()
   const { width: w, height: h } = bounds
@@ -288,11 +297,14 @@ export function castEffect(game, spell, targets, sound) {
   }
   game.append(canvas)
   const start = performance.now()
-  return new Promise(resolve => {
-    let landed = false
+  let land
+  const landed = new Promise(resolve => { land = resolve })
+  const finished = new Promise(resolve => {
+    let hitAt
     function frame(now) {
       const t = Math.max(0, now - start)
-      const tail = unit((t - impact) / 760)
+      // Start the fade on the actual impact frame, even after a long stall.
+      const tail = hitAt == null ? 0 : unit((now - hitAt) / 760)
       c.clearRect(0, 0, w, h)
       c.globalCompositeOperation = 'source-over'
       c.globalAlpha = .37 * unit(t / 200) * (1 - tail)
@@ -303,17 +315,19 @@ export function castEffect(game, spell, targets, sound) {
         if (t < impact) charge(x, y, t / impact)
         else after(x, y, tail)
       }
-      if (!landed && t >= impact) {
-        landed = true
-        resolve()
+      if (hitAt == null && t >= impact) {
+        hitAt = now
+        land()
         sound({ armageddon: 'fight', gold: 'coin-tick', freeze: 'unlock' }[spell])
       }
       if (tail < 1 && canvas.isConnected) requestAnimationFrame(frame)
       else {
         canvas.remove()
+        if (hitAt == null) land()
         resolve()
       }
     }
     requestAnimationFrame(frame)
   })
+  return { landed, finished }
 }

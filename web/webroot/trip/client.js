@@ -1,8 +1,8 @@
 import { reducedMotion, setQuality } from './quality.js?v=1'
-import { castEffect, scrollIds } from './spells.js?v=8'
+import { castEffect, frozenBoard, scrollIds } from './spells.js?v=9'
 import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=19'
 // Import audio only here. Different URL versions create independent music players.
-import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic } from './audio.js?v=23'
+import { sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic, setDialogOpen } from './audio.js?v=24'
 import { casino, merchandise, merchantWheel, payouts, roll, turnWheel, wallet } from './shops.js?v=34'
 
 import { graphic } from './graphics.js'
@@ -28,6 +28,11 @@ for (const name of ['comic/1', 'comic/2', 'comic/4', 'comic/princess']) {
 }
 
 const $ = (selector) => document.querySelector(selector)
+// Settings and checkout can sit above another window and close via Escape.
+const dialogObserver = new MutationObserver(() => setDialogOpen(!!$('#modal:not([hidden]), dialog[open]')))
+for (const panel of document.querySelectorAll('#modal, dialog')) {
+  dialogObserver.observe(panel, { attributeFilter: ['hidden', 'open'] })
+}
 $('#client-version').textContent = 'v' + $('meta[name="application-version"]').content
 const itemNames = () => ({
   coin: tr('Монета'),
@@ -643,6 +648,12 @@ function redraw(prev, instant = false) {
   stage?.sync(s, prev, heldScroll, instant)
   $('#game').classList.toggle('flat', !stage)
 }
+function drawEmpty(button, frozen) {
+  button.className = frozen ? 'empty frozen' : 'empty'
+  button.disabled = heldScroll !== 'gold'
+  button.replaceChildren()
+  button.setAttribute('aria-label', frozen ? names.freeze + ' · ' + names[frozen] : tr('Пусто'))
+}
 function drawControls(s) {
   const enemy = s.slots.find((id) => s.enemies[id])
   const loot = s.slots.some((id) => id !== 'empty' && !s.shops[id])
@@ -665,19 +676,18 @@ function drawControls(s) {
     b.hidden = i >= s.slots.length
     const id = s.slots[i] ?? 'empty',
       danger = s.enemies[id]
-    b.className = danger ? 'danger' : id === 'empty' ? 'empty' : ''
+    if (id === 'empty') return drawEmpty(b, s.frozen?.[i])
+    b.className = danger ? 'danger' : ''
     const isBoss = s.boss?.enemy === id
     b.classList.toggle('boss', isBoss)
     b.classList.toggle('merchant', id === 'merchant')
     const doubled = s.doubleGold && isTreasure(id)
     const label = doubled ? names[id] + ' ×2' : isBoss ? s.boss[language] : slotLabel(id, s.slots)
-    if (s.frozen?.[i]) b.classList.add('frozen')
-    b.disabled = id === 'empty' && heldScroll !== 'gold'
+    b.disabled = false
     b.replaceChildren()
     if (!stage && scrollIds.includes(id)) b.append(el('i', '', 'parchment on-field ' + id))
-    if (id !== 'empty') b.append(el('span', label + (danger ? '  −' + danger.damage : '')))
-    else b.setAttribute('aria-label', s.frozen?.[i] ? names.freeze + ' · ' + names[s.frozen[i]] : tr('Пусто'))
-    if (id !== 'empty') b.removeAttribute('aria-label')
+    b.append(el('span', label + (danger ? '  −' + danger.damage : '')))
+    b.removeAttribute('aria-label')
   })
   $('#main').dataset.act = enemy ? 'fight_weapon' : loot ? 'collect_all' : 'walk'
   $('#main').classList.toggle('fight', !!enemy)
@@ -757,7 +767,7 @@ function scrollCards(store = false) {
   }
   return cards
 }
-async function showSpell(action) {
+async function showSpell(action, next) {
   close()
   const [, spell, target] = action.split(':')
   const affected = targets.filter((_, i) => {
@@ -765,12 +775,20 @@ async function showSpell(action) {
     if (target) return target === 'slot' + (i + 1)
     return spell === 'gold' ? isTreasure(id) : state.enemies[id]
   })
-  if (reducedMotion) {
-    notify(names[spell], 900)
-    return
+  let effect
+  if (reducedMotion) notify(names[spell], 900)
+  else {
+    stage?.cast()
+    effect = castEffect($('#game'), spell, affected, sound)
+    await effect?.landed
   }
-  stage?.cast()
-  await castEffect($('#game'), spell, affected, sound)
+  if (spell === 'freeze' && next.step !== state.step) {
+    const i = targets.indexOf(affected[0])
+    const outgoing = frozenBoard(state, i)
+    drawEmpty(targets[i], outgoing.frozen[i])
+    stage?.sync(outgoing, state, heldScroll)
+    await (effect?.finished ?? delay(240))
+  }
 }
 function inventory() {
   const spells = scrollCards()
@@ -1355,7 +1373,7 @@ async function prepareLocation(zone, enter = false) {
           loadPainting(data.zone)
           update(10)
         }),
-        stage ? null : import('./scene.js?v=88')
+        stage ? null : import('./scene.js?v=89')
           .then(m => { stage = m.createStage($('#world'), targets) })
           .catch(() => notify(tr('Режим без 3D'))),
       ])
@@ -1771,7 +1789,7 @@ async function act(a, pending) {
   if (a.startsWith('cast:')) {
     clearTimeout(pending)
     document.body.classList.remove('waiting')
-    if (a !== 'cast:escape') await showSpell(a)
+    if (a !== 'cast:escape') await showSpell(a, next)
   }
   if (next.invoice) {
     state = next
@@ -1845,7 +1863,7 @@ async function act(a, pending) {
   if (defeatEnemy) {
     const contact = countered && stage?.finishingJab()
     if (contact) await delay(contact)
-    defeat(id)
+    defeat(id, hurt)
     await stage?.defeat()
   }
   state = next

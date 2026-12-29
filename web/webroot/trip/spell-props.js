@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.min.js'
-import { scrollIds } from './spells.js?v=8'
+import { scrollIds } from './spells.js?v=9'
 
 const atlas = new URL('./scrolls.png', import.meta.url).href
 

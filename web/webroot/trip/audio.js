@@ -4,6 +4,7 @@ let context,
   noise,
   restoreVolume,
   volume = musicLevel,
+  dialogOpen = false,
   musicEnabled = true,
   enabled = true
 try {
@@ -79,9 +80,16 @@ if (tabs) {
   track.addEventListener('play', () => tabs.postMessage('playing'))
 }
 
-function setLevel(level) {
+function updateVolume() {
+  const level = restoreVolume ? musicLevel * .1 : volume * (dialogOpen ? .75 : 1)
   track.volume = level
   scoreGain?.gain.setTargetAtTime(level, context.currentTime, .035)
+}
+
+export function setDialogOpen(open) {
+  if (open === dialogOpen) return
+  dialogOpen = open
+  updateVolume()
 }
 
 function stopMusic() {
@@ -103,7 +111,7 @@ function playFile() {
 
 async function playMusic() {
   if (!musicEnabled || loading || loop || !track.paused) return
-  setLevel(restoreVolume ? musicLevel * .1 : volume)
+  updateVolume()
   if (source === titleUrl || source === bossUrl || !context) return playFile()
 
   // Loop decoded samples without a media-element seek at the seam.
@@ -129,7 +137,7 @@ async function playMusic() {
   scoreGain = context.createGain()
   scoreGain.gain.value = 0
   loop.connect(scoreGain).connect(context.destination)
-  setLevel(restoreVolume ? musicLevel * .1 : volume)
+  updateVolume()
   started = context.currentTime - offset
   loop.start(0, offset)
   tabs?.postMessage('playing')
@@ -149,16 +157,16 @@ export function music(scene, zone) {
     source = next
     wake()
   }
-  if (!restoreVolume) setLevel(volume)
+  updateVolume()
 }
 function duck(seconds) {
   if (!loop && track.paused && !loading) return
   clearTimeout(restoreVolume)
-  setLevel(musicLevel * .1)
   restoreVolume = setTimeout(() => {
     restoreVolume = null
-    setLevel(volume)
+    updateVolume()
   }, seconds * 1000)
+  updateVolume()
 }
 
 let telegramActive = true
@@ -230,9 +238,9 @@ function coins(spending, delay = 0) {
   })
 }
 
-export function defeat(enemy) {
+export function defeat(enemy, hurt) {
   if (!enabled || context?.state !== 'running') return
-  duck(0.66)
+  if (!hurt) duck(0.66)
   if (enemy === 'enemy_rat') {
     note(1150, 0, .13, 'triangle', .12, 1810)
     note(1580, .1, .18, 'triangle', .09, 510)
@@ -291,7 +299,7 @@ export function sound(id) {
     if (enabled) wake()
   }
   if (!enabled || context?.state !== 'running') return
-  if (['victory', 'damage', 'end'].includes(id)) duck(id === 'end' ? 1.55 : 0.53)
+  if (id === 'victory' || id === 'end') duck(id === 'end' ? 1.55 : 0.53)
   if (id === 'unlock') {
     note(225, 0, .065, 'triangle', .13)
     note(940, .046, .11, 'sine', .07)
