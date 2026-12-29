@@ -1,7 +1,8 @@
 import * as T from './vendor/three.module.min.js'
 import { GLTFLoader, clone } from './vendor/rigs.js'
 
-import { graphic } from './graphics.js?v=5'
+import { graphic } from './graphics.js?v=6'
+import { loadResource } from './resources.js?v=1'
 
 const files = {
   merchant: 'cast/merchant',
@@ -93,28 +94,34 @@ function gripStaff({ scene, animations }) {
   })
 }
 
-async function load(url) {
-  for (let attempt = 0; ; attempt++) {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 15000)
-    try {
-      const response = await fetch(new Request(url, { signal: controller.signal, cache: attempt ? 'reload' : 'default' }))
-      if (!response.ok) throw new Error('HTTP ' + response.status)
-      return await loader.parseAsync(await response.arrayBuffer(), '')
-    } catch (error) {
-      if (attempt >= 2) throw error
-    } finally {
-      clearTimeout(timer)
-    }
-    await new Promise(resolve => setTimeout(resolve, 650 * 3 ** attempt))
+function parseModel(bytes) {
+  // Reject truncated GLBs even if the response had no Content-Length.
+  const header = new DataView(bytes)
+  if (header.getUint32(0, true) !== 0x46546c67 || header.getUint32(8, true) !== bytes.byteLength) {
+    throw new Error('Invalid GLB')
   }
+  return loader.parseAsync(bytes, '')
 }
 
 export function createActors(ready, resolve = graphic) {
   const assets = new Map()
   const pending = new Map()
+  const failed = new Map()
+  const queue = []
+  let active = 0
+  async function load(url) {
+    // Limit simultaneous downloads and texture decodes on mobile.
+    if (active >= 4) await new Promise(resolve => queue.push(resolve))
+    else active++
+    try {
+      return await loadResource(url, parseModel)
+    } finally {
+      if (queue.length) queue.shift()()
+      else active--
+    }
+  }
   function request(id) {
-    if (!supported.has(id)) return
+    if (!supported.has(id) || failed.get(id) > Date.now()) return
     if (!assets.has(id) && !pending.has(id)) {
       const file = files[id] || id
       const url = resolve('rigs/' + file + '.glb')
@@ -140,8 +147,10 @@ export function createActors(ready, resolve = graphic) {
         })
         assets.set(id, asset)
         ready(id)
-      }).catch(error => console.warn('Model unavailable', id, error))
-        .finally(() => pending.delete(id))
+      }).catch(error => {
+        failed.set(id, Date.now() + 30000)
+        console.warn('Model unavailable', id, error)
+      }).finally(() => pending.delete(id))
       pending.set(id, task)
     }
     return assets.get(id)
@@ -156,6 +165,7 @@ export function createActors(ready, resolve = graphic) {
   }
   return {
     request,
+    retryFailed() { failed.clear() },
     preload(ids) {
       for (const id of ids) request(id)
       return [...new Set(ids)].map(id => pending.get(id)).filter(Boolean)

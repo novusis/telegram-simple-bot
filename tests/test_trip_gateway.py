@@ -1,4 +1,5 @@
 import os
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -51,6 +52,54 @@ class TripGatewayTests(unittest.IsolatedAsyncioTestCase):
                     503,
                 )
                 self.assertEqual((await client.get("/trip/")).status, 200)
+
+    async def test_trip_asset_cache(self):
+        app = WebServer(None, {}).create_app()
+        async with TestClient(TestServer(app)) as client:
+            for url, expected in (
+                ("/trip/", "no-cache"),
+                ("/trip/index.html?v=1", "no-cache"),
+                ("/trip/client.js?v=123", "public, max-age=86400"),
+                ("/trip/style.css?v=42", "public, max-age=86400"),
+                ("/trip/client.js", "no-cache"),
+                ("/trip/style.css", "no-cache"),
+                ("/trip/client.js?v=latest", "no-cache"),
+                ("/trip/client.js?v=1&v=2", "no-cache"),
+                ("/trip/client.js?v=1&retry=2", "no-cache"),
+                ("/trip/gear.webp?v=1", None),
+                ("/site/style.css?v=1", None),
+            ):
+                with self.subTest(url=url):
+                    response = await client.head(url)
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(response.headers.get("Cache-Control"), expected)
+
+            page = await client.head("/trip/")
+            cached = await client.get("/trip/", headers={"If-None-Match": page.headers["ETag"]})
+            self.assertEqual(cached.status, 304)
+            self.assertEqual(cached.headers["Cache-Control"], "no-cache")
+
+    async def test_retry_scripts_stay_in_trip(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        trip = root / "trip"
+        (trip / "vendor").mkdir(parents=True)
+        (trip / "client.js").write_text("import './vendor/three.module.min.js'")
+        (trip / "vendor/three.module.min.js").write_text("// vendor")
+        (trip / "data.json").write_text("{}")
+        (root / "outside.js").write_text("// other site")
+        (trip / "link.js").symlink_to(root / "outside.js")
+        app = WebServer(None, {"webroot": root}).create_app()
+        async with TestClient(TestServer(app)) as client:
+            for attempt, name in ((1, "client.js"), (23, "vendor/three.module.min.js")):
+                response = await client.get(f"/trip/_retry/{attempt}/{name}?v=5")
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.headers["Cache-Control"], "no-cache")
+                self.assertIn("javascript", response.content_type)
+                self.assertEqual(await response.read(), (trip / name).read_bytes())
+            for path in ("x/client.js", "1/play", "1/data.json", "1/link.js", "1/..%2Foutside.js",
+                         "1/vendor%2F..%2Fclient.js", "1/missing.js"):
+                with self.subTest(path=path):
+                    self.assertEqual((await client.get("/trip/_retry/" + path)).status, 404)
 
     async def test_trip(self):
         calls = []

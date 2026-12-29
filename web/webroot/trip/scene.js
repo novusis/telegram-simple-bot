@@ -1,5 +1,5 @@
-import { reducedMotion } from './quality.js?v=1'
-import { scrollProp, scrollDrops, iceCoating, icePrison } from './spell-props.js?v=11'
+import { createActors } from './actors.js?v=24'
+import { scrollProp, scrollDrops, iceCoating, icePrison } from './spell-props.js?v=12'
 import { scrollIds } from './spells.js?v=9'
 import * as T from './vendor/three.module.min.js'
 import { roadside, stride, journey, departure, glow } from './journey.js?v=30'
@@ -14,7 +14,7 @@ function fistReach(phase) {
   return T.MathUtils.smoothstep(phase, .16, .49) * (1 - T.MathUtils.smoothstep(phase, .54, 1))
 }
 
-export function createStage(canvas, targets) {
+export function createStage(canvas, targets, quality) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: false, alpha: true })
   const effects = enchant(renderer)
   const scene = new T.Scene(),
@@ -131,7 +131,7 @@ export function createStage(canvas, targets) {
   function showAhead(t, move) {
     if (!previousSlots) return
     if (!move) aheadSince ??= t
-    const rise = reducedMotion ? 1 : T.MathUtils.smoothstep(t - aheadSince, 0, .55)
+    const rise = quality.reducedMotion ? 1 : T.MathUtils.smoothstep(t - aheadSince, 0, .55)
     for (const slot of previousSlots) {
       const { group, actor, prop, i } = slot
       group.visible = !move && slot.previewBoss && !!actor
@@ -142,7 +142,7 @@ export function createStage(canvas, targets) {
       prop.position.set(0, .045, 0)
       prop.rotation.set(-.23, -Math.sign(group.position.x) * .139, 0)
       prop.scale.setScalar(enemyScale * enemySize(slot) * (i === center ? 1.5 : 1))
-      actor.pose(reducedMotion ? 0 : t * .84 + i * .53)
+      actor.pose(quality.reducedMotion ? 0 : t * .84 + i * .53)
     }
   }
   function enemySize({ i, id }) {
@@ -182,7 +182,7 @@ export function createStage(canvas, targets) {
       placeSlot(slot, slot.originZ + distance)
     }
   }
-  let actors, equipped, bow, portraitRenderer
+  let equipped, bow, portraitRenderer
   const swingTime = 330, jabTime = 360
   const jabTarget = new T.Vector3()
   let jabStart = -Infinity
@@ -376,7 +376,7 @@ export function createStage(canvas, targets) {
     slot.shade.visible = false
     if (id === 'empty' || slot.taken) return
     const isScroll = scrollIds.includes(id)
-    if (!isScroll && !actors?.request(id)) {
+    if (!isScroll && !actors.request(id)) {
       slot.magic.reset(true, slot.enemy ? 1 : .82)
       return
     }
@@ -420,7 +420,7 @@ export function createStage(canvas, targets) {
       hand.add(weapon)
       return
     }
-    if (!id || !actors?.request(id) || !arms[0].glove) return
+    if (!id || !actors.request(id) || !arms[0].glove) return
     if (id === 'item_bow') {
       arms[0].archery ??= actors.bow()
       bow = arms[0].archery
@@ -433,38 +433,30 @@ export function createStage(canvas, targets) {
     }
     hand.add(weapon)
   }
-  const actorsReady = import('./actors.js?v=23')
-    .then(({ createActors }) => {
-      actors = createActors(id => {
-        if (id === 'glove') {
-          for (const arm of arms) {
-            arm.glove = actors.glove()
-            arm.glove.root.traverse(dressArm)
-            arm.sleeve.visible = !arm.glove.forearm
-            if (arm.glove.forearm) arm.glove.root.scale.setScalar(.79)
-            arm.part.add(arm.glove.root)
-          }
-        }
-        // The player may already be in a different zone or have switched weapons.
-        for (const slot of slots) if (slot.id === id) display(slot)
-        if (!passing && previousSlots) {
-          for (const slot of previousSlots) if (slot.previewBoss && slot.id === id) display(slot)
-        }
-        if (equipped === id || id === 'glove') equip(equipped)
-        path.refresh(id)
-      })
-      actors.request('glove')
-      path.connect(actors)
-      for (const slot of slots) actors.request(slot.id)
-      if (upcomingBoss) actors.request(upcomingBoss)
-      actors.request(equipped)
-    })
-    .catch(error => console.warn('3D library unavailable', error))
+  const actors = createActors(id => {
+    if (id === 'glove') {
+      for (const arm of arms) {
+        arm.glove = actors.glove()
+        arm.glove.root.traverse(dressArm)
+        arm.sleeve.visible = !arm.glove.forearm
+        if (arm.glove.forearm) arm.glove.root.scale.setScalar(.79)
+        arm.part.add(arm.glove.root)
+      }
+    }
+    // The player may already be in a different zone or have switched weapons.
+    for (const slot of slots) if (slot.id === id) display(slot)
+    if (!passing && previousSlots) {
+      for (const slot of previousSlots) if (slot.previewBoss && slot.id === id) display(slot)
+    }
+    if (equipped === id || id === 'glove') equip(equipped)
+    path.refresh(id)
+  })
+  path.connect(actors)
   function sync(state, prev, heldScroll, instant) {
     const next = !prev || prev.step !== state.step
     if (next) {
       clearPassing()
-      if (visible && prev?.zone === state.zone && !instant && !reducedMotion) passBoard()
+      if (visible && prev?.zone === state.zone && !instant && !quality.reducedMotion) passBoard()
     }
     attack = false
     recoilStart = counterStart = -Infinity
@@ -580,7 +572,7 @@ export function createStage(canvas, targets) {
         trip.onCovered = null
       }
     }
-    sparks.visible = !reducedMotion
+    sparks.visible = !quality.reducedMotion
     if (sparks.visible) {
       const positions = motes.attributes.position
       for (let i = 0; i < positions.count; i++) {
@@ -595,8 +587,8 @@ export function createStage(canvas, targets) {
       }
       positions.needsUpdate = true
     }
-    iceTime.value = reducedMotion ? -1 : t
-    sweep.value = reducedMotion ? -10 : (t % 3.2) * 2.9 - 1.3
+    iceTime.value = quality.reducedMotion ? -1 : t
+    sweep.value = quality.reducedMotion ? -10 : (t % 3.2) * 2.9 - 1.3
     for (const { group, prop, id, i, birth, shade, loot, building, yaw } of slots) {
       const emerging = passing && slots[i].previewBoss
       if (emerging) {
@@ -606,7 +598,7 @@ export function createStage(canvas, targets) {
         if (move && !trip.chapter) group.position.y -= 1.86 * (1 - move.fade)
       }
       group.visible = emerging || !move || move.fade > 0
-      if (group.visible) slots[i].magic.update(now, reducedMotion, slots[i].taken)
+      if (group.visible) slots[i].magic.update(now, quality.reducedMotion, slots[i].taken)
       if (!prop) continue
       const weaponDrop = id.startsWith('item_') && id !== 'item_smarty_hat'
       const a = t * 2.7 + (loot ? 0 : i * 2)
@@ -640,7 +632,7 @@ export function createStage(canvas, targets) {
         if (lid) lid.rotation.x = -opened * 1.78
       }
       if (id === 'merchant') {
-        slots[i].actor.pose(reducedMotion ? 0 : t)
+        slots[i].actor.pose(quality.reducedMotion ? 0 : t)
       } else if (slots[i].actor) {
         const actor = slots[i].actor
         prop.rotation.x = slots[i].frozen ? -.1 : -.23
@@ -655,7 +647,7 @@ export function createStage(canvas, targets) {
         } else if (selected && Number.isFinite(counterStart) && counter < 0)
           actor.pose(t, 'Dodge', 1 + (now - counterStart) / dodgeTime)
         else if (selected && counter <= 1) actor.pose(t, 'Attack', counter)
-        else actor.pose(reducedMotion ? 0 : t * .84 + i * .53)
+        else actor.pose(quality.reducedMotion ? 0 : t * .84 + i * .53)
         prop.position.y = .045 + strike * .52
         prop.position.z = -.15 * focus + strike * .9 - pull * .16
         if (slots[i].frozen) prop.rotation.y = -Math.sign(group.position.x) * .2
@@ -675,7 +667,7 @@ export function createStage(canvas, targets) {
     const jabPhase = (now - jabStart) / jabTime
     const phase = elapsed / swingTime
     const punch = hit > 0 && punchSide !== 0 && !weapon
-    const punchPose = punch && !reducedMotion ? fistPose(phase) : 0
+    const punchPose = punch && !quality.reducedMotion ? fistPose(phase) : 0
     const punchReach = punch ? fistReach(phase) : 0
     for (const { part, sleeve, s, glove } of arms) {
       const reaching = punch ? punchSide : attack || actionIndex % 2 !== 0 ? 1 : -1
@@ -688,16 +680,16 @@ export function createStage(canvas, targets) {
       const holding = s === 1 && weapon
       const drawing = s === -1 && hold
       let closure = holding ? 1 : drawing ? .96 : .65 + (attack ? .35 : -.65) * swing
-      let motion, progress = phase, blend = holding || reducedMotion ? 1 : Math.max(drawing || 0, swing)
-      const ready = !weapon && glove?.forearm && !reducedMotion && s === -1 ? .78 * (1 - swing) : 0
+      let motion, progress = phase, blend = holding || quality.reducedMotion ? 1 : Math.max(drawing || 0, swing)
+      const ready = !weapon && glove?.forearm && !quality.reducedMotion && s === -1 ? .78 * (1 - swing) : 0
       const guard = glove?.forearm ? T.MathUtils.lerp(ready, striking ? 0 : 1, strikePose) : 0
       if ((!weapon || jab) && glove?.forearm) {
         // Close the fingers before extending the arm. Keep the fist shut through contact.
-        const flex = reducedMotion ? 0 : T.MathUtils.smoothstep(Math.sin(t * 1.68 + s * .55), -.62, .75)
+        const flex = quality.reducedMotion ? 0 : T.MathUtils.smoothstep(Math.sin(t * 1.68 + s * .55), -.62, .75)
         motion = 'Fist'
         blend = Math.max(flex, strikePose, swing)
         closure = 1
-      } else if (swing && !reducedMotion) {
+      } else if (swing && !quality.reducedMotion) {
         if (jab) {
           motion = 'PunchL'
           progress = jabPhase
@@ -705,7 +697,7 @@ export function createStage(canvas, targets) {
         } else if (!attack) motion = holding ? undefined : 'PickUp'
         else if (holding) motion = axe ? 'Chop' : ['Slash', 'Backhand', 'Thrust'][actionIndex % 3]
         else motion = s === 1 ? 'PunchR' : 'PunchL'
-      } else if (drawing && !reducedMotion) {
+      } else if (drawing && !quality.reducedMotion) {
         motion = flight >= 0 ? 'BowRelease' : draw < 1 ? 'BowDraw' : 'BowAim'
         progress = flight >= 0 ? flight / flightTime : draw < 1 ? elapsed / drawTime : (elapsed - drawTime) % 2400 / 2400
       }
@@ -876,8 +868,6 @@ export function createStage(canvas, targets) {
   })
   return {
     async portrait(host, ids) {
-      await actorsReady
-      if (!actors) return
       await Promise.all(actors.preload(ids))
       if (!host.isConnected || ids.some(id => !actors.request(id))) return
       // Share one transparent canvas across chapters and results, independent of the board camera.
@@ -905,16 +895,16 @@ export function createStage(canvas, targets) {
           painter.render(cast, lens)
           last = now
         }
-        if (!reducedMotion) requestAnimationFrame(render)
+        if (!quality.reducedMotion) requestAnimationFrame(render)
       }
       render(performance.now())
     },
-    async preload(state, zone, cast) {
-      await actorsReady
-      return actors?.preload([
-        'glove', 'coin', 'live', 'armor', 'enemy', ...path.landmarks(zone),
-        ...state.slots, ...state.bag.map(item => item.id), ...cast,
-      ]) ?? []
+    preload(state, zone, cast, reconnect = false) {
+      if (reconnect) actors.retryFailed()
+      return actors.preload([
+        ...state.slots, ...Object.values(state.frozen ?? {}), 'glove',
+        state.bag.find(item => item.active)?.id, ...cast, state.ahead?.[center], ...path.landmarks(zone),
+      ])
     },
     sync,
     teleport(painting) {
@@ -971,19 +961,19 @@ export function createStage(canvas, targets) {
       slash = -1000
     },
     recoil() {
-      if (reducedMotion || !slots[actionIndex]?.actor) return 0
+      if (quality.reducedMotion || !slots[actionIndex]?.actor) return 0
       recoilStart = performance.now()
       return recoilTime
     },
     counter() {
-      if (reducedMotion || !slots[actionIndex]?.actor) return 180
+      if (quality.reducedMotion || !slots[actionIndex]?.actor) return 180
       // Bosses take the hit before countering, so they don't dodge it as well.
       const dodge = slots[actionIndex].boss ? 0 : dodgeTime
       counterStart = performance.now() + dodge
       return counterTime + dodge
     },
     finishingJab() {
-      if (reducedMotion || !arms[1].glove) return 0
+      if (quality.reducedMotion || !arms[1].glove) return 0
       const target = slots[actionIndex]
       target.group.localToWorld(jabTarget.set(0, target.boss ? 1.35 : .9, 0))
       jabStart = performance.now()
@@ -991,7 +981,7 @@ export function createStage(canvas, targets) {
     },
     defeat() {
       const slot = slots[actionIndex]
-      if (reducedMotion || !slot?.actor) return
+      if (quality.reducedMotion || !slot?.actor) return
       return new Promise(resolve => {
         death = { actor: slot.actor, start: performance.now(), resolve }
         if (!tick) tick = requestAnimationFrame(frame)

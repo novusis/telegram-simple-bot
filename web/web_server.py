@@ -1,6 +1,7 @@
 import asyncio
 import json
 import mimetypes
+import re
 from pathlib import Path
 
 from aiohttp import web
@@ -155,6 +156,15 @@ class WebServer:
     async def handle_file(self, request):
         rel_path = request.match_info.get("path", "")
         root, index = self._site_for_request(request)
+        if rel_path.startswith("trip/_retry/"):
+            # A new directory gives every relative import a fresh URL after a failed module load.
+            retry = re.fullmatch(r"trip/_retry/[0-9]+/((?:[\w-]+/)*[\w-][\w.-]*\.js)", rel_path)
+            if not retry:
+                raise web.HTTPNotFound()
+            script = self._resolve_file(root / "trip", retry[1], index)
+            if not script or script.suffix != ".js":
+                raise web.HTTPNotFound()
+            return web.FileResponse(script, headers={"Cache-Control": "no-cache"})
         if self.rubber and rel_path in ("rubber", "rubber/", "rubber/index.html"):
             return await self.rubber.page()
         if self._needs_directory_redirect(root, rel_path):
@@ -169,7 +179,14 @@ class WebServer:
         if not file_path:
             raise web.HTTPNotFound()
 
-        return web.FileResponse(file_path, headers=precompressed_headers(file_path))
+        response = web.FileResponse(file_path, headers=precompressed_headers(file_path))
+        if rel_path in ("trip/", "trip/index.html"):
+            response.headers["Cache-Control"] = "no-cache"
+        elif rel_path.startswith("trip/") and file_path.suffix in (".js", ".css"):
+            # Only release URLs use a single numeric version. Revalidate unversioned imports.
+            versioned = re.fullmatch(r"v=[0-9]+", request.query_string)
+            response.headers["Cache-Control"] = "public, max-age=86400" if versioned else "no-cache"
+        return response
 
     def _site_for_request(self, request):
         host = self._normalize_host(request.headers.get("Host", ""))

@@ -12,7 +12,6 @@ try {
   const savedMusic = localStorage.getItem('trip-music')
   musicEnabled = savedMusic === null ? enabled : savedMusic !== 'off'
 } catch {}
-document.body.classList.toggle('muted', !enabled)
 export function toggleMusic() {
   musicEnabled = !musicEnabled
   try {
@@ -44,12 +43,13 @@ const bossUrl = soundtrack + 'main-boss.m4a'
 const gameplay = soundtrack + 'main_gameplay2.m4a'
 // The GCS download API supports cross-origin decoding. Keep local files for playFile().
 const mediaRoot = 'https://storage.googleapis.com/download/storage/v1/b/treasure-trip/o/media%2F'
-const trail = new URL('./music/adventure-trail.mp3', import.meta.url).href
-const mist = new URL('./music/secrets-of-the-ancient-forest.mp3', import.meta.url).href
-const pass = new URL('./music/march-to-battle.mp3', import.meta.url).href
+const assetBase = globalThis.document?.baseURI || import.meta.url
+const trail = new URL('./music/adventure-trail.mp3', assetBase).href
+const mist = new URL('./music/secrets-of-the-ancient-forest.mp3', assetBase).href
+const pass = new URL('./music/march-to-battle.mp3', assetBase).href
 const slowFile = 'slow-move-treasure-trip.mp3'
 const slow = ['localhost', '127.0.0.1', '[::1]'].includes(globalThis.location?.hostname)
-  ? new URL('./music/' + slowFile, import.meta.url).href
+  ? new URL('./music/' + slowFile, assetBase).href
   : soundtrack + slowFile
 
 // In map order. Keep each chapter stable, including visits from the map.
@@ -74,10 +74,19 @@ let source = titleUrl
 const track = new Audio()
 track.loop = true
 let loop, scoreGain, loading, decoded, offset = 0, started = 0
-const tabs = window.BroadcastChannel && new BroadcastChannel('treasure-trip-music')
-if (tabs) {
-  tabs.onmessage = stopMusic
-  track.addEventListener('play', () => tabs.postMessage('playing'))
+let tabs
+export function initAudio() {
+  document.body.classList.toggle('muted', !enabled)
+  try {
+    tabs = new BroadcastChannel('treasure-trip-music')
+    tabs.onmessage = stopMusic
+    track.addEventListener('play', () => tabs.postMessage('playing'))
+  } catch {} // Storage can be disabled in WebViews.
+  window.addEventListener('pagehide', pauseAudio)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pauseAudio()
+    else wake()
+  })
 }
 
 function updateVolume() {
@@ -189,17 +198,15 @@ export function bindTelegramAudio(app) {
   })
 }
 
-window.addEventListener('pagehide', pauseAudio)
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) pauseAudio()
-  else wake()
-})
-
 export function wake() {
   if (document.hidden || !telegramActive) return
   if (!window.AudioContext) return playMusic()
   if (!context) {
-    context = new AudioContext()
+    try {
+      context = new AudioContext()
+    } catch {
+      return playMusic()
+    }
     master = context.createGain()
     master.connect(context.destination)
     noise = context.createBuffer(1, context.sampleRate, context.sampleRate)

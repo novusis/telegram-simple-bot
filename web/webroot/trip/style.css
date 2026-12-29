@@ -1034,6 +1034,7 @@ main:has(#chapter.summary) #world {
   text-shadow: 0 2px 3px #091220;
   font-size: clamp(13px, 3.5vmin, 18px);
 }
+#splash button { margin-top: 16px }
 .splash-title {
   position: relative;
   width: calc(100 * var(--unit));

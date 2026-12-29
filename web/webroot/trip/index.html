@@ -11,22 +11,62 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
     />
     <meta name="theme-color" content="#11263a" />
-    <meta name="application-version" content="0.5.18" />
+    <meta name="application-version" content="0.5.19" />
     <meta name="graphics-version" content="60614f6386d19be3" />
     <link rel="preconnect" href="https://storage.googleapis.com" />
     <title>Treasure Trip</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="style.css?v=65" />
-    <link rel="stylesheet" href="shops.css?v=29" />
+    <link rel="modulepreload" href="client.js?v=156" fetchpriority="high" />
+    <!-- Don't let a pending stylesheet block the recovery script. -->
+    <link rel="preload" as="style" href="style.css?v=66" />
+    <link rel="preload" as="style" href="shops.css?v=29" />
+    <style id="boot-style">
+      body { margin: 0; background: #102637; color: #ffe7af; text-align: center; font: 16px sans-serif }
+      body:not(.cover-ready) main { visibility: hidden }
+      #splash { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center }
+      #splash img { max-width: min(90vw, 52vh) }
+      #splash button { margin-top: 16px; font: inherit; padding: 8px 18px }
+      #splash [hidden] { display: none }
+    </style>
     <script>
-      if (location.hash.includes('tgWebAppData')) {
-        const api = document.createElement('script')
-        api.src = 'https://telegram.org/js/telegram-web-app.js'
-        api.onload = () => {
-          window.Telegram.WebApp.ready()
-          window.Telegram.WebApp.expand()
+      // Restore failed menu and story images even when they precede the client script.
+      const imageRetries = new WeakMap()
+      function retryImage(img) {
+        if (!img.isConnected || !img.complete || img.naturalWidth || !img.src) return
+        const attempt = imageRetries.get(img) || 0
+        if (attempt >= 2 || !navigator.onLine) return
+        imageRetries.set(img, attempt + 1)
+        setTimeout(() => {
+          if (img.isConnected && !img.naturalWidth) img.src = img.src
+        }, 650 * (attempt + 1))
+      }
+      document.addEventListener('error', event => {
+        if (event.target instanceof HTMLImageElement) retryImage(event.target)
+      }, true)
+      window.addEventListener('online', () => {
+        for (const img of document.images) {
+          imageRetries.delete(img)
+          retryImage(img)
         }
-        document.head.append(api)
+      })
+
+      if (location.hash.includes('tgWebAppData')) {
+        function loadTelegram(attempt) {
+          const api = document.createElement('script')
+          api.src = 'https://telegram.org/js/telegram-web-app.js'
+          api.onload = () => {
+            window.Telegram.WebApp.ready()
+            window.Telegram.WebApp.expand()
+            window.dispatchEvent(new Event('telegram-ready'))
+          }
+          api.onerror = () => {
+            api.remove()
+            if (attempt < 2) setTimeout(() => loadTelegram(attempt + 1), 800 * (attempt + 1))
+            else window.addEventListener('online', () => loadTelegram(0), { once: true })
+          }
+          document.head.append(api)
+        }
+        loadTelegram(0)
       }
     </script>
   </head>
@@ -354,12 +394,13 @@
       </div>
       <div class="splash-track" aria-hidden="true"></div>
       <span data-ru="Загрузка…">Loading…</span>
+      <button type="button" hidden>Retry</button>
     </div>
     <main inert>
       <section id="intro" aria-label="Treasure Trip">
         <div class="menu-art" aria-hidden="true">
-          <img class="valley" src="menu-valley.webp" alt="" fetchpriority="high" />
-          <img class="heroes" src="menu-heroes.webp" alt="" fetchpriority="high" />
+          <img class="valley" src="menu-valley.webp" alt="" />
+          <img class="heroes" src="menu-heroes.webp" alt="" />
           <img class="branch left" src="menu-branch.webp" alt="" />
           <img class="branch right" src="menu-branch.webp" alt="" />
           <img class="menu-title" src="treasure-title.webp" alt="" />
@@ -504,6 +545,112 @@
       <div id="toast" hidden></div>
     </main>
     <span id="client-version"></span>
-    <script type="module" src="client.js?v=155"></script>
+    <script>
+      // Runs even when the client module or one of its imports never arrives.
+      const splash = document.querySelector('#splash')
+      const statusText = splash.querySelector('span')
+      const retryButton = splash.querySelector('button')
+      const ru = navigator.language?.startsWith('ru')
+      const loadingText = ru ? 'Загрузка…' : 'Loading…'
+      retryButton.textContent = ru ? 'Повторить' : 'Retry'
+      let retryId = 0
+
+      async function timed(task, ms) {
+        let timer
+        try {
+          return await Promise.race([task, new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('Load timeout')), ms)
+          })])
+        } finally {
+          clearTimeout(timer)
+        }
+      }
+
+      // A failed child import stays in the document's module map. A new directory
+      // gives every relative import a fresh URL, including nested dependencies.
+      function moduleLoader(file, timeout = 15000) {
+        let path = './', loaded, resolve
+        const ready = new Promise(done => { resolve = done })
+        return async () => {
+          if (loaded) return loaded
+          try {
+            // import() cannot be aborted. A late success can still win a later attempt.
+            const task = import(path + file).then(module => {
+              loaded ??= module
+              resolve(loaded)
+              return loaded
+            })
+            return await timed(Promise.race([task, ready]), timeout)
+          } catch (error) {
+            path = './_retry/' + ++retryId + '/'
+            throw error
+          }
+        }
+      }
+
+      function stylesheet(preload) {
+        let loaded = false, attempts = 0
+        return async () => {
+          if (loaded) return
+          const link = document.createElement('link')
+          link.rel = 'stylesheet'
+          link.href = preload.href + (attempts ? '&retry=' + attempts : '')
+          attempts++
+          try {
+            await timed(new Promise((resolve, reject) => {
+              link.onload = resolve
+              link.onerror = reject
+              preload.after(link)
+            }), 6000)
+            loaded = true
+          } finally {
+            if (!loaded) link.remove()
+          }
+        }
+      }
+
+      const styles = [...document.querySelectorAll('link[as=style]')].map(stylesheet)
+      const loadClient = moduleLoader(document.querySelector('link[rel=modulepreload]').getAttribute('href'), 5500)
+      let starting = false
+      async function boot() {
+        if (starting) return
+        starting = true
+        retryButton.hidden = true
+        statusText.textContent = loadingText
+        const started = performance.now()
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (attempt) {
+            statusText.textContent = ru ? 'Восстанавливаем загрузку…' : 'Retrying download…'
+            await new Promise(resolve => setTimeout(resolve, 500 * attempt))
+          }
+          const results = await Promise.allSettled([
+            loadClient(),
+            ...styles.map(load => load()),
+          ])
+          if (results.every(result => result.status === 'fulfilled')) {
+            window.removeEventListener('online', boot)
+            document.querySelector('#boot-style').remove()
+            statusText.textContent = 'Loading…'
+            try {
+              results[0].value.start(moduleLoader('scene.js?v=90'))
+            } catch (error) {
+              // After partial initialization it is unsafe to install handlers twice.
+              console.error('Could not start the game', error)
+              statusText.textContent = ru ? 'Не удалось запустить игру' : 'Could not start the game'
+              retryButton.onclick = () => location.reload()
+              retryButton.hidden = false
+            }
+            return
+          }
+          if (!navigator.onLine || performance.now() - started > 8500) break
+        }
+        starting = false
+        statusText.textContent = ru ? 'Не удалось загрузить игру. Проверь связь.' : 'Could not load the game. Check your connection.'
+        retryButton.hidden = false
+      }
+      retryButton.onclick = boot
+      window.addEventListener('online', boot)
+      boot()
+    </script>
   </body>
 </html>

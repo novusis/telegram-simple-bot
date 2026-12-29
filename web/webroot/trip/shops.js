@@ -1,5 +1,5 @@
-import { reducedMotion } from './quality.js?v=1'
-import { language, tr } from './i18n.js?v=19'
+import { reducedMotion } from './quality.js?v=2'
+import { language, tr } from './i18n.js?v=20'
 const symbols = ['grape', 'seven', 'lemon', 'bar']
 const captions = () => ({ grape: tr('Виноград'), seven: tr('Семёрка'), lemon: tr('Лимон'), bar: 'BAR' })
 const art = (id) => '<svg aria-hidden="true"><use href="#' + id + '"/></svg>'

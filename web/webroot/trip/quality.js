@@ -28,7 +28,9 @@ try {
   const saved = localStorage.getItem(storageKey)
   if (saved === 'full' || saved === 'low') quality = saved
 } catch {}
-applyQuality()
-systemMotion.addEventListener('change', () => {
-  if (quality === 'auto') applyQuality()
-})
+export function initQuality() {
+  applyQuality()
+  systemMotion.addEventListener?.('change', () => {
+    if (quality === 'auto') applyQuality()
+  })
+}

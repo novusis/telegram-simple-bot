@@ -1,7 +1,7 @@
 import * as T from './vendor/three.module.min.js'
 import { scrollIds } from './spells.js?v=9'
 
-const atlas = new URL('./scrolls.png', import.meta.url).href
+const atlas = new URL('./scrolls.png', document.baseURI).href
 
 // Each face gets fixed UVs so changing the spell in hand cannot change a drop.
 export function scrollDrops() {
