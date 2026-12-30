@@ -56,8 +56,9 @@ main,
 main {
   /* Fit the entire board below Telegram's controls and above the home indicator. */
   --device-top: max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px));
+  --device-bottom: max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px));
   --safe-top: calc(var(--device-top) + var(--tg-content-safe-area-inset-top, 0px));
-  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px));
+  --safe-bottom: calc(var(--device-bottom) + var(--tg-content-safe-area-inset-bottom, 0px));
   --frame-height: min(200vw, 100dvh - var(--safe-top) - var(--safe-bottom));
   --free-height: calc(100dvh - var(--frame-height));
   --frame-top: clamp(var(--safe-top), var(--free-height) / 2, var(--free-height) - var(--safe-bottom));
@@ -69,22 +70,32 @@ main {
   /* Keep room for the controls on short landscape screens. */
   max-width: max(.68 * var(--frame-height), min(330px, var(--frame-height)));
   margin-inline: auto;
-  overflow: hidden;
-  box-shadow: 0 0 60px #0a152580;
   container-type: size;
 }
-/* Keep the game and buttons in the portrait column. Only the scenery spans the viewport. */
-main:has(#intro:not([hidden])) {
-  overflow: visible;
+/* The controls stay inside the safe frame. Paint behind them up to both screen edges. */
+.menu-art,
+#scenery,
+#fx,
+#modal::before,
+#chapter::before,
+#loading::before {
+  position: absolute;
+  inset: calc(-1 * var(--frame-top)) 0 auto;
+  height: 100dvh;
+  pointer-events: none;
+}
+#modal::before,
+#chapter::before,
+#loading::before {
+  content: '';
+  z-index: -1;
 }
 .menu-art {
-  position: absolute;
-  inset: calc(-1 * var(--frame-top)) auto auto 50%;
+  left: 50%;
+  right: auto;
   translate: -50% 0;
-  height: 100dvh;
   width: 100vw;
   overflow: hidden;
-  pointer-events: none;
   background: #2199de;
 }
 .menu-art :where(img) {
@@ -358,14 +369,19 @@ footer .primary {
     transform: translate(15px, -140px);
   }
 }
-#game {
+#scenery {
+  overflow: hidden;
+  box-shadow: 0 0 60px #0a152580;
   background: linear-gradient(#234762, #78604a 60%);
 }
 #land {
   filter: brightness(1.04) contrast(1.045);
   position: absolute;
-  inset: 0 0 auto;
-  height: max(49%, 100cqw);
+  inset: 0 auto auto 50%;
+  translate: -50% 0;
+  /* Keep the atlas tile square and extend it below the road's horizon. */
+  aspect-ratio: 1;
+  height: calc(var(--frame-top) + max(100cqw, 49cqh));
 }
 #land,
 .thumbnail {
@@ -374,11 +390,9 @@ footer .primary {
   background-size: var(--atlas-size) var(--atlas-size);
 }
 .flat #world { visibility: hidden }
-#world {
-  pointer-events: none;
-}
 #shade {
-  background: linear-gradient(#071b37bd, transparent 28%, transparent 72%, #0c132590);
+  background: linear-gradient(#071b37bd, transparent calc(var(--frame-top) + 28cqh),
+    transparent calc(var(--frame-top) + 72cqh), #0c132590);
 }
 #controls {
   position: absolute;
@@ -572,7 +586,7 @@ h2 {
   display: grid;
   place-items: center;
 }
-#modal, #checkout::backdrop, #options::backdrop {
+#modal::before, #checkout::backdrop, #options::backdrop {
   background: #081828aa;
   backdrop-filter: blur(5px);
 }
@@ -712,7 +726,6 @@ h2 {
   font-size: 14px;
 }
 #fx {
-  pointer-events: none;
   opacity: 0;
   background: linear-gradient(to top, #ff182e, transparent 23%);
 }
@@ -882,9 +895,9 @@ h2 {
 .flat #targets button.danger:nth-child(n + 3):not(.boss) {
   top: calc(73% - 10px);
 }
-.flat #land {
+.flat #land,
+:where(html[data-motion=reduced]) #game.finishing #land {
   height: 100%;
-  background-size: auto var(--atlas-size);
 }
 #main.fight, #alt {
   flex: 1 1 0;
@@ -912,7 +925,7 @@ h2 {
   width: 1em;
   height: 1em;
 }
-body.teleporting #game > :not(#land, #world, #shade),
+body.teleporting #game > :not(#scenery),
 body.teleporting :is(#controls, #toast, #fx, #client-version) {
   visibility: hidden;
 }
@@ -951,7 +964,6 @@ main:has(#chapter.opening) #game :is(header, footer > button, #combat-gear, #pla
   z-index: 4;
   position: absolute;
   inset: 0;
-  background: linear-gradient(#04183099, transparent 32%, transparent 66%, #04183066);
   pointer-events: auto;
   color: #fff5d0;
   text-shadow:
@@ -962,8 +974,10 @@ main:has(#chapter.opening) #game :is(header, footer > button, #combat-gear, #pla
 main:has(#chapter.summary) #world {
   opacity: 0;
 }
-#chapter.summary { background: transparent }
-#chapter.opening {
+#chapter:not(.summary)::before {
+  background: linear-gradient(#04183099, transparent 32%, transparent 66%, #04183066);
+}
+#chapter.opening::before {
   background: linear-gradient(#03142a91, transparent 31%, transparent 47%, #041626e8 82%, #091725b0);
 }
 #chapter .caption {
@@ -992,7 +1006,6 @@ main:has(#chapter.summary) #world {
   box-shadow: 0 3px 8px #06112766;
   text-shadow: 0 1px 2px #061127;
 }
-:where(html[data-motion=reduced]) #game.finishing #land { height: 100%; background-size: auto var(--atlas-size) }
 #chapter.opening .caption {
   top: auto;
   bottom: 17%;
@@ -1081,10 +1094,10 @@ main:has(#chapter.summary) #world {
   place-content: center;
   justify-items: center;
   gap: 14px;
-  background: radial-gradient(ellipse, #254567, #08182a);
   color: #fff3ca;
   font-size: 5cqw;
 }
+#loading::before { background: radial-gradient(ellipse, #254567, #08182a) }
 .loading-chest {
   width: min(53cqw, 248px);
   position: relative;
@@ -1199,10 +1212,8 @@ body:not(.cover-ready) .start { animation: none }
   to { transform: translateX(50%) }
 }
 @keyframes chest-float { to { transform: translateY(-7px) } }
-#loading[data-kind=window] {
-  background: radial-gradient(ellipse at center, #0d223af7, #061222be);
-  gap: 10px;
-}
+#loading[data-kind=window] { gap: 10px }
+#loading[data-kind=window]::before { background: radial-gradient(ellipse at center, #0d223af7, #061222be) }
 #loading[data-kind=window] .loading-chest { width: min(32cqw, 148px) }
 #loading[data-kind=window] #progress { width: 46cqw }
 #loading[data-kind=area] label span:last-child,
@@ -1233,7 +1244,10 @@ body:not(.cover-ready) .start { animation: none }
 #modal:has(article:is([data-view=story],[data-view=end],[data-view=reunion])) {
   z-index: 9;
   padding: 0;
+}
+#modal:has(article:is([data-view=story],[data-view=end],[data-view=reunion]))::before {
   background: #11101d;
+  backdrop-filter: none;
 }
 article:is([data-view=story],[data-view=end],[data-view=reunion]) {
   width: 100%;
@@ -1650,6 +1664,14 @@ main:has(#goal):has(#modal[hidden]) #toast { top: calc(var(--top) + 70px + 22cqw
 
 /* Homeward journey and the story that follows settlement. */
 article:is([data-view=end],[data-view=reunion]) #content { min-height: 100% }
+#modal:has(article[data-view=end])::before {
+  --art-size: calc(100cqw + var(--frame-top));
+  background: linear-gradient(#110f3044, transparent 24%, #111d36 min(55%, var(--art-size)), #0c172d 80%),
+              var(--comic-4, none) center top / var(--art-size) auto no-repeat, #101b34;
+}
+#modal:has(article[data-view=reunion])::before {
+  background: radial-gradient(ellipse at 50% 30%,#875466,#302442 50%,#0c172d);
+}
 .road, .reunion {
   display: flex;
   flex-direction: column;
@@ -1657,8 +1679,6 @@ article:is([data-view=end],[data-view=reunion]) #content { min-height: 100% }
   justify-content: center;
   gap: min(2cqh,4cqw);
   padding: 4cqw 6cqw;
-  background: linear-gradient(#110f3044, transparent 24%, #111d36ed 53%, #0c172d 80%),
-              var(--comic-4, none) center top / 100% auto no-repeat, #101b34;
   font-size: 4.2cqw;
 }
 .road h2, .reunion h2 {
@@ -1713,7 +1733,6 @@ article:is([data-view=end],[data-view=reunion]) #content { min-height: 100% }
 .trip-rail i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(#fff494,#ff9612) }
 .trip-actions { display: grid; gap: 1.4cqh; width: 100%; min-height: min(22cqh, 33cqw); align-content: center }
 .reunion {
-  background: radial-gradient(ellipse at 50% 30%,#875466,#302442 50%,#0c172d);
   gap: min(2cqh, 4cqw);
   padding: 3cqh 4cqw 1cqh;
 }

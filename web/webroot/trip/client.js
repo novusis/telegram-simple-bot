@@ -870,7 +870,7 @@ async function showSpell(action, next) {
   if (quality.reducedMotion) notify(names[spell], 900)
   else {
     stage?.cast()
-    effect = castEffect($('#game'), spell, affected, sound)
+    effect = castEffect($('#scenery'), spell, affected, sound)
     await effect?.landed
   }
   if (spell === 'freeze' && next.step !== state.step) {
@@ -2472,5 +2472,5 @@ export function start(sceneLoader) {
 
 // A cached pre-bootstrap page can still request this file via its original module tag.
 if (document.querySelector('script[type="module"][src^="client.js"]')) {
-  start(() => import('./scene.js?v=95'))
+  start(() => import('./scene.js?v=96'))
 }

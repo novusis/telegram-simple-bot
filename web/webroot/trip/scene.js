@@ -3,7 +3,7 @@ import { scrollProp, scrollDrops, preloadScrollAtlas, scrollAtlasReady, iceCoati
 import { scrollIds } from './spells.js?v=9'
 import * as T from './vendor/three.module.min.js'
 import { roadside, stride, journey, departure, glow } from './journey.js?v=30'
-import { summon, enchant } from './magic.js?v=3'
+import { summon, enchant } from './magic.js?v=4'
 import { model, dressArm } from './models.js?v=24'
 
 function fistPose(phase) {
@@ -252,20 +252,26 @@ export function createStage(canvas, targets, quality) {
     actionIndex = -1,
     attack = false,
     punchSide = 0
-  let width, height, coverScale
+  const board = document.querySelector('#targets')
+  let width, height, frameHeight, frameTop, coverScale
   function resize(force = false) {
-    const w = canvas.clientWidth,
-      h = canvas.clientHeight
-    if (!w || !h || (!force && width === w && height === h)) return
-    width = w
-    height = h
-    coverScale = (h + 2) / land.offsetHeight
-    renderer.setPixelRatio(Math.min(2, devicePixelRatio, Math.sqrt(1150000 / (w * h))))
-    renderer.setSize(w, h, false)
-    effects.resize()
+    const { width: w, height: h, top } = board.getBoundingClientRect()
+    const viewport = canvas.getBoundingClientRect()
+    const offset = top - viewport.top
+    if (!w || !h || !viewport.height) return
+    if (width !== w || height !== viewport.height) {
+      width = w
+      height = viewport.height
+      renderer.setPixelRatio(Math.min(2, devicePixelRatio, Math.sqrt(1150000 / (width * height))))
+      renderer.setSize(width, height, false)
+      effects.resize()
+    } else if (!force && frameHeight === h && frameTop === offset) return
+    frameHeight = h
+    frameTop = offset
+    coverScale = (height + 2) / land.offsetHeight
+    // Lay out the models and their tap targets in the same safe frame.
     camera.aspect = w / h
-    camera.fov = 55
-    camera.updateProjectionMatrix()
+    camera.clearViewOffset()
     camera.position.set(0, 4.8, 6.2)
     camera.rotation.set(-.55, 0, 0)
     camera.updateMatrixWorld()
@@ -303,8 +309,9 @@ export function createStage(canvas, targets, quality) {
     // Close 5% of the visible row gap along the road so perspective enlarges the far row.
     farZ = distanceAt(T.MathUtils.lerp(screenY(path.crest), screenY(nearZ), .05))
     // Both rows share lane positions. Perspective brings the far pair closer.
-    const lane = 1.19 * camera.aspect
-    const scale = Math.min(1, camera.aspect / shrinkStart)
+    const narrowFactor = narrow ? 1.1025 : 1
+    const lane = 1.19 * camera.aspect * narrowFactor
+    const scale = Math.min(1, camera.aspect / shrinkStart) * narrowFactor
     sideScale = .935 * scale
     for (const slot of slots) {
       const { group, i, button } = slot
@@ -319,13 +326,22 @@ export function createStage(canvas, targets, quality) {
       button.style.top = (1 - p.y) * 50 + '%'
       // Stop at the centre line so a tap cannot select the other lane.
       button.style.maxWidth = i === center ? '' : Math.abs(p.x) * 100 + '%'
-      button.style.height = scale * (slot.boss ? 32 : i < 2 ? 18 : 22) + '%'
+      // Near items sit higher than enemies. Keep their tap areas below the far row.
+      const nearHeight = narrow && !slot.enemy && i !== center ? 21 : 22
+      button.style.height = scale * (slot.boss ? 32 : i < 2 ? 18 : nearHeight) + '%'
     }
+    // Show more sky and road without moving the projected points inside the frame.
+    camera.setViewOffset(w, h, 0, -offset, w, height)
   }
   // In flat mode CSS owns the hit targets, including after a phone rotation.
-  new ResizeObserver(() => {
-    if (visible) resize()
-  }).observe(canvas)
+  const layout = new ResizeObserver(() => {
+    if (!visible) return
+    resize()
+    if (!tick) tick = requestAnimationFrame(frame)
+  })
+  layout.observe(canvas)
+  layout.observe(board)
+  layout.observe(land) // Also changes when only the top inset moves.
   // Share one sweep across the loot meshes without changing held gear or scenery.
   const sweep = { value: 0 }
   const polished = new Map()

@@ -150,17 +150,19 @@ export function enchant(renderer) {
       const style = getComputedStyle(land)
       const [left, top] = style.backgroundPosition.split(' ').map(n => parseFloat(n) / 100)
       const zoom = parseFloat(style.backgroundSize) / 100
+      const width = shot.width * land.offsetWidth / world.clientWidth
       const height = shot.height * land.offsetHeight / world.clientHeight
       const sky = ctx.createLinearGradient(0, 0, 0, shot.height * .6)
       sky.addColorStop(0, '#234762')
       sky.addColorStop(1, '#78604a')
       ctx.fillStyle = sky
       ctx.fillRect(0, 0, shot.width, shot.height)
-      if (painting?.crossOrigin === 'anonymous') {
+      // The cached atlas uses a same-origin blob URL. CSS-only remote images may taint the snapshot.
+      if (painting && (painting.crossOrigin === 'anonymous' || new URL(painting.src).origin === location.origin)) {
         ctx.filter = style.filter
         ctx.drawImage(painting, left * (1 - 1 / zoom) * painting.width,
           top * (1 - 1 / zoom) * painting.height, painting.width / zoom,
-          painting.height / zoom, 0, 0, shot.width, height)
+          painting.height / zoom, (shot.width - width) / 2, 0, width, height)
         ctx.filter = 'none'
       }
       ctx.drawImage(world, 0, 0)
