@@ -10,7 +10,7 @@ export function hintAction({ slots, enemies, scrolls, boss, doubleGold, lives, z
 
   // Clear the way to a chest first. Gold can still be used before picking it up.
   if (foes >= 3 && valuable && scrolls?.armageddon > 0) return 'quick:armageddon'
-  if (foes === 1 && scrolls?.freeze > 0) return 'quick:freeze'
+  if (zone === 0 && foes === 1 && scrolls?.freeze > 0) return 'quick:freeze'
   if (slots.includes('chest') && !doubleGold && scrolls?.gold > 0) return 'quick:gold'
 
   if (zone !== 0 || step < 1 || step > 7) return

@@ -1,11 +1,11 @@
 import * as quality from './quality.js?v=2'
 import { castEffect, frozenBoard, scrollIds } from './spells.js?v=9'
-import { createHints } from './hints.js?v=3'
+import { createHints } from './hints.js?v=4'
 import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=22'
-import { updateCounters, counterHint } from './counters.js?v=2'
+import { updateCounters, counterHint } from './counters.js?v=3'
 // Import audio only here. Different URL versions create independent music players.
 import { initAudio, sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic, setDialogOpen } from './audio.js?v=25'
-import { breakWheel, casino, merchandise, merchantWheel, payouts, roll, turnWheel, wallet } from './shops.js?v=37'
+import { breakWheel, casino, merchandise, merchantWheel, payouts, roll, turnWheel, wallet } from './shops.js?v=38'
 
 import { graphic } from './graphics.js?v=6'
 import { decodeImage, preloadImage, preloadWindow, sprite } from './preload.js?v=1'
@@ -460,6 +460,20 @@ function centerOf(element) {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
 }
 
+function setTicketBalance(target, count) {
+  target.hidden = !count
+  target.querySelector('b').textContent = count
+}
+
+function ticketAnchor(counter, count) {
+  // Measure the first ticket with its incoming count, then hide it until landing.
+  const hidden = counter.hidden
+  if (hidden) setTicketBalance(counter, count)
+  const point = centerOf(counter.querySelector('svg'))
+  if (hidden) counter.hidden = true
+  return point
+}
+
 // Casino, wheel and daily rewards all arrive at a balance supplied by the server.
 async function payWinnings({ win, coins }, prize = null) {
   const digits = prize || $('.winner .win-amount')
@@ -503,11 +517,13 @@ async function collectRewards(indices, prev, next) {
   const reduced = quality.reducedMotion
   const bounds = $('#game').getBoundingClientRect()
   const stats = [...document.querySelectorAll('.stat')]
-  const destinations = [...stats, $('[data-act=bag]'), $('#ticket-count')]
-  const anchors = destinations.map(node => {
-    const rect = (node.querySelector('svg') || node).getBoundingClientRect()
-    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
-  })
+  const destinations = [...stats, $('[data-act=bag]')]
+  const anchors = reduced ? [] : destinations.map(node => centerOf(node.querySelector('svg') || node))
+  if (!reduced && indices.some(i => prev.slots[i] === 'ticket')) {
+    const counter = $('#ticket-count')
+    destinations.push(counter)
+    anchors.push(ticketAnchor(counter, next.tickets))
+  }
   const amounts = [prev.lives, prev.armor, prev.coins, null, prev.tickets]
   // Show only landed pickups while the board still represents the previous step.
   const items = prev.bag.map(item => ({ ...item }))
@@ -589,7 +605,7 @@ async function collectRewards(indices, prev, next) {
         if (pickups.skip) return
         const dest = destinations[target]
         if (target < 3) dest.lastChild.textContent = ++amounts[target]
-        else if (id === 'ticket') dest.querySelector('b').textContent = ++amounts[target]
+        else if (id === 'ticket') setTicketBalance(dest, ++amounts[target])
         else landItem(id)
         if (!pulses.has(dest) || pulses.get(dest).playState === 'finished') {
           const pulse = dest.animate([
@@ -927,7 +943,7 @@ async function deliverWheelPrize(next) {
   const resource = id === 'live' || id === 'armor'
   const target = resource ? $('#resources').children[id === 'live' ? 0 : 1]
     : id === 'ticket' ? $('.wheel-tickets') : $('[data-act=bag]')
-  const end = centerOf(target.querySelector('svg'))
+  const end = id === 'ticket' ? ticketAnchor(target, next.tickets) : centerOf(target.querySelector('svg'))
   const bounds = $('#game').getBoundingClientRect()
   const count = Math.min(amount, 6)
   let landed = 0
@@ -935,7 +951,7 @@ async function deliverWheelPrize(next) {
   await Promise.all(Array.from({ length: count }, async (_, i) => {
     await flyReward(id, start, end, bounds, i, count, 0)
     if (resource) target.lastChild.textContent = value - amount + Math.round(++landed * amount / count)
-    if (id === 'ticket') target.querySelector('b').textContent = next.tickets
+    if (id === 'ticket') setTicketBalance(target, next.tickets)
     if (i === 0 || i === count - 1)
       target.animate([{ scale: 1 }, { scale: 1.14 }, { scale: 1 }], 190)
   }))
@@ -975,8 +991,8 @@ async function merchantAction(action) {
     const sameWheel = confirmed || next.merchant?.id === wheel.id
     try {
       if (confirmed && spinning) {
-        $('#ticket-count b').textContent = prev.tickets - 1
-        $('.wheel-tickets b').textContent = prev.tickets - 1
+        setTicketBalance($('#ticket-count'), prev.tickets - 1)
+        setTicketBalance($('.wheel-tickets'), prev.tickets - 1)
         await turnWheel(next.merchant.winner, sound)
         sound('payout')
         await deliverWheelPrize(next)

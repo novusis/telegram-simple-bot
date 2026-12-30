@@ -25,11 +25,12 @@ function render(tickets, overrides = {}) {
   return { action: primary.dataset.act, extra: buy?.dataset.act, rotor: wheel.children[0], status, balance }
 }
 
-test('the wheel shows the ticket balance in all states without disclosing break odds', () => {
+test('the wheel shows only positive ticket balances without disclosing break odds', () => {
   for (const tickets of [0, 1, 12]) {
     for (const state of [{}, { winner: 3 }, { pending: true }, { broken: true, winner: 0 }]) {
       const { balance, status } = render(tickets, state)
       assert.equal(balance.className, 'wheel-tickets')
+      assert.equal(balance.hidden, tickets === 0)
       assert.match(balance.innerHTML, /href="#ticket"/)
       assert.equal(balance.children[0].textContent, tickets)
       assert.doesNotMatch(status.textContent ?? '', /%|chance|шанс/i)
@@ -60,24 +61,29 @@ test('a broken wheel retains the prize and never offers a spin or a purchase', (
   }
 })
 
-test('ticket help stays available at zero while wealth help lasts only for active turns', async t => {
+test('the board shows ticket and wealth counters only while their balances are positive', async t => {
   const { updateCounters, counterHint } = await import('../web/webroot/trip/counters.js')
   const ticket = document.createElement('button'), wealth = document.createElement('button')
   for (const button of [ticket, wealth]) {
     button.querySelector = () => button.value
     button.value = {}
+    button.animate = () => {}
   }
   document.getElementById = id => ({ 'ticket-count': ticket, 'gold-turns': wealth })[id]
   t.after(() => { delete document.getElementById })
+  const empty = { tickets: 0, doubleGold: 0 }
+  updateCounters(empty)
+  assert.equal(ticket.hidden, true)
+  assert.equal(wealth.hidden, true)
   const active = { tickets: 1, doubleGold: 3 }
-  updateCounters(active, active)
+  updateCounters(active, empty)
+  assert.equal(ticket.hidden, false)
+  assert.equal(ticket.value.textContent, 1)
+  assert.equal(counterHint('ticket-info', active)[1], 'Fair - Travelling Circus')
   assert.equal(wealth.hidden, false)
   assert.equal(wealth.value.textContent, 3)
   assert.equal(counterHint('wealth-info', active)[1], 'Scroll of Wealth')
-  const spent = { tickets: 0, doubleGold: 0 }
-  updateCounters(spent, active)
+  updateCounters(empty, active)
+  assert.equal(ticket.hidden, true)
   assert.equal(wealth.hidden, true)
-  assert.equal(ticket.hidden, false)
-  assert.equal(ticket.value.textContent, 0)
-  assert.equal(counterHint('ticket-info', spent)[1], 'Fair - Travelling Circus')
 })

@@ -3,21 +3,20 @@ import * as quality from './quality.js?v=2'
 
 function update(id, count, before, title) {
   const button = document.getElementById(id)
-  button.hidden = count == null
+  button.hidden = !count
   if (button.hidden) return
   const value = button.querySelector('b')
   if (value.textContent !== String(count)) value.textContent = count
   button.title = title + ' · ' + count
   button.setAttribute('aria-label', button.title)
-  if (count && count !== before && !quality.reducedMotion) {
+  if (count !== before && !quality.reducedMotion) {
     button.animate([{ scale: 1.24, filter: 'brightness(1.8)' }, { scale: 1, filter: 'brightness(1)' }], 540)
   }
 }
 
 export function updateCounters(board, prev) {
-  // A zero balance still opens the instructions for finding a first ticket.
   update('ticket-count', board.tickets, prev?.tickets, tr('Билеты'))
-  update('gold-turns', board.doubleGold || null, prev?.doubleGold, tr('Богатство') + ' · ' + tr('Осталось ходов'))
+  update('gold-turns', board.doubleGold, prev?.doubleGold, tr('Богатство') + ' · ' + tr('Осталось ходов'))
 }
 
 export function counterHint(id, board) {

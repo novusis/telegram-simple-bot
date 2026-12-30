@@ -6,6 +6,7 @@ const start = {
   zone: 0, step: 4, lives: 1, slots: ['enemy', 'coin', 'shop', 'empty'],
   enemies: { enemy: {}, enemy_wizard: { boss: true }, enemy_rat: {} },
 }
+const firstChest = { ...start, step: 8, slots: ['enemy', 'chest'], scrolls: { freeze: 2, gold: 1 } }
 const later = { ...start, zone: 2, step: 66, scrolls: { freeze: 2, armageddon: 1, gold: 1 } }
 
 test('the first seven steps favour fleeing for one coin unless it would end the run', () => {
@@ -19,14 +20,24 @@ test('the first seven steps favour fleeing for one coin unless it would end the 
   assert.equal(hintAction({ ...start, slots: ['shop', 'merchant', 'empty'] }), undefined)
 })
 
-test('magic takes priority in any chapter, with combat before doubling a chest', () => {
+test('Freeze hints continue after step seven but stop at the end of the first chapter', () => {
   assert.equal(hintAction({ ...start, scrolls: { freeze: 1 } }), 'quick:freeze')
-  assert.equal(hintAction({ ...later, slots: ['enemy_wizard', 'chest'] }), 'quick:freeze')
+  assert.equal(hintAction({ ...firstChest, scrolls: { freeze: 0 } }), undefined)
+  assert.equal(hintAction({ ...firstChest, step: 28, slots: ['enemy', 'coin'] }), 'quick:freeze')
+  assert.equal(hintAction({ ...firstChest, step: 29, slots: ['enemy'], boss: { remaining: 1 } }), undefined)
+  assert.equal(hintAction({ ...later, zone: 1, step: 31 }), undefined)
+  assert.equal(hintAction(later), undefined)
+})
+
+test('a guarded chest favours Freeze in the first chapter and Gold in later chapters', () => {
+  assert.equal(hintAction(firstChest), 'quick:freeze')
+  assert.equal(hintAction({ ...firstChest, slots: ['chest'] }), 'quick:gold')
+  assert.equal(hintAction({ ...firstChest, zone: 1, step: 31 }), 'quick:gold')
+  assert.equal(hintAction({ ...later, slots: ['enemy_wizard', 'chest'] }), 'quick:gold')
   assert.equal(hintAction({ ...later, slots: ['chest'] }), 'quick:gold')
   assert.equal(hintAction({ ...later, slots: ['chest'], doubleGold: 1 }), undefined)
+  assert.equal(hintAction({ ...later, slots: ['enemy', 'chest'], doubleGold: 1 }), undefined)
   assert.equal(hintAction({ ...later, slots: ['coin', 'coin'] }), undefined)
-  assert.equal(hintAction({ ...later, scrolls: { freeze: 0 } }), undefined)
-  assert.equal(hintAction({ ...later, boss: { remaining: 1 } }), undefined)
 })
 
 test('Armageddon needs three enemies guarding more than a loose coin', () => {
@@ -73,7 +84,7 @@ test('a cancelled delay consumes no hint, and repeated syncs never restart it', 
 
 test('input before one second cancels the spell cue without starting a reverse animation', t => {
   const { hints, events, tick } = session(t)
-  hints.offer(later)
+  hints.offer(firstChest)
   tick(999)
   hints.dismiss()
   tick(3000)
@@ -82,7 +93,7 @@ test('input before one second cancels the spell cue without starting a reverse a
 
 test('a spell waits one second, reverses once on input and allows a new cue after the cast', t => {
   const { hints, events, tick } = session(t)
-  hints.offer(later)
+  hints.offer(firstChest)
   tick(999)
   assert.deepEqual(events, [])
   tick(1)
@@ -90,9 +101,9 @@ test('a spell waits one second, reverses once on input and allows a new cue afte
   tick(80)
   hints.dismiss()
   hints.dismiss()
-  hints.offer(later)
+  hints.offer(firstChest)
   assert.deepEqual(events, ['quick:freeze', 'reverse'])
-  hints.offer({ ...later, slots: ['chest'] })
+  hints.offer({ ...firstChest, slots: ['chest'] })
   tick(999)
   assert.deepEqual(events, ['quick:freeze', 'reverse'])
   tick(1)
@@ -106,15 +117,15 @@ test('an unavailable control does not consume the hint, and a fresh run can reus
   const { render, events, tick } = session(t)
   let ready = false
   const hints = createHints(action => ready ? render(action) : undefined)
-  hints.offer(later)
+  hints.offer(firstChest)
   tick(1000)
   assert.deepEqual(events, [])
   ready = true
-  hints.offer(later)
+  hints.offer(firstChest)
   tick(1000)
   tick(2000)
   hints.reset()
-  hints.offer(later)
+  hints.offer(firstChest)
   tick(1000)
   assert.deepEqual(events, ['quick:freeze', 'gone', 'quick:freeze'])
 })

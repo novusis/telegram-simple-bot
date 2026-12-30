@@ -266,6 +266,7 @@ export function merchantWheel({ merchant, demo, tickets }, names) {
   wheel.append(node('span', 'wheel-glint'))
 
   const balance = node('div', 'wheel-tickets')
+  balance.hidden = !tickets
   balance.setAttribute('role', 'status')
   balance.setAttribute('aria-label', tr('Билеты'))
   balance.innerHTML = art('ticket')
