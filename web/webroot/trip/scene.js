@@ -1,10 +1,10 @@
-import { createActors } from './actors.js?v=24'
-import { scrollProp, scrollDrops, iceCoating, icePrison } from './spell-props.js?v=12'
+import { createActors } from './actors.js?v=25'
+import { scrollProp, scrollDrops, preloadScrollAtlas, scrollAtlasReady, iceCoating, icePrison } from './spell-props.js?v=13'
 import { scrollIds } from './spells.js?v=9'
 import * as T from './vendor/three.module.min.js'
 import { roadside, stride, journey, departure, glow } from './journey.js?v=30'
 import { summon, enchant } from './magic.js?v=3'
-import { model, dressArm } from './models.js?v=23'
+import { model, dressArm } from './models.js?v=24'
 
 function fistPose(phase) {
   return T.MathUtils.smoothstep(phase, 0, .2) * (1 - T.MathUtils.smoothstep(phase, .7, 1))
@@ -38,9 +38,12 @@ export function createStage(canvas, targets, quality) {
   let trip = null, roadOffset = 0
   const floorY = -0.27
   const enemyScale = 1.16
+  const wideEnemies = new Set(['enemy_devil', 'enemy_dragon', 'enemy_ghost_boss'])
+  const bossScale = 1.5
   const center = 4 // Fifth slot, shared by the boss and its reward.
-  let narrow = 0, pitch = -.55, nearEnemyZ = 1.23, nearZ = .99, centerZ = .72
-  const rowZ = i => i === center ? centerZ : i < 2 ? path.crest : slots[i].enemy ? nearEnemyZ : nearZ
+  let sideScale = 1
+  let narrow = 0, pitch = -.55, farZ = path.crest, nearEnemyZ = 1.23, nearZ = .99, centerZ = .72
+  const rowZ = i => i === center ? centerZ : i < 2 ? farZ : slots[i].enemy ? nearEnemyZ : nearZ
   const shadowPlane = new T.PlaneGeometry(2, 1.5)
   const shadowMaterial = new T.MeshBasicMaterial({
     map: glow,
@@ -123,9 +126,9 @@ export function createStage(canvas, targets, quality) {
   function approach(slot, progress, origin = mistRow) {
     const { group } = slot
     lightBoss(slot.actor, progress)
-    const scale = Math.min(1, camera.aspect / .6)
     group.position.x = 0
-    group.scale.setScalar(T.MathUtils.lerp(.97 * scale, slot.homeScale ?? 1, progress))
+    // Start at normal enemy size in the distance, growing into the duel.
+    group.scale.setScalar(T.MathUtils.lerp(sideScale / bossScale, slot.homeScale ?? 1, progress))
     placeSlot(slot, T.MathUtils.lerp(origin, rowZ(slot.i), progress))
   }
   function showAhead(t, move) {
@@ -141,12 +144,12 @@ export function createStage(canvas, targets, quality) {
       slot.shade.visible = false
       prop.position.set(0, .045, 0)
       prop.rotation.set(-.23, -Math.sign(group.position.x) * .139, 0)
-      prop.scale.setScalar(enemyScale * enemySize(slot) * (i === center ? 1.5 : 1))
+      prop.scale.setScalar(enemyScale * enemySize(slot) * bossScale)
       actor.pose(quality.reducedMotion ? 0 : t * .84 + i * .53)
     }
   }
-  function enemySize({ i, id }) {
-    return i < 2 ? .81 : ['enemy_devil', 'enemy_dragon'].includes(id) ? .72 : .755
+  function enemySize({ id }) {
+    return ['enemy_devil', 'enemy_dragon'].includes(id) ? .72 : .755
   }
   function placeSlot(slot, distance) {
     slot.distance = distance
@@ -274,7 +277,7 @@ export function createStage(canvas, targets, quality) {
     }
     nearEnemyZ = 1.23 + (20 / h) * .1 / (screenY(1.23) - screenY(1.13))
     // Begin moving and scaling the rows when quick-weapon icons switch
-    // from 6.6dvh to 11cqw. Keep horizontal lane spacing independent.
+    // from 6.6cqh to 11cqw. Keep horizontal lane spacing independent.
     const shrinkStart = 6.6 / 11
     narrow = T.MathUtils.clamp((shrinkStart - camera.aspect) / (shrinkStart - .365), 0, 1)
     const inset = .3 * narrow * (screenY(path.crest) - screenY(.99))
@@ -297,25 +300,32 @@ export function createStage(canvas, targets, quality) {
     nearZ = narrow ? distanceAt(nearTarget) : .99
     centerZ = narrow ? distanceAt(centerTarget) : .72
     if (narrow) nearEnemyZ = distanceAt(enemyTarget)
-    const laneScale = Math.min(1, camera.aspect / .552)
+    // Close 5% of the visible row gap along the road so perspective enlarges the far row.
+    farZ = distanceAt(T.MathUtils.lerp(screenY(path.crest), screenY(nearZ), .05))
+    // Both rows share lane positions. Perspective brings the far pair closer.
+    const lane = 1.19 * camera.aspect
     const scale = Math.min(1, camera.aspect / shrinkStart)
-    for (const { group, i, button } of slots) {
-      const far = i < 2
-      // Leave room for the lanterns beside the far buildings.
-      const offset = slots[i].building
-        ? (far ? 1.15 : .99)
-        : (far ? 1.33 : slots[i].enemy ? .965 : 1.01) * .8
-      group.position.x = i === center ? 0 : (i % 2 ? 1 : -1) * offset * laneScale
-      placeSlot(slots[i], rowZ(i))
-      slots[i].homeScale = (i === center ? 1.065 : far ? 1.19 : .935 - .13 * narrow) * scale
-      group.scale.setScalar(slots[i].homeScale)
+    sideScale = .935 * scale
+    for (const slot of slots) {
+      const { group, i, button } = slot
+      group.position.x = i === center ? 0 : i % 2 ? lane : -lane
+      placeSlot(slot, rowZ(i))
+      slot.homeScale = i === center ? 1.065 * scale : sideScale
+      // Allow .95 world units from the pivot to an outstretched wing or hand.
+      if (slot.widePair) slot.homeScale = Math.min(slot.homeScale, lane / .95)
+      group.scale.setScalar(slot.homeScale)
       const p = group.position.clone().project(camera)
-      button.style.left = (p.x + 1) * 50 + '%'
+      button.style.setProperty('--slot-x', (p.x + 1) * 50 + 'cqw')
       button.style.top = (1 - p.y) * 50 + '%'
-      button.style.height = scale * (slots[i].boss ? 32 : 18 - 2 * narrow) + '%'
+      // Stop at the centre line so a tap cannot select the other lane.
+      button.style.maxWidth = i === center ? '' : Math.abs(p.x) * 100 + '%'
+      button.style.height = scale * (slot.boss ? 32 : i < 2 ? 18 : 22) + '%'
     }
   }
-  new ResizeObserver(() => resize()).observe(canvas)
+  // In flat mode CSS owns the hit targets, including after a phone rotation.
+  new ResizeObserver(() => {
+    if (visible) resize()
+  }).observe(canvas)
   // Share one sweep across the loot meshes without changing held gear or scenery.
   const sweep = { value: 0 }
   const polished = new Map()
@@ -376,7 +386,7 @@ export function createStage(canvas, targets, quality) {
     slot.shade.visible = false
     if (id === 'empty' || slot.taken) return
     const isScroll = scrollIds.includes(id)
-    if (!isScroll && !actors.request(id)) {
+    if (!isScroll && id !== 'ticket' && !actors.request(id)) {
       slot.magic.reset(true, slot.enemy ? 1 : .82)
       return
     }
@@ -386,6 +396,8 @@ export function createStage(canvas, targets, quality) {
     if (isScroll) {
       dropScroll ??= scrollDrops()
       slot.prop = dropScroll(id)
+    } else if (id === 'ticket') {
+      slot.prop = model('ticket')
     } else if (id.startsWith('enemy') || id === 'merchant') {
       slot.cast ??= new Map()
       if (!slot.cast.has(id)) slot.cast.set(id, actors.character(id))
@@ -452,6 +464,16 @@ export function createStage(canvas, targets, quality) {
     path.refresh(id)
   })
   path.connect(actors)
+  const slotId = (state, i) => state.frozen?.[i] || (state.slots[i] ?? 'empty')
+  const activeItem = state => state.bag.find(item => item.active)?.id
+  function sceneAssets(state, zone, cast = []) {
+    return [
+      ...slots.map(({ i }) => slotId(state, i)), 'glove', activeItem(state),
+      ...cast, state.ahead?.[center], ...path.landmarks(zone),
+      ...scrollIds.filter(id => state.scrolls?.[id] > 0),
+    ]
+  }
+  const needsAtlas = ids => !scrollAtlasReady() && ids.some(id => scrollIds.includes(id))
   function sync(state, prev, heldScroll, instant) {
     const next = !prev || prev.step !== state.step
     if (next) {
@@ -467,7 +489,7 @@ export function createStage(canvas, targets, quality) {
     setTheme(state.zone)
     for (const slot of slots) {
       const frozen = state.frozen?.[slot.i]
-      const id = frozen || (state.slots[slot.i] ?? 'empty')
+      const id = slotId(state, slot.i)
       const boss = Boolean(state.boss && id === state.boss.enemy)
       if (!next && slot.id === id && slot.boss === boss && slot.frozen === frozen) continue
       if (!passing || !boss || slot.id !== id) slot.previewBoss = false
@@ -477,11 +499,17 @@ export function createStage(canvas, targets, quality) {
       slot.taken = null
       slot.opened = 0
       slot.lid = null
+      // Keep a survivor at its original size when its neighbour is defeated.
+      if (next || slot.id !== id) {
+        const other = slot.i ^ 1 // Swap left and right within the row.
+        const neighbour = slotId(state, other)
+        slot.widePair = slot.i !== center && wideEnemies.has(id) && wideEnemies.has(neighbour)
+      }
       slot.id = id
       const enemy = id.startsWith('enemy')
       if (slot.enemy !== enemy) layoutChanged = true
       slot.enemy = enemy
-      slot.loot = scrollIds.includes(id) || id.startsWith('item_') || ['live', 'coin', 'armor', 'energy', 'chest'].includes(id)
+      slot.loot = scrollIds.includes(id) || id.startsWith('item_') || ['live', 'coin', 'armor', 'energy', 'chest', 'ticket'].includes(id)
       const building = ['magic_shop', 'shop', 'items_shop', 'slot_machine', 'merchant'].includes(id)
       if (slot.building !== building) layoutChanged = true
       slot.building = building
@@ -496,7 +524,7 @@ export function createStage(canvas, targets, quality) {
     prepareAhead()
     resize(layoutChanged)
     enemyIndex = state.slots.findIndex((k) => state.enemies[k])
-    equip(heldScroll || state.bag.find((i) => i.active)?.id)
+    equip(heldScroll || activeItem(state))
     if (!tick) tick = requestAnimationFrame(frame)
   }
   function setTheme(zone) {
@@ -614,7 +642,7 @@ export function createStage(canvas, targets, quality) {
       const taken = slots[i].taken
       const entrance = taken ? 1 - (id === 'chest' ? T.MathUtils.smoothstep(now - taken, 320, 810) : T.MathUtils.smoothstep(now - taken, 30, 185))
         : trip?.chapter ? move.fade : 1
-      const size = entrance * (slots[i].boss ? 1.5 : 1) * (slots[i].enemy ? enemyScale : loot ? 0.89 : 1) * intro * (1 - focus * 0.31)
+      const size = entrance * (slots[i].boss ? bossScale : 1) * (slots[i].enemy ? enemyScale : loot ? 0.89 : 1) * intro * (1 - focus * 0.31)
       prop.position.x = -group.position.x * strike * 0.65
       prop.position.z = focus * (loot ? 0.52 : -0.31) + strike * 1.65 - pull * 0.32
       prop.scale.setScalar(Math.max(0.001, size))
@@ -624,6 +652,7 @@ export function createStage(canvas, targets, quality) {
         building ? yaw : (id === 'coin' ? 0.75 : 0.24) * Math.sin(a * 0.65) - Math.sign(group.position.x) * 0.139
       prop.rotation.x = (building ? -0.12 : loot ? -0.43 : -0.18) - focus * 0.41
       prop.rotation.z = building ? 0 : (weaponDrop ? -0.56 : 0) + 0.052 * Math.sin(a)
+      if (id === 'ticket') prop.rotation.z += .38
       if (id === 'chest') {
         const { lid, opened } = slots[i]
         const pop = Math.sin(Math.min(opened * 1.35, 1) * Math.PI)
@@ -723,6 +752,13 @@ export function createStage(canvas, targets, quality) {
         s * .64,
         s * (0.23 + swing * 0.29) + sway * 0.17,
       )
+      // Keep the resting blade clear of the closest target. Blend back into
+      // the original grip as the hand reaches for the point of impact.
+      if (holding && equipped === 'item_shot_sword') {
+        part.position.x += .1 * camera.aspect * (1 - swing)
+        part.rotation.z -= .45 * (1 - swing)
+      }
+      if (chopping) part.position.y -= .09 * (1 - swing)
       if (holding && weapon === scroll?.root) {
         const reach = Math.sin(Math.PI * T.MathUtils.clamp((now - castStart) / 820, 0, 1))
         part.position.x -= camera.aspect * (.09 + .42 * reach)
@@ -823,7 +859,7 @@ export function createStage(canvas, targets, quality) {
         if (chopping) weapon.rotation.y = Math.PI / 2 - part.rotation.y - bearing + 0.32 + 0.19 * (1 - swing)
         if (attack && swing > 0 && target) {
           // Match the projected edge to the enemy while keeping the hand in camera space.
-          contact.set(0, (fencing ? 0.86 : 0.69) * (slots[actionIndex]?.boss ? 1.5 : 1), 0).multiply(target.group.scale).add(target.group.position)
+          contact.set(0, (fencing ? 0.86 : 0.69) * (slots[actionIndex]?.boss ? bossScale : 1), 0).multiply(target.group.scale).add(target.group.position)
           camera.worldToLocal(contact)
           edge
             .set(chopping ? 0.455 : -0.08, chopping ? 0.54 : 1.08, 0)
@@ -901,12 +937,22 @@ export function createStage(canvas, targets, quality) {
     },
     preload(state, zone, cast, reconnect = false) {
       if (reconnect) actors.retryFailed()
-      return actors.preload([
-        ...state.slots, ...Object.values(state.frozen ?? {}), 'glove',
-        state.bag.find(item => item.active)?.id, ...cast, state.ahead?.[center], ...path.landmarks(zone),
-      ])
+      const ids = sceneAssets(state, zone, cast)
+      const tasks = actors.preload(ids)
+      if (needsAtlas(ids)) tasks.push(preloadScrollAtlas())
+      return tasks
+    },
+    ready(state, zone, cast) {
+      const ids = sceneAssets(state, zone, cast)
+      return actors.ready(ids) && !needsAtlas(ids)
     },
     sync,
+    drawNow() {
+      if (!visible || document.hidden) return
+      if (tick) cancelAnimationFrame(tick)
+      resize()
+      frame(performance.now())
+    },
     teleport(painting) {
       // Copy in the same task as rendering, before WebGL clears its back buffer.
       effects.draw(scene, camera)

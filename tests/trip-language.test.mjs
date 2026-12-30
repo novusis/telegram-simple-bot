@@ -27,7 +27,7 @@ test('English UI covers all translated literals and legacy journal entries', asy
   globalThis.location = { hash: '' }
   globalThis.window = {}
   const { tr, journalReason } = await import('../web/webroot/trip/i18n.js')
-  for (const file of ['client.js', 'shops.js']) {
+  for (const file of ['client.js', 'shops.js', 'counters.js']) {
     const source = await readFile(new URL('../web/webroot/trip/' + file, import.meta.url), 'utf8')
     for (const [, text] of source.matchAll(/tr\('([^']+)'\)/g)) {
       assert.doesNotMatch(tr(text.replaceAll('\\n', '\n')), /[а-яё]/i)

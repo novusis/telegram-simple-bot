@@ -11,15 +11,15 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
     />
     <meta name="theme-color" content="#11263a" />
-    <meta name="application-version" content="0.5.19" />
+    <meta name="application-version" content="0.5.20" />
     <meta name="graphics-version" content="60614f6386d19be3" />
     <link rel="preconnect" href="https://storage.googleapis.com" />
     <title>Treasure Trip</title>
     <link rel="icon" href="data:," />
-    <link rel="modulepreload" href="client.js?v=156" fetchpriority="high" />
+    <link rel="modulepreload" href="client.js?v=166" fetchpriority="high" />
     <!-- Don't let a pending stylesheet block the recovery script. -->
-    <link rel="preload" as="style" href="style.css?v=66" />
-    <link rel="preload" as="style" href="shops.css?v=29" />
+    <link rel="preload" as="style" href="style.css?v=76" />
+    <link rel="preload" as="style" href="shops.css?v=36" />
     <style id="boot-style">
       body { margin: 0; background: #102637; color: #ffe7af; text-align: center; font: 16px sans-serif }
       body:not(.cover-ready) main { visibility: hidden }
@@ -77,7 +77,7 @@
       xmlns="http://www.w3.org/2000/svg"
     >
       <symbol id="escape" viewBox="288 0 144 144" overflow="hidden">
-        <image href="gear.webp" width="432" height="288" />
+        <image data-gear width="432" height="288" />
       </symbol>
       <symbol id="bolt" viewBox="0 0 24 24">
         <path d="M14 2 4 14h7l-1 8 10-13h-7z" fill="url(#gilt)" stroke="#ffec91" stroke-width="1.4" />
@@ -86,7 +86,7 @@
         <path d="m5 12 5 5 9-10" stroke="#142d32" stroke-width="4" />
       </symbol>
       <symbol id="fists" viewBox="144 0 144 144" overflow="hidden">
-        <image href="gear.webp" width="432" height="288" />
+        <image data-gear width="432" height="288" />
       </symbol>
       <symbol id="gift-ring" viewBox="0 0 48 48">
         <circle cx="24" cy="29" r="14" fill="none" stroke="#a25918" stroke-width="8"/>
@@ -180,13 +180,29 @@
         />
       </symbol>
       <symbol id="item_shot_sword" viewBox="144 144 144 144" overflow="hidden">
-        <image href="gear.webp" width="432" height="288" />
+        <image data-gear width="432" height="288" />
       </symbol>
       <symbol id="item_woodcutters_ax" viewBox="0 144 144 144" overflow="hidden">
-        <image href="gear.webp" width="432" height="288" />
+        <image data-gear width="432" height="288" />
       </symbol>
       <symbol id="item_bow" viewBox="288 144 144 144" overflow="hidden">
-        <image href="gear.webp" width="432" height="288" />
+        <image data-gear width="432" height="288" />
+      </symbol>
+      <symbol id="window-corner" viewBox="0 0 78 54" preserveAspectRatio="xMinYMin meet" stroke="none">
+        <path d="M2 54V2H78L57 8H42Q28 8 24 21Q9 25 8 39Z" fill="#5a2321"/>
+        <path d="M0 54V0H78V1.8L56 6H41Q27 6 22 20Q8 24 6 38L1.8 54Z" fill="url(#gilt)"/>
+        <path d="M1 44Q0 1 35 1H65L53 3H34Q6 4 1 44" fill="#fffbc0"/>
+        <path d="M4 36Q8 3 39 5Q25 6 22 20Q8 24 4 36" fill="#ba4d1d"/>
+        <path d="M18 5 31 18 18 31 5 18Z" fill="url(#goldEdge)" stroke="#6c2d20" stroke-width="2"/>
+        <path d="M18 9 27 18 18 27 9 18Z" fill="#099db3" stroke="#462036" stroke-width="2"/>
+        <path d="M18 10V16L10 18Z" fill="#acffff"/>
+        <path d="M18 10 26 18 18 16Z" fill="#48f6e3"/>
+        <path d="M18 16 26 18 18 26Z" fill="#1a5487"/>
+        <path d="M12 16 17 11" stroke="white" stroke-width="1.6"/>
+      </symbol>
+      <symbol id="window-corners">
+        <use href="#window-corner" />
+        <use href="#window-corner" x="-100%" transform="scale(-1 1)" />
       </symbol>
       <symbol id="wheel-pointer" viewBox="0 0 64 80" stroke="#461221">
         <path d="M32 77 4 26 10 10 32 3 54 10 60 26Z" fill="url(#gilt)" stroke-width="5"/>
@@ -212,13 +228,15 @@
         <path d="M20 9l7 11-7 11-7-11z" fill="url(#goldEdge)" stroke="#d66906"/>
         <path d="M20 10v10h-6Z" fill="#fffdda" stroke="none"/>
       </symbol>
-      <symbol id="wheel-free_spin" viewBox="0 0 40 40">
+      <symbol id="ticket" viewBox="0 0 40 40">
         <g transform="rotate(-22 20 20)">
           <path d="M3 8h34v9a3 3 0 0 0 0 6v9H3v-9a3 3 0 0 0 0-6Z" fill="url(#gilt)" stroke="#462320" stroke-width="3"/>
           <path d="M28 11v18" stroke-dasharray="2 4" stroke="#963b10"/>
           <use href="#rotate" x="6" y="10" width="20" height="20" stroke-width="3.3" stroke="#662522"/>
         </g>
       </symbol>
+      <symbol id="wheel-ticket" viewBox="0 0 40 40"><use href="#ticket" /></symbol>
+      <symbol id="wheel-free_spin" viewBox="0 0 40 40"><use href="#ticket" /></symbol>
       <symbol id="chest" viewBox="0 0 32 32">
         <g stroke="#482239" stroke-width="1.8">
           <path fill="#c46923" d="M2 14v-3q0-6 6-6h16q6 0 6 6v3zM3 15h26v12H3z" />
@@ -361,7 +379,7 @@
         </g>
       </symbol>
       <symbol id="bag" viewBox="0 0 144 144" overflow="hidden">
-        <image href="gear.webp" width="432" height="288" />
+        <image data-gear width="432" height="288" />
       </symbol>
       <symbol id="menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16" /></symbol>
       <symbol id="live" viewBox="0 0 24 24">
@@ -434,15 +452,22 @@
         </header>
         <div id="place">
           <small id="step"></small>
-          <h1 id="zone"></h1>
           <div class="track"><i></i></div>
+          <h1 id="zone" hidden></h1>
           <div id="boss-health" hidden aria-live="polite">
             <strong></strong>
             <div role="meter" aria-valuemin="0"></div>
           </div>
         </div>
         <div id="targets"></div>
-        <div id="gold-turns" role="status" hidden><i class="parchment gold"></i><b></b></div>
+        <div id="counters">
+          <button id="ticket-count" data-act="ticket-info" aria-controls="modal" aria-live="polite" hidden>
+            <svg aria-hidden="true"><use href="#ticket" /></svg><b></b>
+          </button>
+          <button id="gold-turns" data-act="wealth-info" aria-controls="modal" aria-live="polite" hidden>
+            <i class="parchment gold" aria-hidden="true"></i><b></b>
+          </button>
+        </div>
         <button id="demo-boss" data-act="magic_boss" hidden data-ru="Босс">Boss</button>
         <button id="repeat-magic" data-act="reset_magic" hidden data-ru="↻ Заново">↻ Reset</button>
         <footer>
@@ -475,6 +500,7 @@
         </button>
       </nav>
       <dialog id="checkout" aria-labelledby="checkout-title">
+        <svg class="window-trim" aria-hidden="true"><use href="#window-corners" /></svg>
         <form method="dialog">
           <strong id="checkout-title" data-ru="Покупка за Telegram Stars">Purchase with Telegram Stars</strong>
           <div id="purchase-summary"></div>
@@ -489,6 +515,7 @@
         </form>
       </dialog>
       <dialog id="options" aria-labelledby="options-title">
+        <svg class="window-trim" aria-hidden="true"><use href="#window-corners" /></svg>
         <div class="window-title">
           <button class="close" data-act="dismiss" aria-label="Close" data-ru-aria-label="Закрыть">×</button>
           <h2 id="options-title"><span data-ru="Опции">Options</span></h2>
@@ -524,6 +551,7 @@
       <div id="fx"></div>
       <div id="modal" hidden>
         <article>
+          <svg class="window-trim" aria-hidden="true"><use href="#window-corners" /></svg>
           <div class="window-title">
             <button class="close" data-act="close" aria-label="Close" data-ru-aria-label="Закрыть">×</button> <small id="label"></small>
             <h2></h2>
@@ -538,7 +566,10 @@
           <i class="gem-light gem-center"></i>
           <i class="gem-light gem-right"></i>
         </div>
-        <label for="progress"><span data-ru="Загружаем локацию">Loading area</span></label>
+        <label for="progress">
+          <span data-ru="Загружаем локацию">Loading area</span>
+          <span data-ru="Загрузка…">Loading…</span>
+        </label>
         <progress id="progress" max="100" value="0"></progress>
         <span></span>
       </div>
@@ -632,7 +663,7 @@
             document.querySelector('#boot-style').remove()
             statusText.textContent = 'Loading…'
             try {
-              results[0].value.start(moduleLoader('scene.js?v=90'))
+              results[0].value.start(moduleLoader('scene.js?v=95'))
             } catch (error) {
               // After partial initialization it is unsafe to install handlers twice.
               console.error('Could not start the game', error)

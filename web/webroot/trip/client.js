@@ -1,12 +1,15 @@
 import * as quality from './quality.js?v=2'
 import { castEffect, frozenBoard, scrollIds } from './spells.js?v=9'
-import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=20'
+import { createHints } from './hints.js?v=3'
+import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=22'
+import { updateCounters, counterHint } from './counters.js?v=2'
 // Import audio only here. Different URL versions create independent music players.
 import { initAudio, sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic, setDialogOpen } from './audio.js?v=25'
-import { casino, merchandise, merchantWheel, payouts, roll, turnWheel, wallet } from './shops.js?v=35'
+import { breakWheel, casino, merchandise, merchantWheel, payouts, roll, turnWheel, wallet } from './shops.js?v=37'
 
 import { graphic } from './graphics.js?v=6'
-import { loadResource } from './resources.js?v=1'
+import { decodeImage, preloadImage, preloadWindow, sprite } from './preload.js?v=1'
+import { loadResource, within } from './resources.js?v=1'
 import { ConnectionError, postAction } from './api.js?v=1'
 
 const $ = (selector) => document.querySelector(selector)
@@ -33,6 +36,7 @@ const itemNames = () => ({
   items_shop: tr('Оружейная'),
   slot_machine: tr('Казино'),
   merchant: tr('Торговец'),
+  ticket: tr('Билет'),
   free_spin: tr('Билет'),
   item_woodcutters_ax: tr('Топор'),
   item_shot_sword: tr('Короткий меч'),
@@ -125,7 +129,86 @@ function notify(text, ms = 1900) {
   $('#toast').textContent = text
   timer = setTimeout(() => ($('#toast').hidden = true), ms)
 }
-function close() {
+// Dispatch owns the transition. Keep the old view intact until the next one
+// can be committed in one task, including its focus, wallet and animations.
+let loading = false
+async function withLoader(kind, prepare) {
+  loading = true
+  const overlay = $('#loading')
+  const bar = $('#progress')
+  const status = $('#loading > span')
+  overlay.dataset.kind = kind
+  bar.removeAttribute('value')
+  status.textContent = kind === 'area' ? tr('Получаем сохранение…') : ''
+  function report(value) {
+    bar.value = Math.round(value)
+    status.textContent = bar.value + '%'
+  }
+  const slow = setTimeout(() => {
+    if (kind === 'area' && !bar.hasAttribute('value')) status.textContent = tr('Ждём ответа сервера…')
+  }, 2000)
+  const blocked = []
+  const timer = setTimeout(() => {
+    document.body.classList.remove('waiting')
+    for (const panel of document.querySelectorAll('main > :is(section, nav, #modal, #chapter):not([hidden], [inert])')) {
+      blocked.push(panel)
+      panel.inert = true
+    }
+    overlay.hidden = false
+  }, 220)
+  try {
+    return await prepare(report)
+  } finally {
+    loading = false
+    clearTimeout(timer)
+    clearTimeout(slow)
+    for (const panel of blocked) panel.inert = false
+    overlay.hidden = true
+  }
+}
+
+async function openWindow(id) {
+  try {
+    await withLoader('window', () => preloadWindow(id, state))
+  } catch {
+    // Leave the board playable. In particular, never offer a spin on a blank wheel.
+    return notify(tr('Нет связи. Проверь сеть и попробуй ещё раз.'), 3700)
+  }
+  return id === 'bag' ? inventory() : shop(id)
+}
+
+const fullScreenViews = new Set(['story', 'end', 'reunion'])
+function animateWindow(panel, closing = false, backdrop = null) {
+  if (quality.reducedMotion || document.hidden) return
+  const timing = { duration: 250, easing: 'cubic-bezier(.25,.65,.35,1)', direction: closing ? 'reverse' : 'normal' }
+  if (backdrop) {
+    const opacity = closing ? getComputedStyle(backdrop).opacity : 1
+    backdrop.animate([{ opacity: 0 }, { opacity }], timing)
+  }
+  // A quick tap can dismiss a window halfway through its entrance.
+  const { opacity, transform } = closing ? getComputedStyle(panel) : { opacity: 1, transform: 'none' }
+  return panel.animate([
+    { opacity: 0, transform: 'scale(.9)' },
+    { opacity, transform },
+  ], timing)
+}
+function showDialog(dialog) {
+  dialog.showModal()
+  animateWindow(dialog)
+}
+async function close(dialog, value = 'cancel') {
+  if (dialog ? !dialog.open : !windowId) return
+  const panel = dialog || $('article')
+  if (panel.inert) return
+  if (dialog || !fullScreenViews.has(windowId)) {
+    panel.inert = true
+    try {
+      await animateWindow(panel, true, dialog ? null : $('#modal'))?.finished.catch(() => {})
+    } finally {
+      panel.inert = false
+    }
+  }
+  if (dialog) return dialog.close(value)
   $('#modal').hidden = true
   if ($('#chapter')) $('#chapter').inert = false
   windowId = ''
@@ -161,6 +244,9 @@ function shineIcons(selector) {
 }
 function modal(id, label, title, ...content) {
   $('#toast').hidden = true
+  const backdrop = $('#modal')
+  const opening = backdrop.hidden
+  const changing = windowId !== id
   windowId = id
   if ($('#chapter')) $('#chapter').inert = true
   $('article').dataset.view = id
@@ -169,13 +255,14 @@ function modal(id, label, title, ...content) {
   $('#modal h2').textContent = title
   $('#content').replaceChildren(...content)
   shineIcons('#content .product > svg, #content .bag-stats > svg')
-  $('#modal').hidden = false
+  backdrop.hidden = false
+  if (changing && !fullScreenViews.has(id)) animateWindow($('article'), false, opening ? backdrop : null)
   $('article').scrollTop = 0
   $('#content').scrollTop = 0
 }
 // A cache eviction changes the revision even when the playable board is identical.
 function sameTurn(before, after, action) {
-  const fields = ['step', 'zone', 'slots', 'boss', 'bag', 'scrolls', 'doubleGold', 'frozen', 'lives', 'armor', 'energy', 'coins', 'kills', 'ransom']
+  const fields = ['step', 'zone', 'slots', 'boss', 'bag', 'scrolls', 'tickets', 'doubleGold', 'frozen', 'lives', 'armor', 'energy', 'coins', 'kills', 'ransom']
   if (action === 'bonus') fields.push('bonus')
   if (before.merchant || after.merchant) fields.push('merchant')
   if (/^(buy|spin|stars):/.test(action)) fields.push('shops', 'bets', 'payouts')
@@ -199,27 +286,26 @@ async function request(action, { timeout, refreshedRevision, enter, termsAccepte
   }
   return data
 }
-async function panorama(node, zone) {
+function panorama(node, zone) {
   const field = node.id === 'land'
   if (field) node.dataset.requestedZone = zone
   if (node.dataset.zone === String(zone)) return
-  const image = await loadPainting(zone)
-  if (!image || (field && node.dataset.requestedZone !== String(zone)) || node.dataset.zone === String(zone)) return
-  if (field && !quality.reducedMotion && node.dataset.zone) {
-    const old = el('div', '', 'previous-land')
-    old.style.backgroundImage = node.style.backgroundImage
-    old.style.backgroundPosition = node.style.backgroundPosition
-    node.replaceChildren(old)
-    old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1750, easing: 'ease-in-out' })
-      .finished.then(() => old.remove())
-  } else if (field && !quality.reducedMotion) {
-    node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 700, easing: 'ease-out' })
+  const image = decodedPaintings.get(landscape(zone))
+  if (!image) {
+    // A failed transition must never show the previous area's terrain.
+    node.style.removeProperty('background-image')
+    delete node.dataset.zone
+    return
   }
   node.dataset.zone = zone
   node.style.backgroundImage = 'url(' + image.src + ')'
   node.style.backgroundPosition = [1, 50, 99][zone % 3] + '% ' + [1, 50, 99][Math.floor((zone % 9) / 3)] + '%'
 }
-function map() {
+async function map() {
+  // All 17 thumbnails are crops of just two images.
+  const atlases = await withLoader('window', () =>
+    within(Promise.all([loadPainting(0), loadPainting(9)]), graphicsBudget).catch(() => null))
+  if (!atlases || atlases.some(image => !image)) return notify(tr('Нет связи. Проверь сеть и попробуй ещё раз.'), 3700)
   const cards = lands.map(([title], index) => {
     const from = index * state.interval || 1
     const playable = state.demo || from <= state.best
@@ -322,18 +408,25 @@ function fadeReward(id, start) {
 // A short fountain carries the drop away from the tile. It then bends towards
 // the HUD, accelerating along a second arc. Only transforms run per frame.
 function flyReward(id, start, end, bounds, index, count, delayMs) {
-  const payout = id === 'payout'
+  const daily = id === 'daily'
+  const payout = id === 'payout' || daily
   const chest = id === 'chest' || payout
   const gold = chest || id === 'coin'
   const pair = id === 'coin' && count === 2
-  const chip = rewardChip(id, start)
+  const chip = rewardChip(daily ? 'payout' : id, start)
   const width = bounds.width
   const inward = start.x < bounds.left + width / 2 ? 1 : -1
   // Alternate sides so neighbouring coins never trace a single file.
   const lane = count === 1 ? 0 : ((index % 2 ? count - 1 - (index >> 1) : index / 2) / (count - 1)) * 2 - 1
   const scatter = payout ? .27 * lane : chest ? .16 + .31 * lane : pair ? .19 + .17 * lane : .32 + .16 * lane
-  const reach = inward * width * scatter
-  const rise = Math.min((start.y - bounds.top) * .43, width * (chest ? .28 + .17 * (1 - Math.abs(lane)) + .06 * Math.sin(index * 4) : .33))
+  // The first and last daily tiles sit close to the sides of the window.
+  const edge = Math.min(start.x - bounds.left, bounds.right - start.x)
+  const inset = daily ? Math.max(0, width * .27 + 16 - edge) : 0
+  const reach = inward * (width * scatter + inset)
+  // Slow the daily fountain above the title, clear of the reward amount.
+  const rise = daily
+    ? (start.y - end.y) * (.74 - .12 * Math.abs(lane))
+    : Math.min((start.y - bounds.top) * .43, width * (chest ? .28 + .17 * (1 - Math.abs(lane)) + .06 * Math.sin(index * 4) : .33))
   const dx = end.x - start.x, dy = end.y - start.y
   const bend = inward * width * (chest ? .15 + .10 * lane : pair ? .14 + .12 * lane : .22)
   // Keep the outside lane within the game even on a very narrow phone.
@@ -367,30 +460,32 @@ function centerOf(element) {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
 }
 
-// Share the casino fountain and landing counter with the merchant wheel.
+// Casino, wheel and daily rewards all arrive at a balance supplied by the server.
 async function payWinnings({ win, coins }, prize = null) {
   const digits = prize || $('.winner .win-amount')
   if (!digits || !win || quality.reducedMotion) return
   const article = $('article')
+  const daily = windowId === 'daily'
   const stat = $('#resources .stat:last-child')
   const purse = prize ? stat : $('#label')
   const balance = purse.querySelector('.balance')
   const showCoins = value => {
     if (balance) balance.textContent = value
     stat.lastChild.textContent = value
+    stat.setAttribute('aria-label', names.coin + ' ' + value)
   }
   const start = centerOf(digits)
   const end = centerOf(purse.querySelector('svg'))
-  const bounds = article.getBoundingClientRect()
-  // A jackpot can pay 100 coins. Group them to bound the number of animated SVGs.
-  const count = Math.min(win, 18)
+  const bounds = (daily ? $('#game') : article).getBoundingClientRect()
+  // Group large rewards while counting the exact amount on landing.
+  const count = Math.min(win, daily ? 10 : 18)
   let landed = 0, chime = -Infinity
   showCoins(coins - win)
-  article.inert = true
+  if (!daily) article.inert = true
   try {
     digits.animate([{ scale: 1 }, { scale: 1.22 }, { scale: 1 }], 320)
     await Promise.all(Array.from({ length: count }, async (_, i) => {
-      await flyReward('payout', start, end, bounds, i, count, 180)
+      await flyReward(daily ? 'daily' : 'payout', start, end, bounds, i, count, daily ? 0 : 180)
       showCoins(coins - win + Math.round(++landed * win / count))
       if (performance.now() - chime > 95) {
         chime = performance.now()
@@ -400,7 +495,7 @@ async function payWinnings({ win, coins }, prize = null) {
     }))
   } finally {
     showCoins(coins)
-    article.inert = false
+    if (!daily) article.inert = false
   }
 }
 
@@ -408,12 +503,12 @@ async function collectRewards(indices, prev, next) {
   const reduced = quality.reducedMotion
   const bounds = $('#game').getBoundingClientRect()
   const stats = [...document.querySelectorAll('.stat')]
-  const destinations = [...stats, $('[data-act=bag]')]
+  const destinations = [...stats, $('[data-act=bag]'), $('#ticket-count')]
   const anchors = destinations.map(node => {
     const rect = (node.querySelector('svg') || node).getBoundingClientRect()
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
   })
-  const amounts = [prev.lives, prev.armor, prev.coins]
+  const amounts = [prev.lives, prev.armor, prev.coins, null, prev.tickets]
   // Show only landed pickups while the board still represents the previous step.
   const items = prev.bag.map(item => ({ ...item }))
   const scrolls = { ...prev.scrolls }
@@ -456,7 +551,7 @@ async function collectRewards(indices, prev, next) {
   const flights = []
   for (const [order, i] of indices.entries()) {
     const id = prev.slots[i]
-    const target = ({ live: 0, armor: 1, coin: 2, chest: 2 })[id] ?? 3
+    const target = ({ live: 0, armor: 1, coin: 2, chest: 2, ticket: 4 })[id] ?? 3
     const rect = targets[i].getBoundingClientRect()
     const start = stage?.take(i) ?? { x: rect.left + rect.width / 2, y: rect.top + rect.height * .4 }
     if (pickups.skip) continue
@@ -494,6 +589,7 @@ async function collectRewards(indices, prev, next) {
         if (pickups.skip) return
         const dest = destinations[target]
         if (target < 3) dest.lastChild.textContent = ++amounts[target]
+        else if (id === 'ticket') dest.querySelector('b').textContent = ++amounts[target]
         else landItem(id)
         if (!pulses.has(dest) || pulses.get(dest).playState === 'finished') {
           const pulse = dest.animate([
@@ -568,38 +664,62 @@ function drawWeapons(bag, enemy, used, scrolls = state.scrolls) {
     drawWeapon(main, current, tr('Атаковать') + ' · ')
   }
 }
+// The chapter and entry bonuses must close before timing either cue.
+const hints = createHints()
+let shownZone, zoneFade
+function syncBoardCues() {
+  const visible = !document.hidden && tg()?.isActive !== false && !$('#game').hidden && !finished
+  const ready = visible && !busy && !loading && !windowId && !$('#chapter') && !$('dialog[open]')
+  if (ready && !heldScroll) hints.offer(state)
+  else hints.dismiss()
+
+  const title = $('#zone')
+  if (!visible || windowId === 'menu' || windowId === 'map') {
+    shownZone = undefined
+    title.hidden = true
+    return
+  }
+  if (!ready || shownZone === state.zone) return
+  shownZone = state.zone
+  if (state.boss) return
+  zoneFade?.cancel()
+  title.hidden = false
+  const fade = quality.reducedMotion ? 0 : 350
+  zoneFade = title.animate([{ opacity: 1 }, { opacity: 0 }], { delay: 2500 - fade, duration: fade })
+  zoneFade.onfinish = () => { title.hidden = true }
+}
 function redraw(prev, instant = false) {
+  const previousStage = stage
+  selectStage()
   $('#game').hidden = false
   $('#intro').hidden = true
   const s = state
+  if (prev && prev.step !== s.step) $('#zone').hidden = true
   if (!s.scrolls?.[heldScroll] || !canCast(heldScroll, s) || !prev) heldScroll = null
   const enemy = s.slots.find((id) => s.enemies[id])
   music(s.boss ? 'boss' : enemy ? 'battle' : 'travel', s.zone)
   panorama($('#land'), s.zone)
 
+  // The entry response already includes the reward. Display it as the coins land.
+  const pendingReward = quality.reducedMotion ? 0 : s.dailyBonus?.coins ?? 0
   $('#resources').innerHTML = [
     ['live', s.lives],
     ['armor', s.armor],
-    ['coin', s.coins],
+    ['coin', s.coins - pendingReward],
   ]
     .map(([k, v]) => k === 'coin'
       ? '<button class="stat" data-act="debt" aria-label="' + names[k] + ' ' + v + '">' + icon(k) + v + '</button>'
       : '<div class="stat" aria-label="' + names[k] + '">' + icon(k) + v + '</div>')
     .join('')
   shineIcons('.stat svg')
-  const indicator = $('#gold-turns')
-  indicator.hidden = !s.doubleGold
-  indicator.querySelector('b').textContent = s.doubleGold || ''
-  indicator.title = names.gold + ' · ' + tr('Осталось ходов') + ' ' + s.doubleGold
-  indicator.setAttribute('aria-label', indicator.title)
-  if (s.doubleGold && s.doubleGold !== prev?.doubleGold && !quality.reducedMotion)
-    indicator.animate([{ scale: 1.38, filter: 'brightness(2)' }, { scale: 1, filter: 'brightness(1)' }], 540)
+  updateCounters(s, prev)
   $('#repeat-magic').hidden = !s.magicDemo
   $('#demo-boss').hidden = !s.magicDemo || !!s.boss
   // Keep the outgoing labels through their fade. Swap them before fading back in.
   if (instant || !prev || prev.step === s.step) drawControls(s)
-  stage?.sync(s, prev, heldScroll, instant)
-  $('#game').classList.toggle('flat', !stage)
+  stage?.sync(s, stage === previousStage ? prev : undefined, heldScroll, instant)
+  if (!prev || instant || stage !== previousStage) stage?.drawNow()
+  if (s.shops.merchant) preloadWindow('merchant', s).catch(() => {})
 }
 function drawEmpty(button, frozen) {
   button.className = frozen ? 'empty frozen' : 'empty'
@@ -634,11 +754,13 @@ function drawControls(s) {
     const isBoss = s.boss?.enemy === id
     b.classList.toggle('boss', isBoss)
     b.classList.toggle('merchant', id === 'merchant')
+    b.classList.toggle('chest', id === 'chest')
     const doubled = s.doubleGold && isTreasure(id)
     const label = doubled ? names[id] + ' ×2' : isBoss ? s.boss[language] : slotLabel(id, s.slots)
     b.disabled = false
     b.replaceChildren()
     if (!stage && scrollIds.includes(id)) b.append(el('i', '', 'parchment on-field ' + id))
+    if (!stage && id === 'ticket') b.insertAdjacentHTML('beforeend', icon(id))
     b.append(el('span', label + (danger ? '  −' + danger.damage : '')))
     b.removeAttribute('aria-label')
   })
@@ -651,7 +773,7 @@ function drawControls(s) {
   if (!enemy) {
     const tip = $('#tip')
     if (s.merchant?.pending) tip.textContent = tr('Ждём подтверждения оплаты')
-    else if (s.merchant?.price === 0 && s.merchant.winner == null) tip.textContent = tr('У торговца доступно бесплатное вращение.')
+    else if (s.merchant?.broken) tip.textContent = tr('Колесо сломано')
     else if (s.merchant && s.merchant.winner == null) tip.textContent = tr('Нажми на торговца, чтобы открыть колесо')
     else if (s.merchant) {
       const [id, amount] = s.merchant.sectors[s.merchant.winner]
@@ -721,7 +843,7 @@ function scrollCards(store = false) {
   return cards
 }
 async function showSpell(action, next) {
-  close()
+  await close()
   const [, spell, target] = action.split(':')
   const affected = targets.filter((_, i) => {
     const id = state.slots[i]
@@ -772,11 +894,10 @@ const proceed = checkout.querySelector('[value=accept]')
 function confirmPurchase(action) {
   const [, store, id] = action.split(':')
   const summary = $('#purchase-summary')
-  if (store === 'merchant') {
-    const { sectors, price } = state.merchant
-    const prizes = sectors.map(([key, n]) => names[key] + ' ×' + n)
-    summary.textContent = tr('Одно вращение') + ' — ' + price + ' ⭐'
-    summary.append(el('div', prizes.join(' · '), 'wheel-hint'))
+  if (store === 'ticket') {
+    summary.textContent = tr('Билет') + ' × 1 — ' + state.merchant.price + ' ⭐'
+    summary.append(el('div', tr('Билет действует до конца похода. Вращение запускается отдельно.') + ' ' +
+      tr('Следующий билет в этом походе в 10 раз дороже.'), 'wheel-hint'))
   } else {
     const offer = state.shops[store].find(item => item.stars && item.id === id)
     const goods = offer.goods.map(([key, n]) => names[key] + ' × ' + n)
@@ -786,7 +907,7 @@ function confirmPurchase(action) {
   agreement.checked = false
   proceed.disabled = true
   checkout.returnValue = ''
-  checkout.showModal()
+  showDialog(checkout)
   return new Promise(resolve => {
     checkout.onclose = () => resolve(checkout.returnValue === 'accept' && agreement.checked)
   })
@@ -804,9 +925,8 @@ async function deliverWheelPrize(next) {
 
   const start = centerOf(prize)
   const resource = id === 'live' || id === 'armor'
-  // Reveal the actual backpack before launching equipment and scrolls.
-  if (!resource) close()
-  const target = resource ? $('#resources').children[id === 'live' ? 0 : 1] : $('[data-act=bag]')
+  const target = resource ? $('#resources').children[id === 'live' ? 0 : 1]
+    : id === 'ticket' ? $('.wheel-tickets') : $('[data-act=bag]')
   const end = centerOf(target.querySelector('svg'))
   const bounds = $('#game').getBoundingClientRect()
   const count = Math.min(amount, 6)
@@ -815,18 +935,20 @@ async function deliverWheelPrize(next) {
   await Promise.all(Array.from({ length: count }, async (_, i) => {
     await flyReward(id, start, end, bounds, i, count, 0)
     if (resource) target.lastChild.textContent = value - amount + Math.round(++landed * amount / count)
+    if (id === 'ticket') target.querySelector('b').textContent = next.tickets
     if (i === 0 || i === count - 1)
       target.animate([{ scale: 1 }, { scale: 1.14 }, { scale: 1 }], 190)
   }))
 }
 
-// Keep the input lock through checkout. Only a confirmed server result can move the wheel.
-async function spinMerchant(action) {
+// The invoice buys a ticket. Only a separate, confirmed spin can animate a prize.
+async function merchantAction(action) {
   const prev = state
   const wheel = prev.merchant
-  if (!wheel || wheel.winner != null || windowId !== 'merchant') return
+  if (!wheel || wheel.broken || windowId !== 'merchant') return
   const checking = action === 'merchant-check'
-  const paid = !checking && !prev.demo && wheel.price > 0
+  const spinning = action.startsWith('spin:merchant:')
+  const paid = !spinning && !checking && !prev.demo
   const app = tg()
   if (paid) {
     if (!app?.openInvoice || !app.isVersionAtLeast('6.1')) return notify(tr('Обновите Telegram'))
@@ -845,33 +967,30 @@ async function spinMerchant(action) {
       for (const wait of [350, 650, 1000, 1600, 2400, 3500]) {
         await delay(wait)
         next = await request('state')
-        if (next.merchant?.id !== wheel.id || next.merchant.winner != null) break
+        if (next.merchant?.id !== wheel.id) break
       }
-      if (next.merchant?.id === wheel.id && next.merchant.winner == null) next.merchant.pending = true
+      if (next.merchant?.id === wheel.id) next.merchant.pending = true
     }
-    const ticket = next.merchant?.previousId === wheel.id && next.merchant.winner == null
-    const sameWheel = ticket || next.merchant?.id === wheel.id
-    if (ticket) {
-      await turnWheel(next.merchant.start, sound, wheel.start)
-      sound('payout')
-    }
-    if (sameWheel && next.merchant.winner != null) {
-      await turnWheel(next.merchant.winner, sound, wheel.start)
-      sound('payout')
-      try {
+    const confirmed = next.merchant?.previousId === wheel.id
+    const sameWheel = confirmed || next.merchant?.id === wheel.id
+    try {
+      if (confirmed && spinning) {
+        $('#ticket-count b').textContent = prev.tickets - 1
+        $('.wheel-tickets b').textContent = prev.tickets - 1
+        await turnWheel(next.merchant.winner, sound)
+        sound('payout')
         await deliverWheelPrize(next)
-      } finally {
-        state = next
-        close()
-        redraw(prev)
-      }
-      return
+        if (next.merchant.broken) await breakWheel()
+      } else if (confirmed && next.tickets > prev.tickets) sound('loot')
+    } finally {
+      state = next
+      await withLoader('area', locationAssets(next))
+      redraw(sameWheel ? prev : undefined)
+      if (sameWheel) {
+        shop('merchant')
+        $('.wheel-action').focus({ preventScroll: true })
+      } else await close()
     }
-    state = next
-    redraw(sameWheel ? prev : undefined)
-    if (!sameWheel) return close()
-    shop('merchant')
-    $('.wheel-action').focus({ preventScroll: true })
   } finally {
     controls.forEach(button => { button.disabled = false })
   }
@@ -930,12 +1049,25 @@ function syncAudio() {
 let openingStory = false
 let storyIndex = 0
 
-function comicPanel(id, description, speech, speaker, caption) {
+// Only publish a CSS background after decoding it. Missing illustrations leave
+// a readable caption and working navigation even if the network stays offline.
+async function comic(id) {
+  try {
+    const image = await within(loadArtwork(graphic('comic/' + id + '.jpg')), graphicsBudget)
+    if (!image) return null
+    document.documentElement.style.setProperty('--comic-' + id, 'url("' + image.src + '")')
+    return image
+  } catch {
+    return null
+  }
+}
+
+function comicPanel(art, id, description, speech, speaker, caption) {
   const panel = el('div', '', 'comic-panel panel-' + id)
-  const art = el('img')
-  art.src = graphic('comic/' + id + '.jpg')
-  art.alt = description
-  panel.append(art)
+  if (art) {
+    art.alt = description
+    panel.append(art)
+  } else panel.append(el('p', description, 'missing-art'))
   if (caption) panel.append(el('span', caption, 'comic-time'))
   panel.append(el('div', speech, 'speech ' + speaker))
   return panel
@@ -948,9 +1080,24 @@ function storyNav(index, count) {
   next.querySelector('svg')?.remove()
   return group(back, el('span', (index + 1) + ' / ' + count), next)
 }
-function storyPage(index) {
+function reunionSlides(run) {
+  const last = Math.min(state.mission.stage, gifts.length)
+  const first = run ? Math.max(1, run.mission.stage) : last
+  const slides = [0]
+  for (let i = first; i <= last; i++) slides.push(i)
+  return slides
+}
+async function storyArt(index, reunion, run) {
+  if (!reunion) return Promise.all([comic(index * 2 + 1), comic(index * 2 + 2)])
+  const id = reunionSlides(run)[index]
+  const url = 'https://storage.googleapis.com/treasure-trip/media/story/' + (id ? prize(id).art : 'reunion') + '.webp'
+  return [await preloadImage(url).catch(() => null)]
+}
+async function storyPage(index, prepared) {
+  const reunion = (openingStory || finished) && state.mission.stage
+  const art = prepared ?? await withLoader('screen', () => storyArt(index, reunion, finished))
   storyIndex = index
-  if ((openingStory || finished) && state.mission.stage) return reunionPage(index)
+  if (reunion) return reunionPage(index, art[0])
   const pages = [
     [
       [1, tr('Лис обнимает принцессу на закате.'), tr('Я люблю тебя.\nЯ всегда буду тебя защищать.'), 'fox'],
@@ -962,7 +1109,7 @@ function storyPage(index) {
     ],
   ]
   const nav = storyNav(index, pages.length)
-  modal('story', '', '', ...pages[index].map(args => comicPanel(...args)), nav)
+  modal('story', '', '', ...pages[index].map((args, i) => comicPanel(art[i], ...args)), nav)
   nav.lastChild.focus({ preventScroll: true })
 }
 const rewards = () => [
@@ -1009,18 +1156,20 @@ function badge(stage) {
   if (stage) badge.innerHTML = icon('gift-' + art)
   return badge
 }
-function chapterCast() {
-  return state.mission.stage ? ['fox', 'princess'] : ['fox']
+function chapterCast(board = state) {
+  return board.mission.stage ? ['fox', 'princess'] : ['fox']
 }
-function tableau(...ids) {
+function tableau(zone) {
+  const ids = chapterCast()
   const host = el('div', '', 'tableau ' + (ids.includes('princess') ? 'together' : ids.includes('guard') ? 'waiting-guard' : 'solo'))
-  // Reveal the comic if the portrait is still downloading.
-  if (stage) {
-    host.classList.add('pending')
-    Promise.race([stage.portrait(host, ids), delay(1000)])
-      .catch(error => console.warn('Portrait unavailable', error))
-      .finally(() => host.classList.remove('pending'))
-  }
+  // The cast has already been loaded with the area, before mounting the chapter.
+  const fallback = ids.includes('princess') ? 1 : 4
+  if (stage?.ready(state, zone, ids)) {
+    stage.portrait(host, ids).catch(error => {
+      console.warn('Portrait unavailable', error)
+      host.hidden = true
+    })
+  } else if (!document.documentElement.style.getPropertyValue('--comic-' + fallback)) host.hidden = true
   return host
 }
 function menu() {
@@ -1123,25 +1272,22 @@ function showGoal(host = $('#game'), earned) {
   ], duration)
   return delay(duration).then(() => panel.remove())
 }
-function reunionPage(index) {
-  // Start with the rescue, then show every gift earned this trip and the current dream.
+function reunionPage(index, image) {
   const stage = Math.min(state.mission.stage, freeStage)
-  const slides = [0]
-  const last = Math.min(stage, gifts.length)
-  const first = finished ? Math.max(1, finished.mission.stage) : last
-  for (let i = first; i <= last; i++) slides.push(i)
+  const slides = reunionSlides(finished)
   const id = slides[index]
-  const { title, task, wish, thanks, art } = prize(id)
+  const { title, task, wish, thanks } = prize(id)
   const dream = id === stage
   const page = el('section', '', 'reunion')
   const frame = el('div', '', 'comic-panel')
-  const image = el('img')
-  image.src = `https://storage.googleapis.com/treasure-trip/media/story/${id ? art : 'reunion'}.webp`
-  image.alt = id ? title : tr('Принцесса свободна!')
-  frame.append(image)
+  const heading = id ? title : tr('Принцесса свободна!')
+  if (image) {
+    image.alt = heading
+    frame.append(image)
+  } else frame.hidden = true
   const nav = storyNav(index, slides.length)
   page.append(el('small', !id ? tr('Обещание Лиса') : dream ? tr('Следующая мечта') : tr('Мечта сбылась')),
-    el('h2', image.alt), frame, el('blockquote', dream ? wish : thanks))
+    el('h2', heading), frame, el('blockquote', dream ? wish : thanks))
   if (dream) page.append(el('p', task))
   if (id === gifts.length && stage === freeStage)
     page.append(el('p', tr('Теперь каждый поход приносит очки выкупа. Сколько соберём вместе?')))
@@ -1149,12 +1295,13 @@ function reunionPage(index) {
   modal('reunion', '', '', page)
   nav.lastChild.focus({ preventScroll: true })
 }
-function results(animate = false) {
-  music('end')
+async function results(animate = false) {
   const run = finished
   const { earned } = state.settlement
   const unsettled = earned - run.checkpointCoins
   const info = animate ? projectedGoal(run.mission, run.checkpointCoins) : state.mission
+  await withLoader('screen', () => Promise.all([comic(4), !info.stage && comic('princess')]))
+  music('end')
   const endless = info.stage >= freeStage
   const advanced = run.mission.stage < Math.min(state.mission.stage, freeStage)
   const page = el('section', '', 'road')
@@ -1229,7 +1376,7 @@ function results(animate = false) {
     skip.remove()
     if (advanced) {
       sound('victory')
-      return storyPage(0)
+      return skipped ? storyPage(0) : dispatch('story:0')
     }
     draw(actionsAt)
     if (skipped) {
@@ -1280,159 +1427,157 @@ function flashDamage() {
   $('#fx').animate([{ opacity: 0.8 }, { opacity: 0 }], 550)
 }
 const landscape = zone => graphic(zone < 9 ? 'lands.jpg' : 'lands2.jpg')
-const paintings = new Map()
-function paintingImage(url, cors) {
-  return new Promise((resolve, reject) => {
-    const image = new Image()
-    if (cors) image.crossOrigin = 'anonymous'
-    const timer = setTimeout(() => {
-      image.removeAttribute('src')
-      reject(new Error('Image timeout'))
-    }, 6000)
-    image.onload = () => {
-      clearTimeout(timer)
-      resolve(image)
-    }
-    image.onerror = () => {
-      clearTimeout(timer)
-      reject(new Error('Invalid image'))
-    }
-    image.src = url
-  })
-}
-
-function loadPainting(zone) {
-  const url = landscape(zone)
-  if (!paintings.has(url)) {
-    // Each of the two atlases has one URL for the map, field and teleport effect.
+const artwork = new Map()
+const decodedPaintings = new Map()
+const loadPainting = zone => loadArtwork(landscape(zone))
+function loadArtwork(url) {
+  if (!artwork.has(url)) {
+    // Reuse the same decoded file for CSS backgrounds, cards and WebGL.
     const painting = loadResource(url, async bytes => {
       const src = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }))
       try {
-        return await paintingImage(src, true)
+        return await decodeImage(src)
       } catch (error) {
         URL.revokeObjectURL(src)
         throw error
       }
     }).catch(error => {
       // A host without CORS can still supply the CSS landscape.
-      if (error instanceof TypeError && navigator.onLine) return paintingImage(url, false)
+      if (error instanceof TypeError && navigator.onLine) return preloadImage(url)
       throw error
+    }).then(image => {
+      decodedPaintings.set(url, image)
+      return image
     }).catch(() => {
-      paintings.delete(url)
+      artwork.delete(url)
       return null
     })
-    paintings.set(url, painting)
+    artwork.set(url, painting)
   }
-  return paintings.get(url)
+  return artwork.get(url)
 }
 
-let sceneModule, sceneTask, noWebGL = false
+let renderer, sceneTask, noWebGL = false
 function fetchScene() {
-  if (stage || sceneModule || noWebGL) return Promise.resolve()
+  if (renderer || noWebGL) return Promise.resolve()
   if (!sceneTask) {
     sceneTask = loadScene().catch(async () => {
       await delay(600)
       return loadScene()
     }).then(module => {
-      sceneModule = module
-      attachLateScene()
+      try {
+        renderer = module.createStage($('#world'), targets, quality)
+      } catch (error) {
+        noWebGL = true
+        console.warn('WebGL unavailable', error)
+        notify(tr('Режим без 3D'))
+      }
     }).catch(error => console.warn('Scene unavailable', error))
       .finally(() => { sceneTask = null })
   }
   return sceneTask
 }
 
-function initStage() {
-  if (stage || !sceneModule || noWebGL) return
-  try {
-    stage = sceneModule.createStage($('#world'), targets, quality)
-  } catch (error) {
-    noWebGL = true
-    console.warn('WebGL unavailable', error)
-    notify(tr('Режим без 3D'))
+// Keep the WebGL cache even when a slow or failed model forces this turn into
+// flat mode. Never expose a partially populated canvas or its hit coordinates.
+function selectStage() {
+  const ready = renderer?.ready(state, state.zone) && decodedPaintings.has(landscape(state.zone))
+  if (!ready && stage) {
+    stage.hide()
+    stage.settle()
+    for (const button of targets) button.removeAttribute('style')
   }
+  stage = ready ? renderer : null
+  $('#game').classList.toggle('flat', !stage)
 }
 
-// Never change renderers halfway through a move, a chapter transition or checkout.
 function attachLateScene() {
-  if (busy || stage || noWebGL || !sceneModule || finished || $('#game').hidden || $('#chapter')) return
-  initStage()
-  if (!stage) return
-  stage.preload(state, state.zone, chapterCast())
-  stage.sync(state, undefined, heldScroll, true)
-  $('#game').classList.remove('flat')
+  if (busy || document.hidden || finished || $('#game').hidden || $('#chapter') || windowId) return
+  if (!decodedPaintings.has(landscape(state.zone))) return
+  panorama($('#land'), state.zone)
+  if (stage || !renderer?.ready(state, state.zone)) return
+  selectStage()
   drawControls(state)
+  stage.sync(state, undefined, heldScroll, true)
+  stage.drawNow()
 }
 
 function restoreGraphics() {
   if (document.hidden || $('#game').hidden || finished) return
-  const land = $('#land')
-  const zone = Number(land.dataset.requestedZone ?? state.zone)
-  panorama(land, zone)
-  if (stage) stage.preload(state, zone, chapterCast(), true)
-  else fetchScene()
+  locationAssets(state, { reconnect: true })
 }
 
-async function prepareLocation(zone, { enter = false, preview = false } = {}) {
-  const overlay = $('#loading')
-  let active = true
-  let progress = 0
+const graphicsBudget = 8500
+// Start downloads while the previous turn's effects are still playing. The
+// returned function joins that same work when the board is ready to change.
+function locationAssets(board, { zone = board.zone, chapter = false, reconnect = false } = {}) {
+  const cast = chapter ? chapterCast(board) : []
+  const images = ['gear.webp']
+  if (board.slots.includes('merchant')) images.push('merchant.webp')
+  if (board.doubleGold || scrollIds.some(key => board.scrolls?.[key] || board.slots.includes(key))) images.push('scrolls.png')
+
+  let progress = 0, report
   function advance(amount) {
-    if (!active) return
     progress += amount
-    $('#progress').value = Math.round(progress)
-    $('#loading > span').textContent = Math.round(progress) + '%'
+    report?.(progress)
   }
-  $('#progress').removeAttribute('value')
-  $('#loading > span').textContent = tr('Получаем сохранение…')
-  const slow = setTimeout(() => {
-    if (!progress) $('#loading > span').textContent = tr('Ждём ответа сервера…')
-  }, 2000)
-  const timer = setTimeout(() => {
-    document.body.classList.remove('waiting')
-    overlay.hidden = false
-  }, 220)
-  try {
-    const scene = fetchScene()
-    if (zone == null) {
-      state = await request('state', { enter })
-      zone = state.zone
+  const painting = loadPainting(zone).then(() => advance(30))
+  const icons = Promise.allSettled(images.map(file => sprite(file, !reconnect))).then(() => advance(20))
+  const portrait = chapter && comic(cast.includes('princess') ? 1 : 4)
+  const models = fetchScene().then(async () => {
+    const tasks = renderer?.preload(board, zone, cast, reconnect) ?? []
+    const complete = () => advance(50 / (tasks.length + 1))
+    await Promise.all(tasks.map(task => task.then(complete)))
+    if (chapter) {
+      await painting
+      if (!renderer?.ready(board, zone, cast) || !decodedPaintings.has(landscape(zone))) await portrait
     }
-    advance(30)
-    const painting = loadPainting(zone).then(() => advance(30))
-    const models = scene.then(() => {
-      if (!active || (preview && !stage)) return
-      initStage()
-      const pending = stage?.preload(state, zone, chapterCast()) ?? []
-      const complete = () => advance(40 / (pending.length + 1))
-      complete()
-      return Promise.all(pending.map(task => task.then(complete)))
-    })
-    // One budget for the entire optional graph, including Three.js and the GLB loader.
-    await Promise.race([Promise.all([painting, models]), delay(1200)])
-  } finally {
-    active = false
-    clearTimeout(timer)
-    clearTimeout(slow)
-    overlay.hidden = true
+    complete()
+  })
+  const ready = Promise.all([painting, icons, models]).then(attachLateScene)
+    .catch(error => console.warn('Area unavailable', error))
+  // A previous timeout should not cost another full wait on every tap.
+  const background = !stage && !chapter && !$('#game').hidden && $('#land').dataset.requestedZone === String(zone)
+  return async show => {
+    report = show
+    report(progress)
+    try {
+      await within(background ? icons : ready, graphicsBudget)
+    } catch {
+      // Only release the UI. A late complete scene can still join between moves.
+    } finally {
+      report = null
+    }
   }
 }
+
 async function play(enter = false) {
   finishChapter?.()
-  // Keep the previous modal covering the field until the new session is ready.
-  await prepareLocation(undefined, { enter })
-  const opening = enter && state.showIntro === true
+  fetchScene()
+  const art = await withLoader('area', async report => {
+    state = await request('state', { enter })
+    const opening = enter && state.showIntro === true
+    const prepare = locationAssets(state, { chapter: opening })
+    let base = 20, progress = 0
+    const update = () => report(base + progress * (opening ? .6 : .8))
+    const [page] = await Promise.all([
+      opening && storyArt(0, state.mission.stage, null).then(images => {
+        base += 20
+        update()
+        return images
+      }),
+      prepare(value => {
+        progress = value
+        update()
+      }),
+    ])
+    return page
+  })
   finished = null
-  if (opening) {
-    const land = $('#land')
-    land.replaceChildren()
-    land.style.removeProperty('background-image')
-    delete land.dataset.zone
-  }
-  redraw()
-  openingStory = opening
-  if (opening) return storyPage(0)
-  close()
+  openingStory = !!art
+  redraw(undefined, true)
+  if (openingStory) return storyPage(0, art)
+  await close()
   showBonus()
 }
 function showDailyBonus() {
@@ -1455,7 +1600,13 @@ function showDailyBonus() {
     button(tr('Далее'), 'close', 'primary'))
 }
 function showBonus() {
-  if (state.dailyBonus) return showDailyBonus()
+  if (state.dailyBonus) {
+    showDailyBonus()
+    // Only play on entry. A language change redraws the calendar separately.
+    payWinnings({ win: state.dailyBonus.coins, coins: state.coins }, $('.daily-days .today svg'))
+      .catch(error => console.warn('Daily reward animation unavailable', error))
+    return
+  }
   if (state.bonus)
     modal('bonus', tr('Друзья'), tr('Подарок'), button(tr('Забрать ') + state.bonus + tr(' монет'), 'bonus', 'primary'))
 }
@@ -1463,7 +1614,7 @@ async function fadeBoard() {
   if (quality.reducedMotion) return
   await $('#world').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 380, easing: 'ease-in' }).finished
 }
-async function finishLocation(earned) {
+async function finishLocation(earned, prepare) {
   const game = $('#game')
   const summary = el('div', '', 'summary')
   summary.id = 'chapter'
@@ -1476,6 +1627,8 @@ async function finishLocation(earned) {
     // Keep the old painting and camera until the last coin has landed.
     await delay(1000)
     await showGoal(summary, earned)
+    // Keep the outgoing targets hidden until the new chapter can replace them.
+    await withLoader('area', prepare)
   } finally {
     summary.remove()
     game.classList.remove('travelling', 'finishing')
@@ -1500,7 +1653,7 @@ async function reveal(chapter, zone = state.zone, onContinue) {
     screen.classList.add('opening')
     sound('chapter')
     if (!reduced) arrival = $('#world').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1050, easing: 'ease-out' })
-    const medallion = tableau(...chapterCast())
+    const medallion = tableau(zone)
     const heading = el('h2', name)
     heading.dataset.title = name
     panel.append(medallion, el('small', tr('Глава ') + (zone + 1)), heading, el('p', story))
@@ -1525,6 +1678,7 @@ async function reveal(chapter, zone = state.zone, onContinue) {
   }
   try {
     if (!reduced) stage?.travel(chapter, step)
+    stage?.drawNow()
     stop = footsteps(chapter, reduced)
     if (chapter) {
       // Waiting for “Далее” must leave the menu free to handle actions.
@@ -1545,7 +1699,7 @@ async function reveal(chapter, zone = state.zone, onContinue) {
           }).finished
         }
         settle()
-        if (proceed) onContinue?.()
+        if (proceed) await onContinue?.()
       }
       return
     }
@@ -1560,17 +1714,18 @@ async function act(a, pending) {
   if (a.startsWith('preview:')) {
     const zone = Number(a.slice(8))
     const scroll = $('#content').scrollTop
-    await prepareLocation(zone, { preview: true })
+    await withLoader('area', locationAssets(state, { zone, chapter: true }))
+    if (stage && !stage.ready(state, zone, chapterCast())) return notify(tr('Нет связи. Проверь сеть и попробуй ещё раз.'), 3700)
     clearTimeout(pending)
     await fadeBoard()
     finishChapter?.()
-    close()
+    await close()
     panorama($('#land'), zone)
     stage?.setTheme(zone)
-    return reveal(true, zone, () => {
+    return reveal(true, zone, async () => {
       panorama($('#land'), state.zone)
       stage?.setTheme(state.zone)
-      map()
+      await map()
       $('#content').scrollTop = scroll
     })
   }
@@ -1587,14 +1742,18 @@ async function act(a, pending) {
       if (!quality.reducedMotion)
         await prologue.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: 'ease-in-out' }).finished
     } finally {
-      close()
+      await close()
       prologue.inert = false
     }
     return
   }
   if (a === 'close' && windowId === 'daily') {
+    // Let either close button skip the remaining flights without losing the total.
+    for (const coin of document.querySelectorAll('.payout-coin')) {
+      for (const motion of coin.getAnimations()) motion.finish()
+    }
+    await close()
     delete state.dailyBonus
-    close()
     return showBonus()
   }
   switch (a) {
@@ -1604,6 +1763,8 @@ async function act(a, pending) {
       $('#toast').hidden = true
       $('#goal')?.remove()
       state = await request(a)
+      await withLoader('area', locationAssets(state))
+      hints.reset()
       redraw()
       return
     case 'sync':
@@ -1616,13 +1777,17 @@ async function act(a, pending) {
     case 'close':
       return close()
     case 'home':
+      if (windowId === 'menu') await close()
       return home()
     case 'skip-count':
       return finished?.skip?.()
     case 'menu':
       return menu()
     case 'bag':
-      return inventory()
+      return openWindow('bag')
+    case 'ticket-info':
+    case 'wealth-info':
+      return modal(a, ...counterHint(a, state), button(tr('Вернуться'), 'close', 'primary'))
     case 'help':
       return modal(
         'help',
@@ -1641,14 +1806,14 @@ async function act(a, pending) {
           'p',
           tr('Уход стоит одно сердце. При нуле ещё можно выжить. Ниже нуля поход заканчивается. Рекорд — самый дальний шаг.'),
         ),
-        el('p', tr('В конце каждой главы босс. Уйти нельзя. Каждый удар снимает одно деление здоровья. За победу получишь жизнь, оружие или сундук.')),
+        el('p', tr('В конце каждой главы босс. Уйти нельзя. Каждый удар снимает одно деление здоровья. За победу получишь жизнь, оружие, сундук, свиток или билет.')),
         el('p', tr('Заходи каждый день. Через сутки после регистрации первый повторный вход принесёт 10 монет. С пятого дня получай по 50 монет.')),
         button(tr('Назад'), 'menu'),
       )
     case 'map':
       return map()
     case 'friends': {
-      const { friends, invite } = await request('friends')
+      const { friends, invite } = await withLoader('window', () => request('friends'))
       const share = button(tr('Пригласить друга'), 'share', 'primary')
       share.dataset.invite = invite
       return modal(
@@ -1677,7 +1842,7 @@ async function act(a, pending) {
       return app.openTelegramLink('https://t.me/share/url?url=' + encodeURIComponent(invite))
     }
     case 'journal': {
-      const { logs, step } = await request('journal')
+      const { logs, step } = await withLoader('window', () => request('journal'))
       return modal(
         'journal',
         tr('Шаг ') + step,
@@ -1702,7 +1867,7 @@ async function act(a, pending) {
     case 'end':
       return results()
     case 'top': {
-      const data = await request('top')
+      const data = await withLoader('window', () => request('top'))
       modal(
         'top',
         data.demo ? tr('Демо • на устройстве') : tr('Топ путешественников'),
@@ -1719,7 +1884,7 @@ async function act(a, pending) {
     if (scrollIds.includes(id)) {
       if (!state.scrolls?.[id] || !canCast(id)) return
       heldScroll = heldScroll === id && !windowId ? null : id
-      close()
+      await close()
       redraw(state)
       return
     }
@@ -1731,13 +1896,14 @@ async function act(a, pending) {
     heldScroll = null
     const prev = state
     state = await request('equip:' + id)
+    await withLoader('area', locationAssets(state))
     redraw(prev)
     return
   }
   if (a.startsWith('equip:')) {
     heldScroll = null
     if ($('#content .equipped')?.dataset.act === a) {
-      close()
+      await close()
       redraw(state)
       return
     }
@@ -1747,9 +1913,9 @@ async function act(a, pending) {
     const target = a === 'read' ? 'slot' + (1 + state.slots.findIndex(id => state.enemies[id])) : a
     a = 'cast:' + heldScroll + (heldScroll === 'freeze' ? ':' + target : '')
   }
-  if (a === 'merchant-check' || a.startsWith('stars:merchant:')) {
+  if (a === 'merchant-check' || a.startsWith('stars:ticket:') || a.startsWith('spin:merchant:')) {
     clearTimeout(pending)
-    return spinMerchant(a)
+    return merchantAction(a)
   }
   let termsAccepted
   const stars = a.startsWith('stars:')
@@ -1761,6 +1927,7 @@ async function act(a, pending) {
   if (a === 'refresh-shop' || (stars && (!termsAccepted || Date.now() >= state.starsPromo.deadline))) {
     const scroll = $('#content').scrollTop
     state = await request('state')
+    await withLoader('area', locationAssets(state))
     redraw()
     shop(windowId)
     $('#content').scrollTop = scroll
@@ -1780,7 +1947,7 @@ async function act(a, pending) {
   const lastUse = weapon?.count === 1
   if (i >= 0 && !fight && state.slots.some((k) => state.enemies[k]))
     return notify(tr('Сначала победи врагов или уйди'))
-  if (state.shops[id]) return shop(id)
+  if (state.shops[id]) return openWindow(id)
   const walk = ['walk', 'run', 'collect_all'].includes(a)
   const moving = i >= 0 || walk || batch
   const gathering = !fight && (i >= 0 || a === 'collect_all' || batch)
@@ -1827,6 +1994,8 @@ async function act(a, pending) {
     })
     return
   }
+  const chapter = next.zone !== prev.zone && a !== 'cast:escape'
+  const prepare = !next.end && a !== 'restart' && locationAssets(next, { chapter })
   if (gathering) {
     clearTimeout(pending)
     document.body.classList.remove('waiting')
@@ -1892,6 +2061,7 @@ async function act(a, pending) {
   }
   state = next
   if (next.end || a === 'restart') {
+    hints.reset()
     finishChapter?.()
     finished = { ...(next.end ?? prev), mission: prev.mission, checkpointCoins: prev.checkpointCoins ?? 0 }
     sound('end')
@@ -1907,9 +2077,9 @@ async function act(a, pending) {
     sound('collect')
   }
   if (next.step !== prev.step) $('#goal')?.remove()
-  const chapter = next.zone !== prev.zone
   if (a === 'cast:escape') {
-    close()
+    await withLoader('area', prepare)
+    await close()
     $('#toast').hidden = true
     let transition
     if (stage && !quality.reducedMotion) {
@@ -1933,12 +2103,11 @@ async function act(a, pending) {
     return
   }
   if (chapter) {
-    await prepareLocation(next.zone)
     clearTimeout(pending)
     document.body.classList.remove('waiting')
-    close()
-    await finishLocation((next.checkpointCoins ?? 0) - (prev.checkpointCoins ?? 0))
-  }
+    await close()
+    await finishLocation((next.checkpointCoins ?? 0) - (prev.checkpointCoins ?? 0), prepare)
+  } else await withLoader('area', prepare)
   redraw(prev)
   if (chapter) return reveal(true)
   if (next.step !== prev.step) await reveal(false)
@@ -1966,7 +2135,7 @@ async function act(a, pending) {
     $('#content .equipped')?.focus({ preventScroll: true })
     return
   }
-  close()
+  await close()
   if (!finalCounter) notifyChanges(prev, next)
 }
 function notifyChanges(prev, next) {
@@ -2011,8 +2180,9 @@ let initialLanguage, loadScene
 function translateView() {
   if (!$('#game').hidden) {
     drawControls(state)
+    updateCounters(state, state)
     $('#resources').querySelectorAll('.stat').forEach((stat, i) => {
-      stat.setAttribute('aria-label', names[['live', 'armor', 'coin'][i]])
+      stat.setAttribute('aria-label', i === 2 ? names.coin + ' ' + stat.lastChild.textContent : names[['live', 'armor'][i]])
     })
   }
   const chapter = $('#chapter.opening')
@@ -2026,14 +2196,14 @@ function translateView() {
     chapter.querySelector('button').textContent = tr('Далее')
   }
   if (!windowId) return
-  if (windowId === 'story' || windowId === 'reunion') return storyPage(storyIndex)
+  if (windowId === 'story' || windowId === 'reunion') return dispatch('story:' + storyIndex)
   if (windowId === 'daily') return showDailyBonus()
   if (windowId === 'bonus') return showBonus()
   if (windowId === 'menu') return menu()
   if (windowId === 'slot_machine' && $('#content [data-act="returnCasino"]')) return dispatch('payouts')
   if (['magic_shop', 'shop', 'items_shop', 'slot_machine', 'merchant'].includes(windowId)) return shop(windowId)
   // Only re-open read-only views. Never repeat an action that changes the board.
-  if (['map', 'top', 'friends', 'journal', 'help', 'bag', 'confirm'].includes(windowId)) dispatch(windowId)
+  if (['map', 'top', 'friends', 'journal', 'help', 'bag', 'confirm', 'ticket-info', 'wealth-info'].includes(windowId)) dispatch(windowId)
 }
 
 async function saveLanguage(action) {
@@ -2056,6 +2226,7 @@ async function saveLanguage(action) {
 // While one pickup animates, group subsequent taps on this board in tap order.
 let pickups, reconnect = false
 async function dispatch(a) {
+  if (loading && a !== 'dismiss') return
   if (a === 'debt') return showGoal()
   if (a === 'sound' || a === 'music') {
     if (a === 'music') toggleMusic()
@@ -2064,14 +2235,14 @@ async function dispatch(a) {
   }
   if (a.startsWith('quality:')) return quality.setQuality(a.slice(8))
   if (a === 'settings') {
-    $('#options').showModal()
+    showDialog($('#options'))
     $('#quality [aria-pressed=true]')?.focus()
     return
   }
   if (a.startsWith('language:')) return saveLanguage(a)
-  if (a === 'dismiss') return $('#options').close()
+  if (a === 'dismiss') return close($('#options'))
   if (a === 'options') {
-    if (busy || windowId || !$('#intro').hidden) return $('#options').showModal()
+    if (busy || windowId || !$('#intro').hidden) return showDialog($('#options'))
     a = 'menu'
   }
   if (heldScroll === 'gold' && /^slot[1-5]$/.test(a)) a = 'read'
@@ -2097,10 +2268,11 @@ async function dispatch(a) {
     }
   }
   if (a === 'play' || a === 'sync') reconnect = false
+  hints.dismiss()
   busy = true
   languages.disabled = true
   const pending = setTimeout(() => {
-    if ($('#loading').hidden && !$('#chapter') && !$('.rolling') && windowId !== 'story') document.body.classList.add('waiting')
+    if (!loading && !$('#chapter') && !$('.rolling') && windowId !== 'story') document.body.classList.add('waiting')
   }, 600)
   try {
     await initialLanguage
@@ -2122,7 +2294,8 @@ async function dispatch(a) {
     if (!$('#intro').hidden) music('intro')
     if (e.message === 'stale' || e.message === '409') {
       if (e.message === 'stale') {
-        close()
+        await withLoader('area', locationAssets(state))
+        await close()
         redraw()
       } else await play().catch(() => home())
       notify(tr('Сохранение обновлено'))
@@ -2163,6 +2336,7 @@ async function dispatch(a) {
     clearTimeout(pending)
     document.body.classList.remove('waiting')
     attachLateScene()
+    queueMicrotask(syncBoardCues)
   }
 }
 // Keep short taps visible even in WebViews that delay :active while scrolling.
@@ -2184,17 +2358,27 @@ export function start(sceneLoader) {
     else restoreGraphics()
   })
   document.addEventListener('visibilitychange', restoreGraphics)
+  document.addEventListener('visibilitychange', syncBoardCues)
   quality.initQuality()
   initAudio()
   localizePage()
   agreement.onchange = () => { proceed.disabled = !agreement.checked }
-  syncAudio()
-  for (const name of ['comic/1', 'comic/2', 'comic/4', 'comic/princess']) {
-    document.documentElement.style.setProperty('--' + name.replace('/', '-'), 'url("' + graphic(name + '.jpg') + '")')
+  checkout.querySelector('form').addEventListener('submit', event => {
+    event.preventDefault()
+    close(checkout, event.submitter?.value)
+  })
+  for (const dialog of document.querySelectorAll('dialog')) {
+    dialog.addEventListener('cancel', event => {
+      event.preventDefault()
+      close(dialog)
+    })
   }
-
+  syncAudio()
   // Settings and checkout can sit above another window and close via Escape.
-  const dialogObserver = new MutationObserver(() => setDialogOpen(!!$('#modal:not([hidden]), dialog[open]')))
+  const dialogObserver = new MutationObserver(() => {
+    setDialogOpen(!!$('#modal:not([hidden]), dialog[open]'))
+    syncBoardCues()
+  })
   for (const panel of document.querySelectorAll('#modal, dialog')) {
     dialogObserver.observe(panel, { attributeFilter: ['hidden', 'open'] })
   }
@@ -2222,6 +2406,7 @@ export function start(sceneLoader) {
     if (!event.isPrimary || event.button !== 0) return
     const button = event.target.closest('button:enabled')
     if (!button) return
+    if (button.closest('#game')) hints.dismiss()
     press?.button.classList.remove('pressed')
     press = { button, id: event.pointerId, start: performance.now() }
     button.classList.add('pressed')
@@ -2241,16 +2426,28 @@ export function start(sceneLoader) {
     const b = e.target.closest('button')
     if (b?.dataset.act) dispatch(b.dataset.act)
   })
-  if (tg()) bindTelegramAudio(tg())
-  else window.addEventListener('telegram-ready', () => bindTelegramAudio(tg()), { once: true })
+  function bindTelegram() {
+    const app = tg()
+    bindTelegramAudio(app)
+    app.onEvent?.('deactivated', syncBoardCues)
+    app.onEvent?.('activated', syncBoardCues)
+  }
+  if (tg()) bindTelegram()
+  else window.addEventListener('telegram-ready', bindTelegram, { once: true })
   if (document.readyState === 'complete') wake()
   else window.addEventListener('load', () => {
     if (!$('#intro').hidden) wake()
   }, { once: true })
 
   const splash = $('#splash')
-  const layers = [...document.querySelectorAll('.menu-art img')].map(img => img.decode?.())
-  Promise.all([delay(1200), Promise.race([Promise.allSettled(layers), delay(2500)])]).then(() => {
+  const layers = [...document.querySelectorAll('#intro img, #loading img')].map(async img => {
+    // Use the elements already downloading from the HTML, including their retry.
+    if (!img.complete || !img.naturalWidth) await new Promise(resolve => img.addEventListener('load', resolve, { once: true }))
+    await img.decode?.()
+  })
+  layers.push(initialLanguage, document.fonts?.load('16px Trip'))
+  sprite('hint-glove.webp').catch(() => {})
+  Promise.all([delay(1200), within(Promise.allSettled(layers), graphicsBudget).catch(() => {})]).then(() => {
     document.body.classList.add('cover-ready')
     $('main').inert = false
     setTimeout(() => splash.remove(), quality.reducedMotion ? 0 : 450)
@@ -2259,5 +2456,5 @@ export function start(sceneLoader) {
 
 // A cached pre-bootstrap page can still request this file via its original module tag.
 if (document.querySelector('script[type="module"][src^="client.js"]')) {
-  start(() => import('./scene.js?v=90'))
+  start(() => import('./scene.js?v=95'))
 }

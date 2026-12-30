@@ -148,6 +148,7 @@ export function createActors(ready, resolve = graphic) {
         assets.set(id, asset)
         ready(id)
       }).catch(error => {
+        assets.delete(id)
         failed.set(id, Date.now() + 30000)
         console.warn('Model unavailable', id, error)
       }).finally(() => pending.delete(id))
@@ -166,6 +167,9 @@ export function createActors(ready, resolve = graphic) {
   return {
     request,
     retryFailed() { failed.clear() },
+    ready(ids) {
+      return ids.every(id => !supported.has(id) || assets.has(id))
+    },
     preload(ids) {
       for (const id of ids) request(id)
       return [...new Set(ids)].map(id => pending.get(id)).filter(Boolean)

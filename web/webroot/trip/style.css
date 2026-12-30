@@ -54,16 +54,24 @@ main,
   height: 100%;
 }
 main {
-  --bottom: max(19px, env(safe-area-inset-bottom));
-  /* Telegram's controls sit below the device safe area. */
+  /* Fit the entire board below Telegram's controls and above the home indicator. */
   --device-top: max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px));
-  --top-gap: 14px;
-  --top: calc(var(--device-top) + var(--tg-content-safe-area-inset-top, 0px) + var(--top-gap));
-  max-width: min(100vw, 68dvh);
-  margin: auto;
+  --safe-top: calc(var(--device-top) + var(--tg-content-safe-area-inset-top, 0px));
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px));
+  --frame-height: min(200vw, 100dvh - var(--safe-top) - var(--safe-bottom));
+  --free-height: calc(100dvh - var(--frame-height));
+  --frame-top: clamp(var(--safe-top), var(--free-height) / 2, var(--free-height) - var(--safe-bottom));
+  --top: 14px;
+  --bottom: 19px;
+  top: var(--frame-top);
+  bottom: auto;
+  height: var(--frame-height);
+  /* Keep room for the controls on short landscape screens. */
+  max-width: max(.68 * var(--frame-height), min(330px, var(--frame-height)));
+  margin-inline: auto;
   overflow: hidden;
   box-shadow: 0 0 60px #0a152580;
-  container-type: inline-size;
+  container-type: size;
 }
 /* Keep the game and buttons in the portrait column. Only the scenery spans the viewport. */
 main:has(#intro:not([hidden])) {
@@ -71,8 +79,9 @@ main:has(#intro:not([hidden])) {
 }
 .menu-art {
   position: absolute;
-  inset: 0 auto 0 50%;
+  inset: calc(-1 * var(--frame-top)) auto auto 50%;
   translate: -50% 0;
+  height: 100dvh;
   width: 100vw;
   overflow: hidden;
   pointer-events: none;
@@ -90,17 +99,17 @@ main:has(#intro:not([hidden])) {
   object-position: 52% 72%;
 }
 .heroes {
-  top: 26%;
+  top: calc(var(--frame-top) + 26cqh);
   left: 0;
   width: 100%;
-  height: 59%;
+  height: 59cqh;
   filter: drop-shadow(0 6px 5px #23180780);
 }
 .menu-title {
-  top: 3%;
+  top: calc(var(--frame-top) + 3cqh);
   left: 6%;
   width: 88%;
-  height: 22%;
+  height: 22cqh;
   filter: drop-shadow(0 4px 4px #12263680);
 }
 .branch {
@@ -112,18 +121,18 @@ main:has(#intro:not([hidden])) {
 .menu-art::after {
   content: '';
   position: absolute;
-  inset: 72% 0 0;
+  inset: calc(var(--frame-top) + 72cqh) 0 0;
   background: linear-gradient(transparent, #06172bea);
 }
 #intro:not([hidden]) ~ #controls {
-  right: calc(50% - 50vw + max(14px, env(safe-area-inset-right)));
+  right: calc(50% - min(50vw, 100cqh) + max(14px, env(safe-area-inset-right)));
 }
 @media (max-aspect-ratio: 1/1) {
   .menu-title {
-    top: max(8%, var(--top));
-    height: 19%;
+    top: calc(var(--frame-top) + 8cqh);
+    height: 19cqh;
   }
-  .heroes { top: 28%; height: 57% }
+  .heroes { top: calc(var(--frame-top) + 28cqh); height: 57cqh }
 }
 body:not(.cover-ready)::before,
 body:not(.cover-ready) .menu-art,
@@ -364,6 +373,7 @@ footer .primary {
   --atlas-size: 312%;
   background-size: var(--atlas-size) var(--atlas-size);
 }
+.flat #world { visibility: hidden }
 #world {
   pointer-events: none;
 }
@@ -443,11 +453,14 @@ h2 {
   font-weight: 400;
   font-size: min(6cqw, 28px);
 }
+#step {
+  font-size: clamp(13px, 3.8cqw, 17px);
+}
 .track {
   width: 37%;
   height: 8px;
   background: #172136;
-  margin: auto;
+  margin: 5px auto 7px;
   border: 2px solid #112037;
   border-radius: 8px;
   overflow: hidden;
@@ -480,6 +493,38 @@ h2 {
   border-radius: 20px;
   background: #211d32d9;
   box-shadow: 0 2px 0 #140f23a6;
+}
+#game:not(.flat) #targets button { left: var(--slot-x) }
+#game:not(.flat) #targets button:nth-child(n+3):not(.boss) { translate: -50% -81% }
+#game:not(.flat) #targets button:nth-child(-n+4) span {
+  max-width: calc(100% - 1cqw);
+  padding-inline: 1.3cqw;
+  font-size: clamp(10px, 3cqw, 16px);
+  white-space: normal;
+  text-wrap: balance;
+}
+/* Anchor the top of the label below the chest, even when the name wraps. */
+#game:not(.flat) #targets .chest span {
+  position: absolute;
+  top: 100%;
+}
+#game:not(.flat) #targets .chest:nth-child(-n+2) span {
+  top: 84%;
+  width: max-content;
+  max-width: 31cqw;
+  padding-block: 2px;
+  line-height: 1.05;
+}
+/* Let long chest labels extend outwards, clear of the front row and the other lane. */
+#game:not(.flat) #targets .chest:first-child span {
+  translate: min(0px, 49.5cqw - var(--slot-x) - 50%);
+}
+#game:not(.flat) #targets .chest:nth-child(2) span {
+  translate: max(0px, 50.5cqw - var(--slot-x) + 50%);
+}
+/* Only move a label if its left edge would sit under the inventory. */
+#game:not(.flat):has(#combat-gear:not([hidden])) #targets button:nth-child(n+3) span {
+  translate: max(0px, 18cqw + 50% - var(--slot-x)) 0;
 }
 #targets .danger span {
   background: #971d30;
@@ -526,11 +571,10 @@ h2 {
   grid-template-rows: minmax(0, 1fr);
   display: grid;
   place-items: center;
+}
+#modal, #checkout::backdrop, #options::backdrop {
   background: #081828aa;
   backdrop-filter: blur(5px);
-}
-#checkout::backdrop, #options::backdrop {
-  background: #081828aa;
 }
 #options {
   position: fixed;
@@ -567,20 +611,43 @@ article,
   background: linear-gradient(#315574, #142a40);
   border-radius: 25px;
   box-shadow:
-    inset 0 3px #92c9dd77,
-    0 5px #0e1624;
+    inset 0 0 0 2px #ffba4a,
+    inset 0 0 0 3px #672d25,
+    var(--window-shadow, 0 5px #0e1624);
   max-height: 96%;
   overflow: hidden;
-  animation: pop 0.22s;
+  transform-origin: center;
+}
+.window-trim {
+  position: absolute;
+  inset: 0 0 auto;
+  width: 100%;
+  height: clamp(36px, 10cqw, 44px);
+  filter: none;
+  pointer-events: none;
+  background: linear-gradient(90deg, #ffb341, #fff8b4 42%, #ffcf63 65%, #ffb341) top / 100% 2px no-repeat;
 }
 article:not([data-view=story], [data-view=end], [data-view=reunion]),
+#checkout[open],
 #options[open] {
   display: flex;
   flex-direction: column;
 }
-#options[open] { position: fixed }
-#checkout { position: fixed; max-width: 360px; color: inherit; overflow-y: auto }
-#checkout form { display: grid; gap: 12px }
+#options[open], #checkout {
+  position: fixed;
+  inset-block: var(--frame-top) calc(var(--free-height) - var(--frame-top));
+  width: 90cqw;
+  max-height: 96cqh;
+}
+#checkout { max-width: 360px; color: inherit }
+#checkout form {
+  display: grid;
+  gap: 12px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  margin: 0 -8px -8px;
+  padding: 0 8px 8px;
+}
 #checkout a { color: #ffe28b; text-underline-offset: 3px; padding: 4px }
 #checkout label { display: flex; align-items: center; gap: 12px; text-align: left; font: 500 16px/1.35 system-ui; padding: 6px 0 }
 #checkout input { flex: none; width: 24px; height: 24px; accent-color: #ffcd54 }
@@ -658,9 +725,9 @@ h2 {
     transform: scale(1.035);
   }
 }
-@media (max-height: 640px) {
-  main {
-    --top-gap: 5px;
+@container (max-height: 640px) {
+  main > * {
+    --top: 5px;
     --bottom: 9px;
   }
   #place {
@@ -688,21 +755,26 @@ h2 {
     padding: 2px 6px;
   }
 }
-@media (max-height: 480px) {
-  main {
-    max-width: 84dvh;
-  }
+@container (max-height: 480px) {
   #place {
-    top: calc(var(--top) + 38px);
-  }
-  #place small {
+    top: calc(var(--top) + 42px);
     font-size: 9px;
+    line-height: 1;
   }
+  #place:has(#boss-health[hidden]) {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 2cqw;
+  }
+  #place small { font-size: inherit }
+  .track { margin: 0 }
   h1 {
+    position: absolute;
+    top: 100%;
     font-size: 14px;
-    margin: 1px;
+    margin: 3px 0 0;
   }
-  .track,
   #tip {
     display: none;
   }
@@ -718,6 +790,11 @@ h2 {
 }
 .flat #targets span {
   font-size: 4cqw;
+}
+.flat #targets button > svg {
+  width: min(11cqw, 8cqh);
+  height: auto;
+  aspect-ratio: 1;
 }
 .waiting main:after {
   content: ' ';
@@ -778,14 +855,14 @@ h2 {
     opacity: 0;
   }
 }
-@media (max-height: 650px) {
+@container (max-height: 650px) {
   #toast {
     top: 22%;
     font-size: 12px;
     padding: 6px 10px;
   }
 }
-@media (max-height: 470px) {
+@container (max-height: 470px) {
   #toast {
     top: 26%;
   }
@@ -984,12 +1061,6 @@ main:has(#chapter.summary) #world {
   width: 52px;
   flex-shrink: 0;
 }
-.previous-land {
-  position: absolute;
-  inset: 0;
-  background-size: inherit;
-  pointer-events: none;
-}
 .loss {
   position: fixed;
   z-index: 10;
@@ -1010,7 +1081,7 @@ main:has(#chapter.summary) #world {
   place-content: center;
   justify-items: center;
   gap: 14px;
-  background: radial-gradient(ellipse, #254567ee, #08182afa);
+  background: radial-gradient(ellipse, #254567, #08182a);
   color: #fff3ca;
   font-size: 5cqw;
 }
@@ -1128,6 +1199,15 @@ body:not(.cover-ready) .start { animation: none }
   to { transform: translateX(50%) }
 }
 @keyframes chest-float { to { transform: translateY(-7px) } }
+#loading[data-kind=window] {
+  background: radial-gradient(ellipse at center, #0d223af7, #061222be);
+  gap: 10px;
+}
+#loading[data-kind=window] .loading-chest { width: min(32cqw, 148px) }
+#loading[data-kind=window] #progress { width: 46cqw }
+#loading[data-kind=area] label span:last-child,
+#loading:not([data-kind=area]) label span:first-child,
+#loading > span:empty { display: none }
 #loading span {
   font-size: 4cqw;
   color: #ffdc68;
@@ -1142,13 +1222,17 @@ body:not(.cover-ready) .start { animation: none }
   overflow: hidden;
   accent-color: #ffc13b;
 }
+#progress:indeterminate { background: linear-gradient(105deg, #0c1b31 25%, #ffbf35 50%, #0c1b31 75%) 50% / 300% 100% }
+#progress:indeterminate::-webkit-progress-bar { background: transparent }
+:where(html[data-motion=full]) #progress:indeterminate { animation: loading 1.2s ease-in-out infinite alternate }
+@keyframes loading { from { background-position: 20% } to { background-position: 80% } }
 #progress::-webkit-progress-bar { background: #0c1b31; }
 #progress::-webkit-progress-value { background: linear-gradient(#fff194, #ffa619); }
 
 /* Each page fills the game viewport. Keep art and dialogue independent. */
 #modal:has(article:is([data-view=story],[data-view=end],[data-view=reunion])) {
   z-index: 9;
-  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  padding: 0;
   background: #11101d;
 }
 article:is([data-view=story],[data-view=end],[data-view=reunion]) {
@@ -1159,9 +1243,10 @@ article:is([data-view=story],[data-view=end],[data-view=reunion]) {
   border: none;
   border-radius: 0;
   background: none;
+  box-shadow: none;
   animation: none;
 }
-article:is([data-view=story],[data-view=end],[data-view=reunion]) .window-title { display: none }
+article:is([data-view=story],[data-view=end],[data-view=reunion]) :is(.window-title, .window-trim) { display: none }
 article[data-view=story] #content {
   height: 100%;
   grid-template-rows: repeat(2, minmax(0, 1fr)) auto;
@@ -1173,6 +1258,7 @@ article[data-view=story] #content {
   overflow: hidden;
   background: #334665;
 }
+.missing-art { margin: 0; padding: 0 5%; position: absolute; top: 45%; width: 100% }
 .comic-panel img {
   width: 100%;
   height: 100%;
@@ -1188,7 +1274,7 @@ article[data-view=story] #content {
   border: 2px solid #211629;
   box-shadow: 2px 3px #211629;
   white-space: pre-line;
-  font-size: min(3.85cqw, 2.05dvh, 20px);
+  font-size: min(3.85cqw, 2.05cqh, 20px);
   line-height: 1.22;
 }
 .speech {
@@ -1218,7 +1304,7 @@ article:is([data-view=story],[data-view=reunion]) .buttons {
   font-size: 3.6cqw;
 }
 article:is([data-view=story],[data-view=reunion]) .buttons button {
-  height: min(6.4dvh, 50px);
+  height: min(6.4cqh, 50px);
   font-size: min(3.6cqw, 16px);
 }
 
@@ -1235,12 +1321,12 @@ article:is([data-view=story],[data-view=reunion]) .buttons button {
   box-shadow: 0 2px 0 #784720, 0 3px 6px #07152c99;
 }
 .prize svg { width: 84%; height: 84%; filter: drop-shadow(0 2px 1px #17092688) }
-.prize.princess { background: var(--comic-princess) 51% 0 / 290% }
+.prize.princess { background: var(--comic-princess, none) 51% 0 / 290% }
 .tableau {
   position: relative;
   margin: 0 auto;
   width: 100%;
-  height: min(42cqw, 24dvh);
+  height: min(42cqw, 24cqh);
   pointer-events: none;
   background: radial-gradient(closest-side at 50% 89%, #07112699, transparent 82%);
 }
@@ -1250,7 +1336,7 @@ article:is([data-view=story],[data-view=reunion]) .buttons button {
   object-fit: contain;
   filter: drop-shadow(0 3px 2px #06132999);
 }
-#chapter .tableau { height: min(54cqw, 31dvh); margin-bottom: 1.5dvh }
+#chapter .tableau { height: min(54cqw, 31cqh); margin-bottom: 1.5cqh }
 :where(html[data-motion=full]) .comic-panel { animation: reveal-panel .65s both }
 :where(html[data-motion=full]) .comic-panel + .comic-panel { animation-delay: .56s }
 :where(html[data-motion=full]) .comic-panel .speech { animation: balloon .55s .38s both }
@@ -1260,23 +1346,23 @@ article:is([data-view=story],[data-view=reunion]) .buttons button {
 @keyframes reveal-panel { from { opacity: 0; transform: translateY(12px) scale(.97) } }
 @keyframes balloon { from { opacity: 0; scale: .75 } 70% { scale: 1.045 } }
 @keyframes closer { to { transform: scale(1.055) } }
-@media (max-height: 640px) {
-  #chapter .tableau { height: 23dvh }
+@container (max-height: 640px) {
+  #chapter .tableau { height: 23cqh }
   #chapter.opening .caption { bottom: 16% }
   #chapter h2 { font-size: 7cqw }
   #chapter p { font-size: 3.6cqw }
 }
-.tableau:not(.rendered, .pending)::before {
+.tableau:not(.rendered)::before {
   content: '';
   display: block;
   width: 100%;
   height: 100%;
   border-radius: 14px;
-  background: var(--comic-4) center 42% / cover;
+  background: var(--comic-4, none) center 42% / cover;
 }
-.tableau.together:not(.rendered)::before { background-image: var(--comic-1); background-position: center 26% }
-.tableau.waiting-guard:not(.rendered)::before { background-image: var(--comic-2) }
-#targets button:nth-child(-n+2) span { transform: translateY(-5px) }
+.tableau.together:not(.rendered)::before { background-image: var(--comic-1, none); background-position: center 26% }
+.tableau.waiting-guard:not(.rendered)::before { background-image: var(--comic-2, none) }
+#targets button:nth-child(-n+2):not(.chest) span { transform: translateY(-5px) }
 
 /* Resource notifications temporarily replace the hint. */
 main:has(#game:not([hidden])):has(#modal[hidden]) #toast {
@@ -1373,7 +1459,7 @@ main:has(#toast:not([hidden])) #tip { visibility: hidden }
 .action-info {
   position: absolute;
   left: 0;
-  bottom: calc(100% + 1dvh);
+  bottom: calc(100% + 1cqh);
   width: 100%;
   display: flex;
   align-items: center;
@@ -1385,7 +1471,7 @@ main:has(#toast:not([hidden])) #tip { visibility: hidden }
   translate: 0 -30px;
   display: flex;
   flex-direction: column;
-  gap: clamp(2px, .6dvh, 6px);
+  gap: clamp(2px, .6cqh, 6px);
   margin-left: -4cqw;
 }
 #combat-gear button, footer [data-act=bag] {
@@ -1396,7 +1482,7 @@ main:has(#toast:not([hidden])) #tip { visibility: hidden }
 }
 #combat-gear button {
   width: max(48px, 18cqw);
-  height: clamp(44px, min(14cqw, 8dvh), 68px);
+  height: clamp(44px, min(14cqw, 8cqh), 68px);
   min-width: 0;
   position: relative;
   pointer-events: auto;
@@ -1417,13 +1503,86 @@ main:has(#toast:not([hidden])) #tip { visibility: hidden }
 #combat-gear [aria-pressed=true] svg {
   filter: drop-shadow(0 0 3px #fff692) drop-shadow(0 2px 2px #552608);
 }
+/* The origin stays at the fingertip, just inside the suggested control. */
+.action-hint {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  width: clamp(104px, min(36cqw, 20cqh), 176px);
+  aspect-ratio: 2;
+  transform-origin: 0 0;
+  transform: rotate(-57deg);
+}
+.action-hint[data-action=run] { transform: scaleX(-1) rotate(-57deg) }
+#game:has(.action-hint[data-action=collect_all]) #tip { visibility: hidden }
+.action-hint span {
+  position: absolute;
+  inset: 0;
+  translate: 0 -39%;
+  background: var(--hint-glove, none) center / contain no-repeat;
+  filter: drop-shadow(0 2px 2px #231638aa) drop-shadow(0 0 4px #fff7bcbb);
+  transform-origin: 0 39%;
+}
+.action-hint::before, .action-hint::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 20%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #fff, #fff7ab 17%, #ffbe38aa 43%, transparent);
+}
+.action-hint::after {
+  width: 15%;
+  box-shadow: inset 0 0 0 2px #fffaad, 0 0 5px #ffc247;
+  background: none;
+  opacity: 0;
+}
+.action-hint i {
+  position: absolute;
+  left: 30%;
+  top: -38%;
+  width: 16%;
+  aspect-ratio: 1;
+  background: #fff9c2;
+  clip-path: polygon(50% 0, 61% 37%, 100% 50%, 61% 63%, 50% 100%, 39% 63%, 0 50%, 39% 37%);
+}
+.action-hint i:nth-of-type(2) { left: 72%; top: 53%; width: 13%; animation-delay: -.44s }
+.action-hint i:nth-of-type(3) { left: 88%; top: -30%; width: 11%; animation-delay: -.67s }
+:where(html[data-motion=full]) .action-hint span {
+  animation: hint-point .94s ease-in-out 2 both;
+}
+:where(html[data-motion=full]) .action-hint::after {
+  animation: hint-ring .94s .27s ease-out 2;
+}
+:where(html[data-motion=full]) .action-hint i {
+  animation-name: hint-glint;
+  animation-duration: .94s;
+  animation-iteration-count: 3;
+}
+html[data-motion=reduced] .action-hint i { display: none }
+@keyframes hint-point {
+  0%, 100% { transform: translateX(8%) rotate(3deg) }
+  38%, 50% { transform: translateX(-2%) }
+}
+@keyframes hint-ring {
+  0% { opacity: 0; scale: .5 }
+  15% { opacity: 1 }
+  75%, 100% { opacity: 0; scale: 1.9 }
+}
+@keyframes hint-glint {
+  0%, 100% { opacity: 0; transform: scale(.25) rotate(-30deg) }
+  50% { opacity: 1; transform: scale(1.15) rotate(30deg) }
+}
 .weapon-face {
   position: relative;
   display: grid;
   place-items: center;
 }
 #combat-gear svg {
-  width: clamp(36px, min(11cqw, 6.6dvh), 54px);
+  width: clamp(36px, min(11cqw, 6.6cqh), 54px);
   height: auto;
   aspect-ratio: 1;
 }
@@ -1452,7 +1611,7 @@ footer [data-act=bag] svg {
   width: clamp(40px, 13cqw, 65px);
   height: clamp(40px, 13cqw, 65px);
 }
-@media (max-height: 640px) {
+@container (max-height: 640px) {
   #main.fight, #alt { height: 46px }
   #main .weapon-face svg, #alt > svg { width: 39px; height: 39px }
   footer [data-act=bag] svg { width: 44px }
@@ -1485,7 +1644,7 @@ footer [data-act=bag] svg {
 }
 .step-loot .trip-coin { margin-left: -3cqw }
 .step-loot > svg { width: 6cqw; height: 6cqw; margin-right: 1cqw }
-main:has(#goal) #place { visibility: hidden }
+main:has(#goal) :is(#place, #counters) { visibility: hidden }
 main:has(#combat-gear:not([hidden])):has(#modal[hidden]) #toast { top: max(24%, var(--top) + 56px); pointer-events: none }
 main:has(#goal):has(#modal[hidden]) #toast { top: calc(var(--top) + 70px + 22cqw) }
 
@@ -1496,10 +1655,10 @@ article:is([data-view=end],[data-view=reunion]) #content { min-height: 100% }
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: min(2dvh,4cqw);
+  gap: min(2cqh,4cqw);
   padding: 4cqw 6cqw;
   background: linear-gradient(#110f3044, transparent 24%, #111d36ed 53%, #0c172d 80%),
-              var(--comic-4) center top / 100% auto no-repeat, #101b34;
+              var(--comic-4, none) center top / 100% auto no-repeat, #101b34;
   font-size: 4.2cqw;
 }
 .road h2, .reunion h2 {
@@ -1519,7 +1678,7 @@ article:is([data-view=end],[data-view=reunion]) #content { min-height: 100% }
   z-index: 3;
 }
 .road [data-act=skip-count]:focus-visible { top: auto; height: auto; opacity: 1 }
-.road h2 { margin: 3dvh auto auto; min-height: 19dvh }
+.road h2 { margin: 3cqh auto auto; min-height: 19cqh }
 .trip-stats {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -1528,7 +1687,7 @@ article:is([data-view=end],[data-view=reunion]) #content { min-height: 100% }
   border: 1px solid #ffefbd61;
   padding: 3cqw 0;
   border-radius: 5cqw;
-  margin-bottom: 1dvh;
+  margin-bottom: 1cqh;
   color: #b2dafa;
 }
 .trip-stats div + div { border-left: 1px solid #c0e6ff40 }
@@ -1552,15 +1711,15 @@ article:is([data-view=end],[data-view=reunion]) #content { min-height: 100% }
 .trip-account b { display: block; font: 600 4cqw/1.6 system-ui }
 .trip-rail { clear: both; height: 2.6cqw; margin-top: 3cqw; background: #101b34; border-radius: 2cqw }
 .trip-rail i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(#fff494,#ff9612) }
-.trip-actions { display: grid; gap: 1.4dvh; width: 100%; min-height: min(22dvh, 33cqw); align-content: center }
+.trip-actions { display: grid; gap: 1.4cqh; width: 100%; min-height: min(22cqh, 33cqw); align-content: center }
 .reunion {
   background: radial-gradient(ellipse at 50% 30%,#875466,#302442 50%,#0c172d);
-  gap: min(2dvh, 4cqw);
-  padding: 3dvh 4cqw 1dvh;
+  gap: min(2cqh, 4cqw);
+  padding: 3cqh 4cqw 1cqh;
 }
-.reunion h2 { font-size: min(8cqw, 5dvh); text-wrap: balance }
+.reunion h2 { font-size: min(8cqw, 5cqh); text-wrap: balance }
 .reunion .comic-panel {
-  width: min(100%, 53dvh);
+  width: min(100%, 53cqh);
   aspect-ratio: 1;
   border: 2px solid #ffe375;
   border-radius: 5cqw;
@@ -1568,11 +1727,11 @@ article:is([data-view=end],[data-view=reunion]) #content { min-height: 100% }
 }
 .reunion blockquote {
   margin: 0 1cqw;
-  font: min(5.3cqw, 3dvh)/1.18 Trip;
+  font: min(5.3cqw, 3cqh)/1.18 Trip;
   color: #fff4ce;
   text-wrap: balance;
 }
-#content .reunion p { padding: 0; font-size: min(4cqw, 2.3dvh); text-wrap: balance }
+#content .reunion p { padding: 0; font-size: min(4cqw, 2.3cqh); text-wrap: balance }
 .reunion .buttons { width: 100% }
 :where(html[data-motion=full]) .road,
 :where(html[data-motion=full]) .reunion { animation: reveal-panel .6s both }
@@ -1583,13 +1742,13 @@ article:is([data-view=end],[data-view=reunion]) #content { min-height: 100% }
 #boss-health {
   margin: 5px auto 0;
   width: min(70%, 320px);
-  padding: 7px 15px 10px;
+  padding: 7px 8px 10px;
   background: linear-gradient(#511b2bfd, #240f22f0);
   border: 2px solid #f4ba5e;
   border-radius: 16px;
   box-shadow: inset 0 2px #ffd79440, 0 4px 0 #250e22db, 0 5px 22px #4e0a1aaa;
 }
-#boss-health strong { font: 400 clamp(15px, 5cqw, 23px) Trip, sans-serif }
+#boss-health strong { font: 400 clamp(13px, 4.4cqw, 23px) Trip, sans-serif }
 #boss-health [role=meter] {
   display: flex;
   gap: 3px;
@@ -1602,10 +1761,73 @@ article:is([data-view=end],[data-view=reunion]) #content { min-height: 100% }
 }
 #boss-health i { flex: 1; height: 10px; background: #502839; border-radius: 3px }
 #boss-health i.live { background: linear-gradient(#ffb26c, #ff5046 44%, #c71b36 55%, #ed2540) }
+@container (max-height: 540px) {
+  #boss-health {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 2px;
+    padding: 4px 8px;
+    border-radius: 10px;
+  }
+  #boss-health strong { font-size: 13px }
+  #boss-health [role=meter] { flex: 1; margin: 0; padding: 2px }
+  #boss-health i { height: 6px }
+}
 #targets button.boss { width: 62%; translate: -50% -88% }
 #game.flat #targets button[data-act=slot5] { left: 50%; top: 72.54%; translate: -50% -50% }
 #game.flat #targets button.boss { height: 27%; width: 60% }
 #game.flat #targets .boss span { font-size: 6cqw }
+
+article:is([data-view=ticket-info], [data-view=wealth-info]) {
+  max-width: 400px;
+  background: radial-gradient(ellipse at 50% 0%, #654784, transparent 80%), linear-gradient(#383762, #1f1b3b);
+  --window-shadow: 0 5px #121326;
+}
+article:is([data-view=ticket-info], [data-view=wealth-info]) .window-title {
+  grid-template-columns: 38px 1fr 38px;
+  margin: 0;
+  gap: 4px;
+}
+article:is([data-view=ticket-info], [data-view=wealth-info]) h2 {
+  font-size: clamp(16px, 5.2cqw, 25px);
+}
+#content .counter-art + p { text-wrap: pretty; padding: 2px 6px 8px }
+.counter-art {
+  position: relative;
+  margin: 0 auto;
+  height: min(42cqw, 24cqh, 180px);
+  aspect-ratio: 1.6;
+  background: radial-gradient(ellipse, #ffba5d73, transparent 70%);
+  filter: drop-shadow(0 5px 5px #1d0f3a88);
+}
+.counter-art::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url(treasure-chest.webp) center/contain no-repeat;
+}
+[data-view=ticket-info] .counter-art::before {
+  background: var(--merchant, url(merchant.webp)) left center/contain no-repeat;
+}
+.fair-wheel {
+  position: absolute;
+  width: 48%;
+  right: 3%;
+  bottom: 4%;
+  aspect-ratio: 1;
+  background: var(--wheel-light, url(wheel-light.svg)) center/contain, var(--wheel, url(wheel.svg?v=2)) center/contain;
+}
+.fair-wheel svg { width: 20%; height: 25%; translate: 0 -28% }
+.counter-art > svg { position: absolute; width: 19%; height: auto; aspect-ratio: 1 }
+.counter-art > svg:first-child { left: 3%; bottom: 10%; rotate: -25deg }
+.counter-art > svg:nth-child(2) { right: 2%; top: 6%; rotate: 20deg }
+.counter-art > svg:last-child { right: 14%; bottom: 0; width: 24%; rotate: 12deg }
+@container (max-height: 480px) {
+  article:is([data-view=ticket-info], [data-view=wealth-info]) { padding-block: 13px }
+  .counter-art { height: 17cqh }
+  #content .counter-art + p { padding: 0; font-size: 14px; line-height: 1.3 }
+}
 
 article[data-view=daily] h2 { color: #ffdf73; margin-bottom: 4px }
 .daily-days {

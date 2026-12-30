@@ -1,5 +1,5 @@
 import { reducedMotion } from './quality.js?v=2'
-import { language, tr } from './i18n.js?v=20'
+import { language, tr } from './i18n.js?v=22'
 const symbols = ['grape', 'seven', 'lemon', 'bar']
 const captions = () => ({ grape: tr('Виноград'), seven: tr('Семёрка'), lemon: tr('Лимон'), bar: 'BAR' })
 const art = (id) => '<svg aria-hidden="true"><use href="#' + id + '"/></svg>'
@@ -230,12 +230,23 @@ function prizeLabel([id, count], names) {
   return names[id] + ' ×' + count
 }
 
-export function merchantWheel({ merchant, demo }, names) {
-  const { sectors, winner, price: cost, id, pending } = merchant
-  const wheel = node('div', 'prize-wheel')
-  const rotor = node('div', 'wheel-rotor')
+function ticketOffer(id, cost, compact) {
+  const buy = node('button', compact ? 'wheel-buy' : 'primary wheel-action')
+  buy.dataset.act = 'stars:ticket:' + id
+  buy.innerHTML = art('ticket')
+  if (!compact) buy.append(tr('Купить билет'))
+  buy.append(price(cost, true))
+  buy.ariaLabel = buy.title = tr('Купить билет') + tr(', цена ') + cost + ' Telegram Stars'
+  buy.setAttribute('aria-describedby', 'wheel-status')
+  return buy
+}
+
+export function merchantWheel({ merchant, demo, tickets }, names) {
+  const { sectors, winner, price: cost, id, pending, broken } = merchant
+  const wheel = node('div', broken ? 'prize-wheel broken' : 'prize-wheel')
+  const rotor = node('div', broken ? 'wheel-rotor' : 'wheel-rotor idle')
   const angle = -sectorAngle * (winner ?? merchant.start ?? 0)
-  rotor.style.transform = 'rotate(' + angle + 'deg)'
+  rotor.style.setProperty('--start', angle + 'deg')
   rotor.setAttribute('role', 'list')
   sectors.forEach(([item, count], index) => {
     const sector = node('div', 'wheel-sector')
@@ -247,53 +258,70 @@ export function merchantWheel({ merchant, demo }, names) {
     else prize.innerHTML = art(item.startsWith('item_') ? item : 'wheel-' + item)
     prize.append(node('b', '', '×' + count))
     sector.append(prize)
-    if ((winner ?? merchant.start) === index) sector.classList.add('won')
+    if (broken && winner === index) sector.classList.add('won')
     rotor.append(sector)
   })
   wheel.append(rotor)
   wheel.insertAdjacentHTML('beforeend', art('wheel-pointer'))
   wheel.append(node('span', 'wheel-glint'))
 
+  const balance = node('div', 'wheel-tickets')
+  balance.setAttribute('role', 'status')
+  balance.setAttribute('aria-label', tr('Билеты'))
+  balance.innerHTML = art('ticket')
+  balance.append(node('b', '', tickets))
+
   const status = node('div', 'wheel-status')
   status.setAttribute('role', 'status')
   status.id = 'wheel-status'
-  const spin = node('button', 'primary wheel-action')
-  spin.setAttribute('aria-describedby', 'wheel-status')
-  if (winner != null) {
-    status.append(tr('Выигрыш'), node('strong', '', prizeLabel(sectors[winner], names)))
-    spin.dataset.act = 'close'
-    spin.textContent = tr('Дальше')
+  let action = node('button', 'primary wheel-action')
+  action.setAttribute('aria-describedby', 'wheel-status')
+  if (broken || (!pending && !tickets && !cost)) {
+    status.textContent = broken ? tr('Колесо сломано') : tr('Билеты можно найти в пути или получить с босса.')
+    action.dataset.act = 'close'
+    action.textContent = tr('Вернуться')
   } else if (pending) {
     status.textContent = tr('Ждём подтверждения оплаты')
-    spin.dataset.act = 'merchant-check'
-    spin.textContent = tr('Проверить оплату')
-  } else {
-    spin.dataset.act = 'stars:merchant:' + id
-    spin.innerHTML = art('rotate')
-    if (cost === 0) {
-      spin.append(tr('Крутить бесплатно'))
-      status.textContent = tr('Выигрыш') + ' · ' + tr('Билет') + ' +1'
-    } else {
-      spin.append(tr('Крутить за '), price(cost, true))
-      spin.ariaLabel = tr('Крутить за ') + cost + ' Telegram Stars'
-      status.textContent = demo ? tr('В демо звёзды не спишутся.') : tr('Каждая покупка удваивает цену в этом походе.')
+    action.dataset.act = 'merchant-check'
+    action.textContent = tr('Проверить оплату')
+  } else if (tickets > 0) {
+    action.dataset.act = 'spin:merchant:' + id
+    action.innerHTML = art('rotate') + tr('Крутить за ') + '1' + art('ticket')
+    action.ariaLabel = tr('Крутить за 1 билет')
+    if (cost) {
+      const row = node('div', cost >= 1000000 ? 'wheel-actions stacked' : 'wheel-actions')
+      row.append(action, ticketOffer(id, cost, true))
+      action = row
     }
-  }
-  return [wheel, spin, status]
+  } else action = ticketOffer(id, cost, false)
+  if (cost && !broken && !pending && (!tickets || winner == null))
+    status.textContent = demo ? tr('В демо звёзды не спишутся.') : tr('Следующий билет в этом походе в 10 раз дороже.')
+  if (winner != null && !pending)
+    status.prepend(node('strong', '', tr('Выигрыш') + ' · ' + prizeLabel(sectors[winner], names)))
+  return [wheel, action, status, balance]
 }
 
-export async function turnWheel(winner, sound, startIndex = 0) {
-  if (reducedMotion) return
+export async function turnWheel(winner, sound) {
   const rotor = document.querySelector('.wheel-rotor')
-  rotor.querySelector('.won')?.classList.remove('won')
+  if (rotor.parentElement.classList.contains('broken')) return
+  if (reducedMotion) {
+    rotor.classList.remove('idle')
+    rotor.style.transform = 'rotate(' + (-sectorAngle * winner) + 'deg)'
+    return
+  }
+  // Pick up exactly where the idle animation is, including between two pins.
+  const matrix = new DOMMatrixReadOnly(getComputedStyle(rotor).transform)
+  const origin = Math.atan2(matrix.b, matrix.a) * 180 / Math.PI
+  rotor.classList.remove('idle')
+  rotor.style.transform = 'rotate(' + origin + 'deg)'
   const pointer = rotor.nextElementSibling
-  const target = 5 * 360 - sectorAngle * ((winner - startIndex + 5) % 5)
+  const target = 5 * 360 - sectorAngle * winner
   // A divider pin pushes the pointer past the boundary before slipping free.
   const release = sectorAngle / 2 + 6
   const travel = target - (sectorAngle - release)
   const duration = 3.6 + Math.random() * .55
   const start = performance.now()
-  let clicks = 0
+  let clicks = Math.floor((origin + sectorAngle - release) / sectorAngle)
   document.querySelector('.wheel-status').textContent = tr('Вращение…')
   sound('spin')
   await new Promise(resolve => {
@@ -301,7 +329,7 @@ export async function turnWheel(winner, sound, startIndex = 0) {
       const t = Math.max(0, (now - start) / 1000)
       const settle = Math.max(0, t - duration)
       const progress = Math.min(1, t / duration)
-      const distance = travel * (progress * (2 - progress))
+      const distance = origin + (travel - origin) * (progress * (2 - progress))
       // Slow at each pin, then recover speed as the spring unloads.
       const phase = (distance - release) * 2 * Math.PI / sectorAngle
       let angle = distance - 3.4 * progress * Math.sin(phase)
@@ -318,18 +346,61 @@ export async function turnWheel(winner, sound, startIndex = 0) {
         clicks = passed
         if (!document.hidden) sound('wheel-click')
       }
-      if (passed > 0) {
-        const lastPin = nextPin - sectorAngle
-        const age = Math.max(0, t - duration * (1 - Math.sqrt(1 - lastPin / travel)))
+      const lastPin = nextPin - sectorAngle
+      if (lastPin > origin) {
+        const age = Math.max(0, t - duration * (1 - Math.sqrt((travel - lastPin) / (travel - origin))))
         const rebound = -28 * Math.exp(-19 * age) * Math.cos(49 * age)
         tilt = push > 0 ? Math.min(tilt, rebound) : rebound
       }
       const done = settle >= 1
-      rotor.style.transform = 'rotate(' + ((done ? target : angle) - sectorAngle * startIndex) + 'deg)'
+      rotor.style.transform = 'rotate(' + (done ? target : angle) + 'deg)'
       pointer.style.transform = 'rotate(' + (done ? 0 : tilt) + 'deg)'
       if (done || !rotor.isConnected) resolve()
       else requestAnimationFrame(frame)
     }
     requestAnimationFrame(frame)
   })
+}
+
+// Only play the fault once, after the prize has reached the player. Reopening a
+// broken wheel shows the same stopped rotor and loose pointer without the burst.
+export async function breakWheel() {
+  const wheel = document.querySelector('.prize-wheel')
+  if (!wheel || wheel.classList.contains('broken')) return
+  wheel.classList.add('broken')
+  const spin = document.querySelector('.wheel-action')
+  spin.disabled = true
+  spin.ariaLabel = spin.textContent = tr('Колесо сломано')
+  if (reducedMotion) return
+
+  const size = wheel.offsetWidth
+  const burst = node('div', 'wheel-burst')
+  wheel.prepend(burst)
+  const effects = []
+  for (const side of [-1, 1]) {
+    // Both sources sit just inside the rim. Embers arc down as smoke rises.
+    for (let i = 0; i < 16; i++) {
+      const smoke = i < 5
+      const particle = node('i', smoke ? 'wheel-smoke' : 'wheel-spark')
+      particle.style.left = (50 + side * 35) + '%'
+      burst.append(particle)
+      const x = side * (.06 + Math.random() * .11) * size
+      const y = -(.09 + Math.random() * .13) * size
+      const frames = smoke ? [
+        { transform: 'scale(.3)', opacity: 0 },
+        { transform: `translate(${x * .55}px, ${y * .6}px) scale(.94)`, opacity: .95, offset: .42 },
+        { transform: `translate(${x}px, ${y * 1.45}px) scale(1.6)`, opacity: 0 },
+      ] : [0, .25, .5, .75, 1].map(t => ({
+        transform: `translate(${x * t}px, ${4 * y * t * (1 - t) + size * .12 * t * t}px)`,
+        opacity: Math.min(1, 2 * (1 - t)),
+      }))
+      effects.push(particle.animate(frames, {
+        delay: smoke ? 90 + i * 95 : Math.random() * 260,
+        duration: smoke ? 950 : 380 + Math.random() * 250,
+        fill: 'both',
+      }).finished)
+    }
+  }
+  await Promise.all(effects)
+  burst.remove()
 }

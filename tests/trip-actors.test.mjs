@@ -95,12 +95,18 @@ test('a delayed model shares one request and retries a temporary failure', async
   const library = createActors(id => loaded.push(id), resolve)
   try {
     globalThis.fetch = request => ++attempts === 1 ? Promise.resolve(new Response(null, { status: 503 })) : original(request)
-    const [first] = library.preload(['coin'])
+    const slots = ['coin', 'empty', 'coin']
+    assert.equal(library.ready(['empty']), true)
+    assert.equal(library.ready(slots), false)
+    const [first] = library.preload(slots)
+    assert.equal(library.ready(slots), false)
     assert.equal(library.request('coin'), undefined)
     assert.equal(library.preload(['coin'])[0], first)
     await first
     assert.equal(attempts, 2)
     assert.deepEqual(loaded, ['coin'])
+    assert.equal(library.ready(slots), true)
+    assert.equal(library.ready([...slots, 'chest']), false)
     assert.ok(library.request('coin').scene)
   } finally {
     globalThis.fetch = original

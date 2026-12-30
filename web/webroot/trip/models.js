@@ -303,12 +303,37 @@ function trail() {
     }
   }
 }
+// Match the notches, perforation and spin arrow of the ticket in the HUD.
+function ticket() {
+  const outline = new T.Shape()
+  outline.moveTo(-.57, .36)
+  outline.lineTo(.57, .36)
+  outline.lineTo(.57, .12)
+  outline.absarc(.57, 0, .12, Math.PI / 2, 3 * Math.PI / 2)
+  outline.lineTo(.57, -.36)
+  outline.lineTo(-.57, -.36)
+  outline.lineTo(-.57, -.12)
+  outline.absarc(-.57, 0, .12, -Math.PI / 2, Math.PI / 2)
+  outline.closePath()
+  const card = new T.ExtrudeGeometry(outline, {
+    depth: .04, bevelSize: .018, bevelThickness: .015, bevelSegments: 1, curveSegments: 6,
+  })
+  add(card, 0x793011, 0, 0, -.05, 1.08, 1.12, 1.4)
+  add(card, 0xffb414, 0, 0, .02, 1)
+  add(card, 0xffdd55, 0, 0, .04, .92, .84, 1)
+  const ink = 0x601a20
+  for (let i = -2; i <= 2; i++) add(bud, ink, .29, i * .125, .098, .045, .07, .02)
+  add(new T.TorusGeometry(.18, .037, 6, 28, 5.24), ink, -.102, 0, .103, 1, 1, .55, 0, 0, .31)
+  add(cone, ink, .074, .036, .109, .18, .14, .046, 0, 0, Math.PI + .2)
+}
+
 export function model(id) {
   if (!cache.has(id)) {
     parts = { position: [], normal: [], color: [] }
     if (id === 'trail') trail()
     else if (id === 'sand') sandTrail()
     else if (id === 'bracer') bracer()
+    else if (id === 'ticket') ticket()
     else throw new Error('Unknown geometry ' + id)
     const geo = new T.BufferGeometry()
     for (const name in parts) geo.setAttribute(name, new T.Float32BufferAttribute(parts[name], 3))

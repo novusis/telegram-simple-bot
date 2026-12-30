@@ -1,12 +1,31 @@
 import * as T from './vendor/three.module.min.js'
 import { scrollIds } from './spells.js?v=9'
+import { preloadImage } from './preload.js?v=1'
 
-const atlas = new URL('./scrolls.png', document.baseURI).href
+// Drops and the held spell use different UV transforms on the same decoded image.
+const dropMap = new T.Texture(), handMap = new T.Texture()
+let atlasTask
+export function scrollAtlasReady() {
+  return !!dropMap.image
+}
+export function preloadScrollAtlas() {
+  atlasTask ??= preloadImage('./scrolls.png').then(image => {
+    for (const map of [dropMap, handMap]) {
+      map.image = image
+      map.colorSpace = T.SRGBColorSpace
+      map.needsUpdate = true
+    }
+  }).catch(error => {
+    atlasTask = null
+    console.warn('Scroll atlas unavailable', error)
+  })
+  return atlasTask
+}
 
 // Each face gets fixed UVs so changing the spell in hand cannot change a drop.
 export function scrollDrops() {
-  const map = new T.TextureLoader().load(atlas)
-  map.colorSpace = T.SRGBColorSpace
+  preloadScrollAtlas()
+  const map = dropMap
   map.anisotropy = 4
   const material = new T.MeshStandardMaterial({
     map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: .35,
@@ -37,8 +56,8 @@ export function scrollDrops() {
 // The handle shares the grip origin with the other held props.
 export function scrollProp() {
   const root = new T.Group()
-  const map = new T.TextureLoader().load(atlas)
-  map.colorSpace = T.SRGBColorSpace
+  preloadScrollAtlas()
+  const map = handMap
   map.repeat.set(.5, .5)
   const page = new T.PlaneGeometry(.59, .69, 12, 12)
   const vertices = page.attributes.position
