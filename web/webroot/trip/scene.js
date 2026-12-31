@@ -14,8 +14,8 @@ function fistReach(phase) {
   return T.MathUtils.smoothstep(phase, .16, .49) * (1 - T.MathUtils.smoothstep(phase, .54, 1))
 }
 
-export function createStage(canvas, targets, quality) {
-  const renderer = new T.WebGLRenderer({ canvas, antialias: false, alpha: true })
+export function createStage(canvas, targets, quality, renderer) {
+  renderer ??= new T.WebGLRenderer({ canvas, antialias: false, alpha: true })
   const effects = enchant(renderer)
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(55, 1, 0.1, 45)
@@ -113,12 +113,13 @@ export function createStage(canvas, targets, quality) {
         slot.previewBoss = false
         continue
       }
+      if (slot.previewBoss && slot.id === id) continue
       slot.previewBoss = true
-      if (slot.id === id && slot.actor && !slot.frozen && !slot.taken) continue
       slot.id = id
       slot.enemy = true
       slot.loot = slot.building = false
       slot.taken = slot.frozen = null
+      slot.birth = -Infinity
       slot.magic.reset(false, 0)
       display(slot)
     }
@@ -131,21 +132,29 @@ export function createStage(canvas, targets, quality) {
     group.scale.setScalar(T.MathUtils.lerp(sideScale / bossScale, slot.homeScale ?? 1, progress))
     placeSlot(slot, T.MathUtils.lerp(origin, rowZ(slot.i), progress))
   }
-  function showAhead(t, move) {
+  function entranceScale(slot, now) {
+    // A late model starts growing on its first visible frame, alongside the burst.
+    slot.birth ??= quality.reducedMotion ? -Infinity : now
+    const pop = T.MathUtils.clamp((now - slot.birth) / 450, 0, 1)
+    return 1 - (1 - pop) ** 3 * Math.cos(pop * 5)
+  }
+  function showAhead(now, move) {
     if (!previousSlots) return
-    if (!move) aheadSince ??= t
-    const rise = quality.reducedMotion ? 1 : T.MathUtils.smoothstep(t - aheadSince, 0, .55)
+    if (!move) aheadSince ??= now
+    const rise = quality.reducedMotion ? 1 : T.MathUtils.smoothstep(now - aheadSince, 0, 550)
     for (const slot of previousSlots) {
       const { group, actor, prop, i } = slot
-      group.visible = !move && slot.previewBoss && !!actor
+      group.visible = !move && slot.previewBoss
       if (!group.visible) continue
       slot.mistStart = mistRow - 3 * (1 - rise)
       approach(slot, 0, slot.mistStart)
       slot.shade.visible = false
+      slot.magic.update(now, quality.reducedMotion)
+      if (!actor) continue
       prop.position.set(0, .045, 0)
       prop.rotation.set(-.23, -Math.sign(group.position.x) * .139, 0)
-      prop.scale.setScalar(enemyScale * enemySize(slot) * bossScale)
-      actor.pose(quality.reducedMotion ? 0 : t * .84 + i * .53)
+      prop.scale.setScalar(enemyScale * enemySize(slot) * bossScale * Math.max(.001, entranceScale(slot, now)))
+      actor.pose(quality.reducedMotion ? 0 : now * .00084 + i * .53)
     }
   }
   function enemySize({ id }) {
@@ -402,12 +411,13 @@ export function createStage(canvas, targets, quality) {
     slot.shade.visible = false
     if (id === 'empty' || slot.taken) return
     const isScroll = scrollIds.includes(id)
-    if (!isScroll && id !== 'ticket' && !actors.request(id)) {
+    const ready = isScroll ? scrollAtlasReady() : id === 'ticket' || actors.request(id)
+    if (!ready) {
+      slot.birth = null
       slot.magic.reset(true, slot.enemy ? 1 : .82)
       return
     }
-    if (slot.previewBoss) slot.magic.reset(false, 0)
-    else slot.magic.release()
+    slot.magic.release()
     slot.shade.visible = true
     if (isScroll) {
       dropScroll ??= scrollDrops()
@@ -442,6 +452,7 @@ export function createStage(canvas, targets, quality) {
     if (weapon) hand.remove(weapon)
     weapon = null
     if (scrollIds.includes(id)) {
+      if (!scrollAtlasReady()) return
       scroll ??= scrollProp()
       scroll.select(id)
       weapon = scroll.root
@@ -476,20 +487,24 @@ export function createStage(canvas, targets, quality) {
     if (!passing && previousSlots) {
       for (const slot of previousSlots) if (slot.previewBoss && slot.id === id) display(slot)
     }
-    if (equipped === id || id === 'glove') equip(equipped)
+    // Keep the same pose throughout a strike. sync equips any late weapon.
+    if (!attack && (equipped === id || id === 'glove')) equip(equipped)
     path.refresh(id)
   })
   path.connect(actors)
   const slotId = (state, i) => state.frozen?.[i] || (state.slots[i] ?? 'empty')
   const activeItem = state => state.bag.find(item => item.active)?.id
-  function sceneAssets(state, zone, cast = []) {
-    return [
-      ...slots.map(({ i }) => slotId(state, i)), 'glove', activeItem(state),
-      ...cast, state.ahead?.[center], ...path.landmarks(zone),
-      ...scrollIds.filter(id => state.scrolls?.[id] > 0),
-    ]
+  function preloadBoard(state, cast = []) {
+    const ids = slots.map(({ i }) => slotId(state, i))
+    actors.preload([...cast, 'glove', activeItem(state), ...ids, state.ahead?.[center]])
+    if (!scrollAtlasReady() && scrollIds.some(id => ids.includes(id) || state.scrolls?.[id])) {
+      preloadScrollAtlas().then(() => {
+        if (!scrollAtlasReady()) return
+        for (const slot of slots) if (!slot.prop && scrollIds.includes(slot.id)) display(slot)
+        if (scrollIds.includes(equipped)) equip(equipped)
+      })
+    }
   }
-  const needsAtlas = ids => !scrollAtlasReady() && ids.some(id => scrollIds.includes(id))
   function sync(state, prev, heldScroll, instant) {
     const next = !prev || prev.step !== state.step
     if (next) {
@@ -533,9 +548,13 @@ export function createStage(canvas, targets, quality) {
         const inward = slot.i % 2 ? -1 : 1
         slot.yaw = T.MathUtils.degToRad(inward * (id === 'merchant' ? 7 : 25) + T.MathUtils.randFloatSpread(10))
       }
-      slot.magic.reset(false, 0)
-      slot.birth = instant || slot.previewBoss || frozen ? -Infinity : performance.now()
-      display(slot)
+      // The approaching boss already has a model or a summon in progress.
+      if (slot.previewBoss) slot.shade.visible = !!slot.prop
+      else {
+        slot.magic.reset(false, 0)
+        slot.birth = instant || frozen ? -Infinity : performance.now()
+        display(slot)
+      }
     }
     prepareAhead()
     resize(layoutChanged)
@@ -584,7 +603,7 @@ export function createStage(canvas, targets, quality) {
     path.update(t, roadOffset + distance, camera.aspect, move?.bend)
     const deathPhase = death ? T.MathUtils.clamp((now - death.start) / deathTime, 0, 1) : 0
     if (passing) movePast(distance)
-    else showAhead(t, move)
+    else showAhead(now, move)
     const cameraSway = trip?.chapter ? sway : 0
     const cameraBob = trip?.chapter || trip?.departing ? bob : 0
     const elapsed = now - slash
@@ -633,7 +652,7 @@ export function createStage(canvas, targets, quality) {
     }
     iceTime.value = quality.reducedMotion ? -1 : t
     sweep.value = quality.reducedMotion ? -10 : (t % 3.2) * 2.9 - 1.3
-    for (const { group, prop, id, i, birth, shade, loot, building, yaw } of slots) {
+    for (const { group, prop, id, i, shade, loot, building, yaw } of slots) {
       const emerging = passing && slots[i].previewBoss
       if (emerging) {
         approach(slots[i], distance / stride, slots[i].mistStart)
@@ -642,12 +661,12 @@ export function createStage(canvas, targets, quality) {
         if (move && !trip.chapter) group.position.y -= 1.86 * (1 - move.fade)
       }
       group.visible = emerging || !move || move.fade > 0
-      if (group.visible) slots[i].magic.update(now, quality.reducedMotion, slots[i].taken)
+      if (!group.visible) continue
+      slots[i].magic.update(now, quality.reducedMotion, slots[i].taken)
       if (!prop) continue
       const weaponDrop = id.startsWith('item_') && id !== 'item_smarty_hat'
       const a = t * 2.7 + (loot ? 0 : i * 2)
-      const pop = T.MathUtils.clamp((now - birth) / 450, 0, 1)
-      const intro = 1 - (1 - pop) ** 3 * Math.cos(pop * 5)
+      const intro = entranceScale(slots[i], now)
       const selected = i === actionIndex
       const reaction = shooting
         ? missed ? 0 : Math.sin(Math.PI * T.MathUtils.clamp((flight - flightTime) / 180, 0, 1))
@@ -951,16 +970,13 @@ export function createStage(canvas, targets, quality) {
       }
       render(performance.now())
     },
-    preload(state, zone, cast, reconnect = false) {
+    preloadBoard,
+    preloadLocation(zone, reconnect = false) {
       if (reconnect) actors.retryFailed()
-      const ids = sceneAssets(state, zone, cast)
-      const tasks = actors.preload(ids)
-      if (needsAtlas(ids)) tasks.push(preloadScrollAtlas())
-      return tasks
+      return actors.preload(path.landmarks(zone))
     },
-    ready(state, zone, cast) {
-      const ids = sceneAssets(state, zone, cast)
-      return actors.ready(ids) && !needsAtlas(ids)
+    locationReady(zone) {
+      return actors.ready(path.landmarks(zone))
     },
     sync,
     drawNow() {
@@ -1018,9 +1034,10 @@ export function createStage(canvas, targets, quality) {
       released = performance.now()
       return flightTime + (miss ? 0 : 100)
     },
-    cancelShot() {
+    cancelAttack() {
       attack = false
       slash = -1000
+      equip(equipped)
     },
     recoil() {
       if (quality.reducedMotion || !slots[actionIndex]?.actor) return 0

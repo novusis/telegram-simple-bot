@@ -1000,7 +1000,7 @@ async function merchantAction(action) {
       } else if (confirmed && next.tickets > prev.tickets) sound('loot')
     } finally {
       state = next
-      await withLoader('area', locationAssets(next))
+      await waitForLocation(prepareBoard(next))
       redraw(sameWheel ? prev : undefined)
       if (sameWheel) {
         shop('merchant')
@@ -1175,17 +1175,16 @@ function badge(stage) {
 function chapterCast(board = state) {
   return board.mission.stage ? ['fox', 'princess'] : ['fox']
 }
-function tableau(zone) {
+function tableau() {
   const ids = chapterCast()
   const host = el('div', '', 'tableau ' + (ids.includes('princess') ? 'together' : ids.includes('guard') ? 'waiting-guard' : 'solo'))
-  // The cast has already been loaded with the area, before mounting the chapter.
+  // The chapter illustration stays behind the portrait until its models arrive.
   const fallback = ids.includes('princess') ? 1 : 4
-  if (stage?.ready(state, zone, ids)) {
+  if (stage) {
     stage.portrait(host, ids).catch(error => {
       console.warn('Portrait unavailable', error)
-      host.hidden = true
     })
-  } else if (!document.documentElement.style.getPropertyValue('--comic-' + fallback)) host.hidden = true
+  } else comic(fallback).then(image => { host.hidden = !image })
   return host
 }
 function menu() {
@@ -1494,10 +1493,10 @@ function fetchScene() {
   return sceneTask
 }
 
-// Keep the WebGL cache even when a slow or failed model forces this turn into
-// flat mode. Never expose a partially populated canvas or its hit coordinates.
+// A missing landscape needs the flat layout. Individual slots can render
+// their own particles while their models are in flight.
 function selectStage() {
-  const ready = renderer?.ready(state, state.zone) && decodedPaintings.has(landscape(state.zone))
+  const ready = renderer?.locationReady(state.zone) && decodedPaintings.has(landscape(state.zone))
   if (!ready && stage) {
     stage.hide()
     stage.settle()
@@ -1511,7 +1510,7 @@ function attachLateScene() {
   if (busy || document.hidden || finished || $('#game').hidden || $('#chapter') || windowId) return
   if (!decodedPaintings.has(landscape(state.zone))) return
   panorama($('#land'), state.zone)
-  if (stage || !renderer?.ready(state, state.zone)) return
+  if (stage || !renderer?.locationReady(state.zone)) return
   selectStage()
   drawControls(state)
   stage.sync(state, undefined, heldScroll, true)
@@ -1520,45 +1519,49 @@ function attachLateScene() {
 
 function restoreGraphics() {
   if (document.hidden || $('#game').hidden || finished) return
-  locationAssets(state, { reconnect: true })
+  prepareBoard(state, { reconnect: true })
 }
 
 const graphicsBudget = 8500
-// Start downloads while the previous turn's effects are still playing. The
-// returned function joins that same work when the board is ready to change.
-function locationAssets(board, { zone = board.zone, chapter = false, reconnect = false } = {}) {
-  const cast = chapter ? chapterCast(board) : []
+// Start streaming as soon as the server confirms the turn. Only entering
+// a location returns work for the loading screen to wait on.
+function prepareBoard(board, { zone = board.zone, chapter = false, reconnect = false } = {}) {
   const images = ['gear.webp']
   if (board.slots.includes('merchant')) images.push('merchant.webp')
   if (board.doubleGold || scrollIds.some(key => board.scrolls?.[key] || board.slots.includes(key))) images.push('scrolls.png')
+  for (const file of images) sprite(file, !reconnect).catch(() => {})
 
+  const entering = chapter || $('#game').hidden || $('#land').dataset.requestedZone !== String(zone)
+  if (!entering && stage && !reconnect) {
+    stage.preloadBoard(board)
+    return
+  }
+
+  const cast = chapter ? chapterCast(board) : []
   let progress = 0, report
   function advance(amount) {
     progress += amount
     report?.(progress)
   }
-  const painting = loadPainting(zone).then(() => advance(30))
-  const icons = Promise.allSettled(images.map(file => sprite(file, !reconnect))).then(() => advance(20))
-  const portrait = chapter && comic(cast.includes('princess') ? 1 : 4)
+  const painting = loadPainting(zone).then(() => advance(50))
+  if (chapter) comic(cast.includes('princess') ? 1 : 4)
   const models = fetchScene().then(async () => {
-    const tasks = renderer?.preload(board, zone, cast, reconnect) ?? []
+    // Queue the scenery first on devices with limited parallel downloads.
+    const tasks = renderer?.preloadLocation(zone, reconnect) ?? []
+    renderer?.preloadBoard(board, cast)
     const complete = () => advance(50 / (tasks.length + 1))
-    await Promise.all(tasks.map(task => task.then(complete)))
-    if (chapter) {
-      await painting
-      if (!renderer?.ready(board, zone, cast) || !decodedPaintings.has(landscape(zone))) await portrait
-    }
     complete()
+    await Promise.all(tasks.map(task => task.then(complete)))
   })
-  const ready = Promise.all([painting, icons, models]).then(attachLateScene)
+  const ready = Promise.all([painting, models]).then(attachLateScene)
     .catch(error => console.warn('Area unavailable', error))
-  // A previous timeout should not cost another full wait on every tap.
-  const background = !stage && !chapter && !$('#game').hidden && $('#land').dataset.requestedZone === String(zone)
+  // Recovery after a timeout or reconnect also runs between turns.
+  if (!entering) return
   return async show => {
     report = show
     report(progress)
     try {
-      await within(background ? icons : ready, graphicsBudget)
+      await within(ready, graphicsBudget)
     } catch {
       // Only release the UI. A late complete scene can still join between moves.
     } finally {
@@ -1567,13 +1570,17 @@ function locationAssets(board, { zone = board.zone, chapter = false, reconnect =
   }
 }
 
+function waitForLocation(prepare) {
+  if (prepare) return withLoader('area', prepare)
+}
+
 async function play(enter = false) {
   finishChapter?.()
   fetchScene()
   const art = await withLoader('area', async report => {
     state = await request('state', { enter })
     const opening = enter && state.showIntro === true
-    const prepare = locationAssets(state, { chapter: opening })
+    const prepare = prepareBoard(state, { chapter: opening })
     let base = 20, progress = 0
     const update = () => report(base + progress * (opening ? .6 : .8))
     const [page] = await Promise.all([
@@ -1582,7 +1589,7 @@ async function play(enter = false) {
         update()
         return images
       }),
-      prepare(value => {
+      prepare?.(value => {
         progress = value
         update()
       }),
@@ -1644,7 +1651,7 @@ async function finishLocation(earned, prepare) {
     await delay(1000)
     await showGoal(summary, earned)
     // Keep the outgoing targets hidden until the new chapter can replace them.
-    await withLoader('area', prepare)
+    await waitForLocation(prepare)
   } finally {
     summary.remove()
     game.classList.remove('travelling', 'finishing')
@@ -1669,7 +1676,7 @@ async function reveal(chapter, zone = state.zone, onContinue) {
     screen.classList.add('opening')
     sound('chapter')
     if (!reduced) arrival = $('#world').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1050, easing: 'ease-out' })
-    const medallion = tableau(zone)
+    const medallion = tableau()
     const heading = el('h2', name)
     heading.dataset.title = name
     panel.append(medallion, el('small', tr('Глава ') + (zone + 1)), heading, el('p', story))
@@ -1730,8 +1737,8 @@ async function act(a, pending) {
   if (a.startsWith('preview:')) {
     const zone = Number(a.slice(8))
     const scroll = $('#content').scrollTop
-    await withLoader('area', locationAssets(state, { zone, chapter: true }))
-    if (stage && !stage.ready(state, zone, chapterCast())) return notify(tr('Нет связи. Проверь сеть и попробуй ещё раз.'), 3700)
+    await waitForLocation(prepareBoard(state, { zone, chapter: true }))
+    if (stage && !stage.locationReady(zone)) return notify(tr('Нет связи. Проверь сеть и попробуй ещё раз.'), 3700)
     clearTimeout(pending)
     await fadeBoard()
     finishChapter?.()
@@ -1779,7 +1786,7 @@ async function act(a, pending) {
       $('#toast').hidden = true
       $('#goal')?.remove()
       state = await request(a)
-      await withLoader('area', locationAssets(state))
+      await waitForLocation(prepareBoard(state))
       hints.reset()
       redraw()
       return
@@ -1912,7 +1919,7 @@ async function act(a, pending) {
     heldScroll = null
     const prev = state
     state = await request('equip:' + id)
-    await withLoader('area', locationAssets(state))
+    await waitForLocation(prepareBoard(state))
     redraw(prev)
     return
   }
@@ -1943,7 +1950,7 @@ async function act(a, pending) {
   if (a === 'refresh-shop' || (stars && (!termsAccepted || Date.now() >= state.starsPromo.deadline))) {
     const scroll = $('#content').scrollTop
     state = await request('state')
-    await withLoader('area', locationAssets(state))
+    await waitForLocation(prepareBoard(state))
     redraw()
     shop(windowId)
     $('#content').scrollTop = scroll
@@ -1988,7 +1995,7 @@ async function act(a, pending) {
     ;[next] = await Promise.all([request(a, { termsAccepted }), delay(animationTime)])
   } catch (error) {
     if (weapon) drawWeapons(prev.bag, true)
-    if (shooting) stage?.cancelShot()
+    if (fight) stage?.cancelAttack()
     throw error
   } finally {
     if (settle) await settle(next?.reels)
@@ -2011,7 +2018,7 @@ async function act(a, pending) {
     return
   }
   const chapter = next.zone !== prev.zone && a !== 'cast:escape'
-  const prepare = !next.end && a !== 'restart' && locationAssets(next, { chapter })
+  const prepare = !next.end && a !== 'restart' && prepareBoard(next, { chapter })
   if (gathering) {
     clearTimeout(pending)
     document.body.classList.remove('waiting')
@@ -2094,7 +2101,7 @@ async function act(a, pending) {
   }
   if (next.step !== prev.step) $('#goal')?.remove()
   if (a === 'cast:escape') {
-    await withLoader('area', prepare)
+    await waitForLocation(prepare)
     await close()
     $('#toast').hidden = true
     let transition
@@ -2123,7 +2130,7 @@ async function act(a, pending) {
     document.body.classList.remove('waiting')
     await close()
     await finishLocation((next.checkpointCoins ?? 0) - (prev.checkpointCoins ?? 0), prepare)
-  } else await withLoader('area', prepare)
+  } else await waitForLocation(prepare)
   redraw(prev)
   if (chapter) return reveal(true)
   if (next.step !== prev.step) await reveal(false)
@@ -2310,7 +2317,7 @@ async function dispatch(a) {
     if (!$('#intro').hidden) music('intro')
     if (e.message === 'stale' || e.message === '409') {
       if (e.message === 'stale') {
-        await withLoader('area', locationAssets(state))
+        await waitForLocation(prepareBoard(state))
         await close()
         redraw()
       } else await play().catch(() => home())
@@ -2463,6 +2470,7 @@ export function start(sceneLoader) {
   })
   layers.push(initialLanguage, document.fonts?.load('16px Trip'))
   sprite('hint-glove.webp').catch(() => {})
+  sprite('gear.webp').catch(() => {})
   Promise.all([delay(1200), within(Promise.allSettled(layers), graphicsBudget).catch(() => {})]).then(() => {
     document.body.classList.add('cover-ready')
     $('main').inert = false
@@ -2472,5 +2480,5 @@ export function start(sceneLoader) {
 
 // A cached pre-bootstrap page can still request this file via its original module tag.
 if (document.querySelector('script[type="module"][src^="client.js"]')) {
-  start(() => import('./scene.js?v=96'))
+  start(() => import('./scene.js?v=97'))
 }
