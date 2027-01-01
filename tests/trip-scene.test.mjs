@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 
+const modelName = request => decodeURIComponent(request.url).match(/\/(\w+)\.glb/)[1]
+
 // An empty named scene is enough to check attachment through the real GLTF loader.
 function model(name) {
   const data = JSON.stringify({
@@ -46,7 +48,12 @@ async function stageFixture(t, reducedMotion = false) {
     })
     return clouds
   }
-  return { stage, draw, find: name => scene.getObjectByName(name) }
+  function visible(name) {
+    const matches = []
+    scene.traverseVisible(node => { if (node.name === name) matches.push(node) })
+    return matches
+  }
+  return { stage, draw, visible, find: name => scene.getObjectByName(name) }
 }
 
 test('scenery opens independently and pending slots keep their particles across a boss approach', async t => {
@@ -56,7 +63,7 @@ test('scenery opens independently and pending slots keep their particles across 
   const pending = { dragon: boss.promise, coin: reward.promise, glove: new Promise(() => {}) }
   const requests = []
   t.mock.method(globalThis, 'fetch', async request => {
-    const id = decodeURIComponent(request.url).match(/\/(\w+)\.glb/)[1]
+    const id = modelName(request)
     requests.push(id)
     await pending[id]
     return model(id)
@@ -123,4 +130,73 @@ test('picking up a pending item leaves its twin intact with reduced motion', asy
   assert.equal(first.parent.getObjectByName('coin'), undefined)
   assert.ok(second.parent.getObjectByName('coin'))
   assert.equal(draw(200).length, 0, 'no burst in reduced motion')
+})
+
+for (const reduced of [false, true]) {
+  test('Wealth lights existing treasure on cast, reduced motion = ' + reduced, async t => {
+    const { stage, draw, visible } = await stageFixture(t, reduced)
+    t.mock.method(globalThis, 'fetch', async request => model(modelName(request)))
+    const board = { zone: 0, step: 8, slots: ['coin', 'chest', 'live'], enemies: {}, bag: [], doubleGold: 0 }
+    stage.sync(board)
+    await setImmediate()
+    draw(0)
+    assert.equal(visible('live').length, 1)
+    assert.equal(visible('Wealth').length, 0)
+
+    const active = { ...board, doubleGold: 5 }
+    stage.sync(active, board)
+    draw(200)
+    const lights = visible('Wealth')
+    assert.equal(lights.length, 2)
+    for (const id of ['coin', 'chest']) assert.ok(lights.some(light => light.parent.getObjectByName(id)))
+    assert.equal(visible('WealthSeal').length, reduced ? 0 : 2)
+    draw(1100)
+    assert.equal(visible('WealthSeal').length, 0)
+    assert.equal(visible('Wealth').length, 2)
+
+    stage.take(0)
+    draw(1300)
+    assert.equal(visible('Wealth').length, 1)
+    assert.ok(visible('Wealth')[0].parent.getObjectByName('chest'))
+  })
+}
+
+test('Wealth covers restored and late loot without recasting and expires on the next unboosted step', async t => {
+  const { stage, draw, visible } = await stageFixture(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const chest = Promise.withResolvers()
+  t.mock.method(globalThis, 'fetch', async request => {
+    const id = modelName(request)
+    if (id === 'skeleton') return new Promise(() => {})
+    if (id === 'chest') return chest.promise
+    return model(id)
+  })
+  const battle = { zone: 0, step: 11, slots: ['coin', 'enemy'], enemies: { enemy: {} }, bag: [], doubleGold: 2 }
+  stage.sync(battle)
+  await setImmediate()
+  draw(50)
+  assert.equal(visible('Wealth').length, 1)
+  assert.equal(visible('WealthSeal').length, 0)
+
+  const loot = { ...battle, slots: ['coin', 'chest'] }
+  stage.sync(loot, battle)
+  draw(100)
+  assert.equal(visible('Wealth').length, 1)
+  chest.resolve(model('chest'))
+  await setImmediate()
+  draw(200)
+  assert.equal(visible('Wealth').length, 2)
+  assert.equal(visible('WealthSeal').length, 0)
+
+  const last = { ...loot, step: 12, doubleGold: 1 }
+  stage.sync(last, loot)
+  stage.settle()
+  draw(400)
+  assert.equal(visible('Wealth').length, 2)
+  assert.equal(visible('WealthSeal').length, 0)
+  stage.sync({ ...last, step: 13, doubleGold: 0 }, last)
+  stage.settle()
+  draw(600)
+  assert.equal(visible('coin').length, 1)
+  assert.equal(visible('Wealth').length, 0)
 })

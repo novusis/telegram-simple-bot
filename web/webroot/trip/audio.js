@@ -155,7 +155,7 @@ async function playMusic() {
 export function music(scene, zone) {
   if (scene === 'intro' && source !== titleUrl) route = shuffleChapters()
   const next = scene === 'intro' ? titleUrl : scene === 'boss' ? bossUrl : route[zone] ?? source
-  const sceneLevel = scene === 'intro' ? 1 : scene === 'end' ? 0.14 : scene === 'battle' ? 0.26 : 0.34
+  const sceneLevel = scene === 'intro' ? 1 : scene === 'end' ? 0.14 : 0.34
   volume = musicLevel * sceneLevel
   if (source !== next) {
     stopMusic()
@@ -245,9 +245,8 @@ function coins(spending, delay = 0) {
   })
 }
 
-export function defeat(enemy, hurt) {
+export function defeat(enemy) {
   if (!enabled || context?.state !== 'running') return
-  if (!hurt) duck(0.66)
   if (enemy === 'enemy_rat') {
     note(1150, 0, .13, 'triangle', .12, 1810)
     note(1580, .1, .18, 'triangle', .09, 510)
@@ -306,7 +305,6 @@ export function sound(id) {
     if (enabled) wake()
   }
   if (!enabled || context?.state !== 'running') return
-  if (id === 'victory' || id === 'end') duck(id === 'end' ? 1.55 : 0.53)
   if (id === 'unlock') {
     note(225, 0, .065, 'triangle', .13)
     note(940, .046, .11, 'sine', .07)
@@ -351,7 +349,8 @@ export function sound(id) {
   } else if (id === 'noWin') {
     note(330, 0.12, 0.17, 'triangle', 0.08)
     note(247, 0.216, 0.28, 'triangle', 0.08, 208)
-  } else if (id === 'victory') {
+  } else if (id === 'victory' || id === 'story-victory') {
+    if (id === 'story-victory') duck(0.53)
     for (const [i, hz] of [587, 784, 988, 1175].entries()) {
       note(hz, i * 0.078, 0.55, 'triangle', 0.105)
       note(hz * 2, i * 0.078, 0.31, 'sine', 0.027)
@@ -362,6 +361,7 @@ export function sound(id) {
     note(370, 0.02, 0.29, 'triangle', 0.12, 175)
     note(247, 0.14, 0.46, 'triangle', 0.125, 98)
   } else if (id === 'end') {
+    duck(1.55)
     for (const [i, hz] of [392, 330, 247, 196, 165].entries()) {
       note(hz, i * 0.25, 1.36, 'triangle', 0.132)
       note(hz / 2, i * 0.25, 1.52, 'sine', 0.115)

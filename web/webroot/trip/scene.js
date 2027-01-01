@@ -4,6 +4,7 @@ import { scrollIds } from './spells.js?v=9'
 import * as T from './vendor/three.module.min.js'
 import { roadside, stride, journey, departure, glow } from './journey.js?v=30'
 import { summon, enchant } from './magic.js?v=4'
+import { wealthGlow } from './wealth.js?v=1'
 import { model, dressArm } from './models.js?v=24'
 
 function fistPose(phase) {
@@ -63,7 +64,7 @@ export function createStage(canvas, targets, quality, renderer) {
   // Alternate two sets of models so identical enemies can pass each other.
   // Only the current set is connected to target layout and input.
   let slots = createSlots(), previousSlots
-  let passing = false, upcomingBoss
+  let passing = false, upcomingBoss, doubleGold = false
   let aheadSince = null
   const mistRow = path.crest - 4.59
   // Keep the extra light local to the boss, even when a regular enemy
@@ -184,7 +185,7 @@ export function createStage(canvas, targets, quality, renderer) {
     for (const slot of previousSlots) slot.group.visible = false
     passing = false
   }
-  function movePast(distance) {
+  function movePast(distance, now) {
     const drift = T.MathUtils.smoothstep(distance, 0, stride * .65)
     for (const slot of previousSlots) {
       if (!slot.group.visible) continue
@@ -192,6 +193,7 @@ export function createStage(canvas, targets, quality, renderer) {
       const shift = slot.building || slot.frozen || slot.id === 'chest' ? 0 : side * .59 * drift
       slot.group.position.x = slot.originX + shift
       placeSlot(slot, slot.originZ + distance)
+      if (slot.wealth?.root.parent) slot.wealth.update(slot, now, quality.reducedMotion, doubleGold ? 1 : 1 - drift)
     }
   }
   let equipped, bow, portraitRenderer
@@ -406,6 +408,7 @@ export function createStage(canvas, targets, quality, renderer) {
     slot.thaw = null
     if (slot.ice) slot.ice.removeFromParent()
     const { id, group } = slot
+    slot.wealth?.root.removeFromParent()
     if (slot.prop) group.remove(slot.prop)
     slot.actor = slot.prop = null
     slot.shade.visible = false
@@ -518,10 +521,17 @@ export function createStage(canvas, targets, quality, renderer) {
     upcomingBoss = state.ahead?.[center]
     let layoutChanged = next
     setTheme(state.zone)
+    doubleGold = state.doubleGold > 0
+    const castWealth = !next && !prev.doubleGold && doubleGold && !quality.reducedMotion
+      ? performance.now() : null
     for (const slot of slots) {
       const frozen = state.frozen?.[slot.i]
       const id = slotId(state, slot.i)
       const boss = Boolean(state.boss && id === state.boss.enemy)
+      // Reading Wealth changes the multiplier without replacing any models.
+      if (castWealth !== null) slot.wealthStart = castWealth
+      else if (next || id !== slot.id) slot.wealthStart = -Infinity
+      if (!doubleGold) slot.wealth?.root.removeFromParent()
       if (!next && slot.id === id && slot.boss === boss && slot.frozen === frozen) continue
       if (!passing || !boss || slot.id !== id) slot.previewBoss = false
       slot.frozen = frozen
@@ -602,7 +612,7 @@ export function createStage(canvas, targets, quality, renderer) {
     const distance = move?.offset || 0
     path.update(t, roadOffset + distance, camera.aspect, move?.bend)
     const deathPhase = death ? T.MathUtils.clamp((now - death.start) / deathTime, 0, 1) : 0
-    if (passing) movePast(distance)
+    if (passing) movePast(distance, now)
     else showAhead(now, move)
     const cameraSway = trip?.chapter ? sway : 0
     const cameraBob = trip?.chapter || trip?.departing ? bob : 0
@@ -726,6 +736,10 @@ export function createStage(canvas, targets, quality, renderer) {
       }
       if (!slots[i].actor) prop.rotation.x += strike * 0.42 - pull * 0.28
       shade.scale.setScalar(size * (loot ? 0.8 : 1))
+      if (doubleGold && (id === 'coin' || id === 'chest')) {
+        slots[i].wealth ??= wealthGlow()
+        slots[i].wealth.update(slots[i], now, quality.reducedMotion, entrance)
+      }
     }
     trail.visible = false
     const jabPhase = (now - jabStart) / jabTime

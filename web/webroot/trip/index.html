@@ -11,14 +11,14 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
     />
     <meta name="theme-color" content="#11263a" />
-    <meta name="application-version" content="0.5.23" />
+    <meta name="application-version" content="0.5.24" />
     <meta name="graphics-version" content="60614f6386d19be3" />
     <link rel="preconnect" href="https://storage.googleapis.com" />
     <title>Treasure Trip</title>
     <link rel="icon" href="data:," />
-    <link rel="modulepreload" href="client.js?v=170" fetchpriority="high" />
+    <link rel="modulepreload" href="client.js?v=172" fetchpriority="high" />
     <!-- Don't let a pending stylesheet block the recovery script. -->
-    <link rel="preload" as="style" href="style.css?v=77" />
+    <link rel="preload" as="style" href="style.css?v=78" />
     <link rel="preload" as="style" href="shops.css?v=36" />
     <style id="boot-style">
       body { margin: 0; background: #102637; color: #ffe7af; text-align: center; font: 16px sans-serif }
@@ -664,7 +664,7 @@
             document.querySelector('#boot-style').remove()
             statusText.textContent = 'Loading…'
             try {
-              results[0].value.start(moduleLoader('scene.js?v=97'))
+              results[0].value.start(moduleLoader('scene.js?v=98'))
             } catch (error) {
               // After partial initialization it is unsafe to install handlers twice.
               console.error('Could not start the game', error)

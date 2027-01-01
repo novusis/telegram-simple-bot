@@ -26,17 +26,21 @@ test('Slow Move stays in Desert Lands, Purple Hills and Underwater Palaces acros
       route.push(track.src)
     }
     for (const zone of [3, 8, 12]) {
+      music('travel', zone)
+      const travelVolume = track.volume
       music('battle', zone)
       assert.equal(track.src, slow)
+      assert.equal(track.volume, travelVolume)
       music('boss', zone)
       assert.match(track.src, /main-boss\.m4a$/)
+      assert.equal(track.volume, travelVolume)
     }
     music('intro')
     assert.match(track.src, /main_menu\.m4a$/)
   }
 })
 
-test('dialogs lower the current scene once, taking damage leaves music unchanged', async t => {
+test('combat keeps music steady while dialogs and story rewards still lower it', async t => {
   setupAudio()
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const param = { setValueAtTime() {}, exponentialRampToValueAtTime() {} }
@@ -66,14 +70,21 @@ test('dialogs lower the current scene once, taking damage leaves music unchanged
   const normal = track.volume
   assert.equal(quiet, normal * .75)
 
-  sound('damage')
-  assert.ok(effects > 0)
+  for (const id of ['fight', 'shoot', 'damage', 'victory']) {
+    const before = effects
+    sound(id)
+    assert.ok(effects > before, id)
+    assert.equal(track.volume, normal, id)
+  }
+  const before = effects
+  defeat('enemy_rat')
+  assert.ok(effects > before)
   assert.equal(track.volume, normal)
-  defeat('enemy_rat', true)
-  assert.equal(track.volume, normal)
-  defeat('enemy_rat', false)
-  assert.ok(track.volume < quiet)
   setDialogOpen(true)
+  sound('victory')
+  assert.equal(track.volume, quiet)
+  sound('story-victory')
+  assert.ok(track.volume < quiet)
   t.mock.timers.tick(700)
   assert.equal(track.volume, quiet)
   setDialogOpen(false)

@@ -4,7 +4,7 @@ import { createHints } from './hints.js?v=4'
 import { language, raw, tr, localizePage, journalReason } from './i18n.js?v=22'
 import { updateCounters, counterHint } from './counters.js?v=3'
 // Import audio only here. Different URL versions create independent music players.
-import { initAudio, sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic, setDialogOpen } from './audio.js?v=25'
+import { initAudio, sound, spinSound, bindTelegramAudio, wake, footsteps, music, defeat, musicEnabled, toggleMusic, setDialogOpen } from './audio.js?v=26'
 import { breakWheel, casino, merchandise, merchantWheel, payouts, roll, turnWheel, wallet } from './shops.js?v=38'
 
 import { graphic } from './graphics.js?v=6'
@@ -771,7 +771,8 @@ function drawControls(s) {
     b.classList.toggle('boss', isBoss)
     b.classList.toggle('merchant', id === 'merchant')
     b.classList.toggle('chest', id === 'chest')
-    const doubled = s.doubleGold && isTreasure(id)
+    const doubled = s.doubleGold > 0 && isTreasure(id)
+    b.classList.toggle('doubled', doubled)
     const label = doubled ? names[id] + ' ×2' : isBoss ? s.boss[language] : slotLabel(id, s.slots)
     b.disabled = false
     b.replaceChildren()
@@ -1390,7 +1391,7 @@ async function results(animate = false) {
     run.skip = null
     skip.remove()
     if (advanced) {
-      sound('victory')
+      sound('story-victory')
       return skipped ? storyPage(0) : dispatch('story:0')
     }
     draw(actionsAt)
@@ -2079,7 +2080,7 @@ async function act(a, pending) {
   if (defeatEnemy) {
     const contact = countered && stage?.finishingJab()
     if (contact) await delay(contact)
-    defeat(id, hurt)
+    defeat(id)
     await stage?.defeat()
   }
   state = next
@@ -2480,5 +2481,5 @@ export function start(sceneLoader) {
 
 // A cached pre-bootstrap page can still request this file via its original module tag.
 if (document.querySelector('script[type="module"][src^="client.js"]')) {
-  start(() => import('./scene.js?v=97'))
+  start(() => import('./scene.js?v=98'))
 }

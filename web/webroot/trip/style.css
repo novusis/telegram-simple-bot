@@ -801,6 +801,14 @@ h2 {
   background: #13283adb;
   align-items: center;
 }
+.flat #targets button.doubled {
+  border-color: #ffe17c;
+  box-shadow: inset 0 0 15px #ffb92591, 0 0 12px #ffb925cf;
+}
+.flat #targets button.doubled span {
+  white-space: normal;
+  color: #ffe48d;
+}
 .flat #targets span {
   font-size: 4cqw;
 }
